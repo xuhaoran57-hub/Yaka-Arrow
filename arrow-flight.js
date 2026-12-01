@@ -1,0 +1,138 @@
+// Control points stay aboard the deck, even on a U-turn at the hull.
+function deckPoint(x,y) {
+  return {x:Math.max(.08,Math.min(15.92,x)),y:Math.max(.08,Math.min(9.92,y))}
+}
+
+function cubicPoint(bend,u,target) {
+  const v=1-u, w0=v*v*v, w1=3*v*v*u, w2=3*v*u*u, w3=u*u*u;
+  // Carry the far handle with the target. A moving enemy never detaches from the arc.
+  const far=deckPoint(bend.far.x+target.x-bend.end.x,bend.far.y+target.y-bend.end.y);
+  return {
+    x:w0*bend.start.x+w1*bend.near.x+w2*far.x+w3*target.x,
+    y:w0*bend.start.y+w1*bend.near.y+w2*far.y+w3*target.y
+  }
+}
+
+function makeArrowBend(arrow,target) {
+  const dx=target.x-arrow.x, dy=target.y-arrow.y, gap=Math.hypot(dx,dy);
+  if(gap<.16)return null;
+  const ux=dx/gap, uy=dy/gap, nx=-uy, ny=ux;
+  const hx=Math.cos(arrow.heading), hy=Math.sin(arrow.heading);
+  const reversal=(1-hx*ux-hy*uy)/2;
+  const lead=Math.min(1.35,gap*(.38+.15*reversal));
+  const bow=Math.min(1.7,gap*(.44+.27*reversal));
+  const across=hx*nx+hy*ny;
+  let side=Math.abs(across)>.12?Math.sign(across):1;
+  const midX=arrow.x+dx*.56, midY=arrow.y+dy*.56;
+  let far=deckPoint(midX+nx*side*bow,midY+ny*side*bow);
+  if((far.x-midX)*nx*side+(far.y-midY)*ny*side<bow*.6){
+    side=-side;
+    far=deckPoint(midX+nx*side*bow,midY+ny*side*bow)
+  }
+  const bend={
+    start:{x:arrow.x,y:arrow.y}, near:deckPoint(arrow.x+hx*lead,arrow.y+hy*lead),
+    far,end:{x:target.x,y:target.y}, lengths:[0], segment:1, traveled:0
+  };
+  // Travel by arc length so the arrow runs through a reversal without stopping at its apex.
+  let prev=bend.start;
+  for(let i=1;i<=20;i++){
+    const point=cubicPoint(bend,i/20,target);
+    bend.lengths.push(bend.lengths[i-1]+Math.hypot(point.x-prev.x,point.y-prev.y));
+    prev=point
+  }
+  return bend
+}
+
+function flyArrow(target,distance,dt) {
+  const x=a.x, y=a.y;
+  let bend=a.bend;
+  // Large jumps include the boss changing stations. Reacquire from the current tangent.
+  if(bend&&dist(target,bend.end)>1.5)bend=a.bend=makeArrowBend(a,target);
+  let arrived;
+  if(bend){
+    const lengths=bend.lengths, last=lengths.length-1;
+    bend.traveled=Math.min(lengths[last],bend.traveled+distance);
+    while(bend.segment<last&&bend.traveled>lengths[bend.segment])bend.segment++;
+    const i=bend.segment;
+    const frac=(bend.traveled-lengths[i-1])/Math.max(.000001,lengths[i]-lengths[i-1]);
+    arrived=bend.traveled>=lengths[last];
+    const point=arrived?target:cubicPoint(bend,(i-1+frac)/last,target);
+    a.x=point.x;a.y=point.y
+  }else{
+    arrived=move(a,target,distance)
+  }
+  if(Math.hypot(a.x-x,a.y-y)>.00001){
+    a.heading=Math.atan2(a.y-y,a.x-x);
+    recordArrowWake(x,y,dt,arrived)
+  }
+  return arrived
+}
+
+const wakeLifetime=.34, burstLifetime=.24;
+const arrowWake=[], arrowBursts=[];
+function resetArrowEffects(){arrowWake.length=0;arrowBursts.length=0}
+
+function recordArrowWake(x,y,dt,arrived){
+  let last=arrowWake[arrowWake.length-1];
+  const power=a.state==='out'&&a.power;
+  if(a.newTrace||!last||t-last.at>wakeLifetime){
+    last={x,y,at:t-dt,start:true,power,returning:a.state==='back'};
+    arrowWake.push(last);a.newTrace=false
+  }
+  // Sample travel, not frames. The tail has the same lifetime on a phone and a fast display.
+  if(arrived||dist(a,last)>=.09||t-last.at>=.02){
+    arrowWake.push({x:a.x,y:a.y,at:t,power,returning:a.state==='back'})
+  }
+}
+
+const wakeColors=['#883050','#bb355e','#ee4165','#ff5268'];
+function drawWakeStrip(begin,end,now){
+  for(let i=begin+1;i<end;i++){
+    const last=arrowWake[i-1],point=arrowWake[i];
+    const life=Math.max(0,1-(now-point.at)/wakeLifetime);
+    const tone=Math.min(3,Math.floor(life*4));
+    const width=point.power?3:life>.44?2:1;
+    pixelLine(last.x,last.y,point.x,point.y,wakeColors[tone],width);
+    if(point.power || (point.returning && life>.63 && i%4<2)){
+      pixelLine(last.x,last.y,point.x,point.y,point.power?'#ffd366':'#ffa592');
+    }
+  }
+}
+function drawArrowWake(now){
+  while(arrowWake.length&&now-arrowWake[0].at>=wakeLifetime)arrowWake.shift();
+  let begin=0;
+  for(let i=1;i<arrowWake.length;i++){
+    if(arrowWake[i].start){drawWakeStrip(begin,i,now);begin=i}
+  }
+  drawWakeStrip(begin,arrowWake.length,now)
+}
+
+function arrowImpact(enemy,kind){
+  if(arrowBursts.length>=24)arrowBursts.shift();
+  const heading=Number.isFinite(a.heading)?a.heading:0;
+  const dx=Math.cos(heading),dy=Math.sin(heading),size=enemySpriteSizes[enemy.type];
+  const rx=size*.41,ry=size*(enemy.type===6?.21:.33);
+  const edge=kind==='echo'?0:1/Math.hypot(dx/rx,dy/ry);
+  arrowBursts.push({x:enemy.x-dx*edge,y:enemy.y-dy*edge,heading,at:t,kind});
+  if(kind!=='echo')sound.strike(kind);
+}
+const sparkRays=[[.08,1.12],[-.64,.76],[.85,.84],[-1.42,1],[1.76,.64],[-2.38,.85],[2.88,.68]];
+function drawArrowImpacts(now){
+  while(arrowBursts.length&&now-arrowBursts[0].at>=burstLifetime)arrowBursts.shift();
+  for(const burst of arrowBursts){
+    const u=(now-burst.at)/burstLifetime,fade=1-u;
+    const scale=burst.kind==='boost'?1.4:burst.kind==='echo'?.8:1;
+    const color=burst.kind==='echo'?'#7ff9e0':u<.59?'#ffc258':'#f77d49';
+    for(const [relative,reach] of sparkRays){
+      const angle=burst.heading+relative,dx=Math.cos(angle)*scale,dy=Math.sin(angle)*scale;
+      const tip=(.11+.60*(1-fade*fade))*reach,base=Math.max(.07,tip-.21*fade);
+      pixelLine(burst.x+dx*base,burst.y+dy*base,burst.x+dx*tip,burst.y+dy*tip,color,u<.18?2:1);
+    }
+    if(u<.48){
+      const extent=(1-u/.48)*scale;
+      pixelLine(burst.x-.21*extent,burst.y,burst.x+.21*extent,burst.y,'#ffaf45',3);
+      pixelLine(burst.x,burst.y-.22*extent,burst.x,burst.y+.22*extent,'#fff0a5',2);
+      pixelLine(burst.x-.10*extent,burst.y,burst.x+.10*extent,burst.y,'#fff8d9',2);
+    }
+  }
+}

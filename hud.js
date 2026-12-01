@@ -1,0 +1,116 @@
+const instruments = Object.fromEntries([
+  'room','room-number','target-name','target-meter','wave-reserve','encounter','life-caption','life-value',
+  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close'
+].map(id => [id,document.getElementById(id)]));
+
+// Rasterize the short HUD legends at their original pixel size. The same words remain
+// available to screen readers and browsers without the preferred local Chinese font.
+function pixelLabel(id,text) {
+  const node=instruments[id];
+  if (node.dataset.value===text) return;
+  const bitmap=document.createElement('canvas');
+  const g=bitmap.getContext('2d');
+  const font=/^[\d/]+$/.test(text)?'bold 20px "Courier New",monospace':'bold 20px SimSun, "Songti SC", "Noto Serif CJK SC", serif';
+  g.font=font;
+  bitmap.width=Math.ceil(g.measureText(text).width)+2; bitmap.height=23;
+  g.font=font; g.textBaseline='alphabetic'; g.fillStyle='#fff0cf'; g.fillText(text,1,19);
+  const pixels=g.getImageData(0,0,bitmap.width,bitmap.height);
+  for (let i=3;i<pixels.data.length;i+=4) pixels.data[i]=pixels.data[i]>=126?255:0;
+  g.putImageData(pixels,0,0);
+  bitmap.textContent=text; bitmap.setAttribute('aria-hidden','true');
+  node.dataset.value=text; node.setAttribute('aria-label',text); node.replaceChildren(bitmap);
+}
+function hudText(id,text) {
+  if (instruments[id].textContent!==text) instruments[id].textContent=text;
+}
+function setBookOpen(open) {
+  instruments.logbook.hidden=!open;
+  instruments['log-toggle'].setAttribute('aria-expanded',String(open));
+  if (open) instruments['log-close'].focus();
+}
+instruments['log-toggle'].onclick=()=>setBookOpen(instruments.logbook.hidden);
+instruments['log-close'].onclick=()=>{setBookOpen(false);instruments['log-toggle'].focus();};
+document.addEventListener('keydown',event=>{
+  if (event.key!=='Escape' || event.repeat) return;
+  if (!instruments.logbook.hidden) instruments['log-close'].click();
+  else if (phase==='hub' || phase==='play' || phase==='paused') instruments.pause.click();
+});
+
+function panel(message,actions=[]) {
+  document.body.dataset.phase=phase;
+  doorLayer.inert=phase!=='hub';
+  const pause=instruments.pause;
+  pause.disabled=phase!=='hub' && phase!=='play' && phase!=='paused';
+  pause.title=phase==='paused'?'继续':'暂停'; pause.setAttribute('aria-label',pause.title);
+  const copy=document.createElement('p');
+  copy.className='panel-copy'; copy.textContent=message; instruments.panel.replaceChildren(copy);
+  if (!actions.length) {setBookOpen(false);return;}
+  const group=document.createElement('div'); group.className='panel-actions';
+  for (const [label,action] of actions) {
+    const button=document.createElement('button'); button.className='action'; button.type='button';
+    const split=label.indexOf('　');
+    if (split<0) button.textContent=label;
+    else {
+      const description=document.createElement('span'); description.textContent=label.slice(split+1);
+      button.append(label.slice(0,split)+'　',description);
+    }
+    button.onclick=()=>{if(instruments.panel.contains(button))action();}; group.append(button);
+  }
+  instruments.panel.append(group);
+}
+function updateRoomHud() {
+  setBookOpen(false);
+  const inHall=n<0;
+  document.body.dataset.scene=inHall?'hub':'battle';
+  doorLayer.hidden=!inHall;
+  playCanvas.setAttribute('aria-label',inHall?'中转舱，使用方向键或摇杆走进舱门，也可以选中舱门前往':'使用 WASD 或方向键移动，按住空格发箭，松开召回');
+  if(arenaElement)arenaElement.setAttribute('aria-label',inHall?'中转舱':'战场');
+  pixelLabel('room',inHall?'中转舱':names[n]);
+  pixelLabel('room-number',inHall?'':String(n+1).padStart(2,'0')+'/10');
+  const mobileHelp=document.getElementById('mobile-help');
+  mobileHelp.textContent=inHall?'靠近舱门后\n可按右侧进舱':'左手移动\n右手按住发箭';
+  instruments.cast.setAttribute('aria-label',inHall?'进入附近舱门':'按住发箭，松开召回');
+  pixelLabel('life-caption','体力');
+  const modules=[...new Set(owned)].map(i=>cards[i][0]+(level(i)>1?' ×'+level(i):''));
+  hudText('build','调音模块　'+(modules.join(' / ')||'基础哨箭'));
+}
+const arrowCues={hand:'按住发箭',out:'松开召回',wait:'悬停收箭',back:'哨箭返航'};
+function updateBattleHud() {
+  const max=capacity(), hp=Math.max(0,p.hp), pips=instruments['life-pips'];
+  const waiting=waveReserve.length;
+  instruments['wave-reserve'].hidden=waiting===0;
+  if(waiting)hudText('wave-reserve','待援 '+waiting);
+  const life=hp+'/'+max;
+  if (instruments['life-value'].dataset.value!==life) {
+    pixelLabel('life-value',life);
+    pips.replaceChildren(...Array.from({length:max},(_,i)=>{
+      const pip=document.createElement('i'); if(i<hp)pip.className='full'; return pip;
+    }));
+  }
+  if(n<0){
+    hudText('cast','进舱');
+    if(phase!=='hub')instruments.cast.disabled=true;
+    updateTargetMeter(clearedRooms.size===coreRoom?'核心已开启':'已清 '+clearedRooms.size+'/'+coreRoom,
+      clearedRooms.size,coreRoom,false,'开启核心所需的清舱进度');
+    return;
+  }
+  instruments.cast.disabled=phase!=='play';
+  pixelLabel('cast-tip',arrowCues[a.state]);
+  hudText('cast',a.state==='back'?'返航':a.state==='hand'?'发箭':'松手');
+  const elite=es.find(e=>e.type>=6 && e.type<=8);
+  const label=elite?labels[elite.type]:'波次 '+wave+'/'+waves[n].length;
+  const value=elite?Math.max(0,elite.hp):es.reduce((count,e)=>count+Number(e.hp>0),waiting);
+  const total=elite?hpTable[elite.type]:es.length+waiting;
+  updateTargetMeter(label,value,total,Boolean(elite),elite?label+'体力':'本舱敌机存量（含待援）');
+}
+function updateTargetMeter(label,value,total,elite,description) {
+  pixelLabel('target-name',label);
+  const meter=instruments['target-meter'], mode=String(Boolean(elite));
+  const state=label+' '+value+'/'+total;
+  if (meter.getAttribute('aria-valuetext')!==state) {
+    instruments.encounter.dataset.elite=mode; meter.setAttribute('aria-label',description);
+    meter.setAttribute('aria-valuemin','0'); meter.setAttribute('aria-valuemax',String(total||1));
+    meter.setAttribute('aria-valuenow',String(value)); meter.setAttribute('aria-valuetext',state);
+    meter.firstElementChild.style.transform='scaleX('+(value/Math.max(1,total))+')'; hudText('threat',state);
+  }
+}

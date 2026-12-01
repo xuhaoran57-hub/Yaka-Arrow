@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100e20">
+  <title>哨箭 · 寂静轨道｜像素街机</title>
+  <link rel="stylesheet" href="atelier.css">
+  <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="menu.css">
+  <link rel="preload" as="image" href="art/arcade/title-orbit.webp">
+  <link rel="preload" as="image" href="art/arcade/gantry.png">
+  <link rel="preload" as="image" href="art/arcade/doors.png">
+  <link rel="preload" as="image" href="art/arcade/actors.png">
+</head>
+<body data-phase="menu">
+<main id="front" aria-label="游戏菜单">
+  <div class="front-content">
+    <h1 class="game-title"><img src="art/arcade/title.png" alt="哨箭"><span>寂静轨道</span></h1>
+    <section id="menu-home" aria-label="主菜单">
+      <nav class="menu-actions" aria-label="航次操作">
+        <button class="menu-button primary" id="menu-start" type="button"><i class="icon-play" aria-hidden="true"></i>开始游戏</button>
+        <button class="menu-button" id="menu-load" type="button" disabled aria-describedby="slot-status"><i class="icon-save" aria-hidden="true"></i>读取存档</button>
+        <button class="menu-button" id="menu-settings" type="button"><i class="icon-gear" aria-hidden="true"></i>设置</button>
+      </nav>
+      <p class="slot-status" id="slot-status" aria-live="polite"></p>
+    </section>
+    <section class="front-panel" id="menu-slot" aria-labelledby="slot-title" hidden>
+      <h2 id="slot-title">读取存档</h2>
+      <p id="slot-message"></p>
+      <dl class="save-summary" id="save-summary"></dl>
+      <div class="front-actions">
+        <button class="menu-button primary" id="slot-accept" type="button">继续航次</button>
+        <button class="menu-back" id="slot-back" type="button">返回</button>
+      </div>
+    </section>
+    <section class="front-panel" id="menu-options" aria-labelledby="options-title" hidden>
+      <h2 id="options-title">设置</h2>
+      <label class="option-row" for="option-sound">游戏声音<input id="option-sound" type="checkbox" role="switch"></label>
+      <div class="volume-row">
+        <label for="option-volume">音量</label><output id="volume-value" for="option-volume"></output>
+        <input type="range" id="option-volume" min="0" max="100" step="5">
+      </div>
+      <label class="option-row" for="option-hints">舱门与战斗提示<input id="option-hints" type="checkbox" role="switch"></label>
+      <p id="options-status" class="slot-status" role="status"></p>
+      <button class="menu-back" id="options-back" type="button">返回</button>
+    </section>
+  </div>
+</main>
+<main class="console">
+  <header class="battle-hud" aria-label="战斗仪表">
+    <section class="metal chamber" aria-label="当前舱室">
+      <h1><img src="art/arcade/title.png" alt="哨箭"></h1>
+      <div class="chamber-id"><h2 id="room" class="pixel-label"></h2><span id="room-number" class="pixel-label"></span></div>
+    </section>
+    <section class="metal encounter" id="encounter" aria-label="当前交战">
+      <span id="target-name" class="pixel-label"></span>
+      <div id="target-meter" role="meter" aria-label="当前目标"><i></i></div>
+      <small id="wave-reserve" title="场上剩两架敌机时增援入场" hidden></small>
+      <span id="threat" class="sr-only"></span>
+    </section>
+    <section class="metal vitals" aria-label="体力">
+      <span class="pixel-label" id="life-caption">体力</span>
+      <b id="life-value" class="pixel-label"></b><div id="life-pips" aria-hidden="true"></div>
+    </section>
+    <button class="metal" id="pause" type="button" aria-label="暂停" title="暂停"><span aria-hidden="true"></span></button>
+  </header>
+  <section class="arena" aria-label="战场">
+    <canvas id="battlefield" width="576" height="360" aria-label="使用 WASD 或方向键移动，按住空格发箭，松开召回"></canvas>
+    <div id="room-doors" role="group" aria-label="选择目的舱室" hidden></div>
+    <button class="cast-key" type="button" data-k=" " aria-label="按住发箭，松开召回"><kbd>Space</kbd><span id="cast-tip" class="pixel-label"></span></button>
+  </section>
+  <p id="navigation-hint" aria-live="polite" hidden></p>
+  <section id="panel" class="dialog metal" aria-label="舱段操作"></section>
+  <div class="utility" aria-label="航次设置">
+    <button type="button" id="sound" aria-label="切换游戏声音"></button>
+    <button type="button" id="log-toggle" aria-controls="logbook" aria-expanded="false">战报</button>
+    <button type="button" id="to-menu">主菜单</button>
+  </div>
+  <section id="logbook" class="dialog metal" aria-labelledby="log-title" hidden>
+    <div class="log-heading"><h2 id="log-title">航次战报</h2><button type="button" id="log-close" aria-label="收起战报">收起</button></div>
+    <p id="build"></p><p id="records"></p>
+    <details><summary>操作说明</summary><p>用 WASD、方向键或左手摇杆走进中转舱的门。也可以点门自动前往。清场领取奖励后返回选门，清完九舱后可以进入静默核心。战斗中按住空格或右手发箭键连续追击，松手召回。</p></details>
+  </section>
+  <div id="thumbs"><div id="stick" aria-label="移动摇杆"><span id="knob"></span></div><small id="mobile-help">左手移动<br>右手按住发箭</small><button id="cast" aria-label="按住发箭，松开召回">发箭</button></div>
+</main>
+<script src="storage.js"></script>
+<script src="sound.js"></script>
+<script src="illustrated.js"></script>
+<script src="atelier.js"></script>
+<script src="arrow-flight.js"></script>
+<script src="hud.js"></script>
+<script src="doors.js"></script>
+<script src="encounters.js"></script>
+<script src="game.js"></script>
+<script src="mobile.js"></script>
+<script src="menu.js"></script>
+</body>
+</html>

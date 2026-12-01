@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>哨箭战斗回归</title>
+<h1>哨箭战斗回归</h1>
+<pre id="results">正在运行…</pre>
+<div hidden>
+  <button id="sound"></button><button id="pause"></button>
+  <div id="room"></div><b id="room-number"></b><span id="life-caption"></span>
+  <div id="encounter"><span id="target-name"></span><div id="target-meter"><i></i></div><small id="wave-reserve" hidden></small></div>
+  <div id="metrics"><b id="life-value"></b><div id="life-pips"></div><span id="threat"></span></div>
+  <span id="cast-tip"></span><button id="log-toggle"></button><section id="logbook"><button id="log-close"></button></section>
+  <canvas id="battlefield" width="576" height="360"></canvas>
+  <div id="room-doors" hidden></div><p id="navigation-hint" hidden></p><small id="mobile-help"></small>
+  <div id="panel"></div><div id="build"></div><div id="records"></div>
+  <div id="stick"><span id="knob"></span></div><button id="cast"></button>
+</div>
+<script>
+  window.requestAnimationFrame = () => 0;
+  // Keep the player's real saves and preferences outside the regression fixture.
+  const testStorage=new Map();
+  Object.defineProperty(window,'localStorage',{value:{
+    getItem:key=>testStorage.get(key)??null,
+    setItem:(key,value)=>testStorage.set(key,String(value)),
+    removeItem:key=>testStorage.delete(key)
+  }});
+</script>
+<script src="../storage.js"></script>
+<script src="../sound.js"></script>
+<script src="../illustrated.js"></script>
+<script src="../atelier.js"></script>
+<script src="../arrow-flight.js"></script>
+<script src="../hud.js"></script>
+<script src="../doors.js"></script>
+<script src="../encounters.js"></script>
+<script src="../game.js"></script>
+<script src="../mobile.js"></script>
+<script src="regression.js"></script>
+<script>
+  try {
+    const report = runCombatRegressions();
+    const lines = report.rows.map(row =>
+      row.fps + ' FPS　种子 ' + row.seed + '　' + row.passed + '/' + row.total + ' 通过'
+    );
+    document.querySelector('#results').textContent =
+      [report.passed + ' 项通过，' + report.failures.length + ' 项失败', ...lines, ...report.failures].join('\n');
+    document.documentElement.dataset.status = report.failures.length ? 'failed' : 'passed';
+  } catch (error) {
+    document.querySelector('#results').textContent = error.stack;
+    document.documentElement.dataset.status = 'failed';
+  }
+</script>
+</html>
