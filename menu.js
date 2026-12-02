@@ -74,6 +74,7 @@ function refreshOptions(){
   $('#option-volume').value=preferences.volume;
   $('#volume-value').textContent=preferences.volume+'%';
   $('#option-hints').checked=preferences.hints;
+  $('#option-shake').checked=preferences.shake;
 }
 function openOptions(paused=false){
   fromPause=paused;displayMenu(optionsView);refreshOptions();
@@ -90,6 +91,7 @@ $('#option-sound').onchange=event=>{applyOption({muted:!event.target.checked});s
 $('#option-volume').oninput=event=>applyOption({volume:Number(event.target.value)});
 $('#option-volume').onchange=()=>sound.preview();
 $('#option-hints').onchange=event=>applyOption({hints:event.target.checked});
+$('#option-shake').onchange=event=>applyOption({shake:event.target.checked});
 $('#options-back').onclick=()=>{
   if(fromPause){
     fromPause=false;showPause();focusButton(instruments.panel.querySelectorAll('button')[1]);

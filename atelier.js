@@ -14,7 +14,9 @@ function groundShadow(x,y,radius,height) {
 }
 function drawEnemy(e) {
   const down=e.type===0 && Math.sin((t-e.spawn)*29+e.x*.55)>0;
-  const at=fieldPoint(e.x,e.y), size=enemySize(e);
+  const flash=e.flashUntil>t, stagger=e.staggerUntil>t;
+  const recoil=flash && Number.isFinite(e.recoilAngle)?Math.min(.1,(e.flashUntil-t)*3):0;
+  const at=fieldPoint(e.x+(recoil?Math.cos(e.recoilAngle)*recoil:0),e.y+(recoil?Math.sin(e.recoilAngle)*recoil:0)), size=enemySize(e);
   const hover=e.type===0 || e.type===5, lift=hover?-.058+.044*Math.sin(t*6+e.spawn):0;
   const heading=e.angle+(arcadeView.turned?Math.PI/2:0);
   const facing=[0,1,2,4].includes(e.type) && Math.cos(heading)<0;
@@ -24,7 +26,9 @@ function drawEnemy(e) {
     ctx.save();ctx.translate(snap(at.x),snap(floorY));ctx.scale(.96,.17);
     sprite(e.type+1,0,0,size,0,false,spriteShadow);ctx.restore();
   }else groundShadow(at.x,floorY,size*(hover?.23:.35),size*.038);
-  sprite(down?15:e.type+1,at.x,at.y+lift,size,e.type===3?Math.round(heading*8/Math.PI)*Math.PI/8:0,facing);
+  const tilt=stagger?.09*Math.sin((e.staggerUntil-t)*55):0;
+  const angle=(e.type===3?Math.round(heading*8/Math.PI)*Math.PI/8:0)+tilt;
+  sprite(down?15:e.type+1,at.x,at.y+lift,size,angle,facing,flash?spriteFlash:actors);
   ctx.restore();
 }
 function drawPilot(moving=keys.size>Number(keys.has(' '))) {
@@ -38,12 +42,17 @@ function drawPilot(moving=keys.size>Number(keys.has(' '))) {
 }
 function drawWhistleArrow() {
   if(a.state==='hand'){
+    if(inCatchWindow())dial(p.x,p.y,.43+.18*a.catchRemaining/perfectCatchWindow,'#ffe5a2');
     const at=fieldPoint(p.x,p.y);ctx.save();screenAxes();
     sprite(11,at.x+(pilotFacingLeft?-.29:.29),at.y+.15,.34,pilotFacingLeft?-2.56:-.58);
     ctx.restore();return;
   }
   const angle=Math.round(a.heading*16/Math.PI)*Math.PI/16, powered=a.state==='out'&&a.power;
   sprite(11,a.x,a.y,powered?.61:.48,angle);
+  if(a.hops>=3){
+    const at=fieldPoint(a.x,a.y);
+    caption('×'+a.hops,at.x,at.y-.39,.25,a.energy>=6?'#ffe79a':'#ffc4a0');
+  }
 }
 function enemyBolt(b) {
   const dx=Math.cos(b.angle),dy=Math.sin(b.angle);
@@ -102,7 +111,7 @@ function segmentDistance(point,from,to) {
 }
 function drawChainGuides(target) {
   if(!preferences.hints)return;
-  const reach=4+(has(18)?2:0),standing=live();
+  const reach=jumpReach(false),standing=live();
   ctx.save();ctx.setLineDash([.12,.16]);ctx.lineWidth=1/pixelsPerUnit;
   if(target){
     let frontier=[target];
@@ -155,4 +164,24 @@ function paintCombat(effectTime) {
     const at=fieldPoint(f.x,f.y);
     caption(f.msg,at.x,at.y-.62,Math.max(.27,12/arcadeView.cssUnit),'#ffdb8a');
   }
+  drawCombatEdges(effectTime);
+}
+
+function drawCombatEdges(now){
+  const hurtAge=now-(p.hurtAt??-1), hurt=hurtAge>=0 && hurtAge<.18;
+  if(arenaElement){
+    const shake=hurt && preferences.shake && phase==='play';
+    const offset=shake?Math.round(3*(1-hurtAge/.18)*Math.cos(hurtAge*110)):0;
+    const translation=offset?offset+'px '+Math.round(-offset/2)+'px':'';
+    if(arenaElement.style.translate!==translation)arenaElement.style.translate=translation;
+  }
+  if(!hurt && resonanceUntil<=now)return;
+  ctx.save();ctx.setTransform(1,0,0,1,0,0);
+  ctx.strokeStyle=hurt?'#ff566e':'#ffd574';
+  const intensity=hurt?1-hurtAge/.18:.65+.22*Math.cos(now*8);
+  for(const width of [15,6,2]){
+    ctx.globalAlpha=intensity*(width===15?.18:width===6?.4:.9);
+    ctx.lineWidth=width*2;ctx.strokeRect(0,0,playCanvas.width,playCanvas.height);
+  }
+  ctx.restore();
 }

@@ -68,7 +68,7 @@ function flyArrow(target,distance,dt) {
   return arrived
 }
 
-const wakeLifetime=.34, burstLifetime=.24;
+const wakeLifetime=.5, burstLifetime=.32;
 const arrowWake=[], arrowBursts=[];
 function resetArrowEffects(){arrowWake.length=0;arrowBursts.length=0}
 
@@ -76,23 +76,28 @@ function recordArrowWake(x,y,dt,arrived){
   let last=arrowWake[arrowWake.length-1];
   const power=a.state==='out'&&a.power;
   if(a.newTrace||!last||t-last.at>wakeLifetime){
-    last={x,y,at:t-dt,start:true,power,returning:a.state==='back'};
+    last={x,y,at:t-dt,start:true,power,energy:a.energy??0,returning:a.state==='back'};
     arrowWake.push(last);a.newTrace=false
   }
   // Sample travel, not frames. The tail has the same lifetime on a phone and a fast display.
   if(arrived||dist(a,last)>=.09||t-last.at>=.02){
-    arrowWake.push({x:a.x,y:a.y,at:t,power,returning:a.state==='back'})
+    arrowWake.push({x:a.x,y:a.y,at:t,power,energy:a.energy??0,returning:a.state==='back'})
   }
 }
 
-const wakeColors=['#883050','#bb355e','#ee4165','#ff5268'];
+const wakeColors=[
+  ['#883050','#bb355e','#ee4165','#ff5268'],
+  ['#9f4055','#de555e','#ff785e','#ff9e68'],
+  ['#b05b55','#ed875d','#ffb66d','#ffde86']
+];
 function drawWakeStrip(begin,end,now){
   for(let i=begin+1;i<end;i++){
     const last=arrowWake[i-1],point=arrowWake[i];
     const life=Math.max(0,1-(now-point.at)/wakeLifetime);
     const tone=Math.min(3,Math.floor(life*4));
-    const width=point.power?3:life>.44?2:1;
-    pixelLine(last.x,last.y,point.x,point.y,wakeColors[tone],width);
+    const heat=Math.min(2,Math.floor((point.energy??0)/3));
+    const width=point.power?4:heat===2&&life>.44?3:2;
+    pixelLine(last.x,last.y,point.x,point.y,wakeColors[heat][tone],width);
     if(point.power || (point.returning && life>.63 && i%4<2)){
       pixelLine(last.x,last.y,point.x,point.y,point.power?'#ffd366':'#ffa592');
     }
@@ -112,15 +117,28 @@ function arrowImpact(enemy,kind){
   const heading=Number.isFinite(a.heading)?a.heading:0;
   const dx=Math.cos(heading),dy=Math.sin(heading),size=enemySize(enemy);
   const rx=size*.41,ry=size*(enemy.type===6?.21:.33);
-  const edge=kind==='echo'?0:1/Math.hypot(dx/rx,dy/ry);
+  const contact=kind==='hit'||kind==='boost'||kind==='return';
+  const edge=contact?1/Math.hypot(dx/rx,dy/ry):0;
   arrowBursts.push({x:enemy.x-dx*edge,y:enemy.y-dy*edge,heading,at:t,kind});
-  if(kind!=='echo')sound.strike(kind);
+  if(contact)sound.strike(kind);
 }
 const sparkRays=[[.08,1.12],[-.64,.76],[.85,.84],[-1.42,1],[1.76,.64],[-2.38,.85],[2.88,.68]];
 function drawArrowImpacts(now){
   while(arrowBursts.length&&now-arrowBursts[0].at>=burstLifetime)arrowBursts.shift();
   for(const burst of arrowBursts){
     const u=(now-burst.at)/burstLifetime,fade=1-u;
+    if(burst.kind==='detonate'){
+      dial(burst.x,burst.y,.18+u*1.2,u<.55?'#b4fff2':'#56bdb5');
+      continue;
+    }
+    if(burst.kind==='shatter'){
+      for(let i=0;i<8;i++){
+        const direction=burst.heading+i*Math.PI/4, reach=(.12+.85*u)*(i%2?.7:1);
+        const x=burst.x+Math.cos(direction)*reach,y=burst.y+Math.sin(direction)*reach+u*u*.24;
+        pixelLine(x,y,x+.06*fade,y-.05*fade,i%3?'#a697c3':'#ffdb78',u<.48?3:2);
+      }
+      continue;
+    }
     const scale=burst.kind==='boost'?1.4:burst.kind==='echo'?.8:1;
     const color=burst.kind==='echo'?'#7ff9e0':u<.59?'#ffc258':'#f77d49';
     for(const [relative,reach] of sparkRays){

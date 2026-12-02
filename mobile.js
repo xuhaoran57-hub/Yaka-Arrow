@@ -15,17 +15,17 @@
   active=desired
  }
  function stopMove(){for(const k of active)input(k,false);active.clear();moveId=null;knob.style.transform=''}
- function stopCast(){if(castId!==null)input(' ',false);castId=null;cast.classList.remove('pressed')}
+ function stopCast(eventTime){if(castId!==null)input(' ',false,eventTime);castId=null;cast.classList.remove('pressed')}
  stick.onpointerdown=e=>{if((phase!=='play' && phase!=='hub')||moveId!==null)return;e.preventDefault();moveId=e.pointerId;stick.setPointerCapture(moveId);steer(e)};
  stick.onpointermove=e=>{if(e.pointerId===moveId)steer(e)};
  cast.onpointerdown=e=>{
   if(phase==='hub'){e.preventDefault();useNearbyDoor();return;}
   if(phase!=='play'||castId!==null)return;
-  e.preventDefault();castId=e.pointerId;cast.setPointerCapture(castId);cast.classList.add('pressed');input(' ',true)
+  e.preventDefault();castId=e.pointerId;cast.setPointerCapture(castId);cast.classList.add('pressed');input(' ',true,e.timeStamp)
  };
  for(const type of ['pointerup','pointercancel','lostpointercapture']){
   stick.addEventListener(type,e=>{if(e.pointerId===moveId)stopMove()});
-  cast.addEventListener(type,e=>{if(e.pointerId===castId)stopCast()})
+  cast.addEventListener(type,e=>{if(e.pointerId===castId)stopCast(e.timeStamp)})
  }
  function release(){stopMove();stopCast()}
  window.addEventListener('blur',release);

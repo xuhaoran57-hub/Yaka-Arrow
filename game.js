@@ -8,7 +8,9 @@ const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机',
 const cards=[['跃频',-1,'三次不同命中后，下一跳双速、双伤。'],['远渡',0,'强化跳搜索半径由 4 增至 8。'],['择新',0,'优先续跳到此次出手尚未命中的敌人。'],['标频',-1,'去程标记 5 秒，回程引爆标记额外造成 2 伤害。'],['余震',3,'引爆标记对 2 身宽内其他敌人造成 2 伤害。'],['扩幅',3,'回程总命中宽度增加 1 身宽。'],['截频',-1,'首击打断蓄力，同敌免疫 3 秒。'],['牵引',6,'打断时把目标向你拉近最多 2 身宽。'],['急收',6,'打断后 1 秒内松手，回程速度翻倍。']];
 let n=0,owned=[],keys=new Set(),phase,p,a,es,shots,t,m,logs=[],prev=0,inv,fast,fx,endEffectTime;
 const simulationStep = 1 / 240;
+const maxEnergy = 8, perfectCatchWindow = .15, clearSlowMotion = .4;
 let frameRemainder = 0;
+let catchStreak=0, resonanceUntil=0, hitstopRemaining=0, clearTimeLeft=0;
 const has=i=>owned.includes(i),dist=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y),live=()=>es.filter(e=>e.hp>0&&t>=e.spawn),nearest=(u,ls)=>ls.slice().sort((l,r)=>dist(u,l)-dist(u,r))[0];
 function move(u,v,d){let len=dist(u,v),f=len?Math.min(1,d/len):0;u.x+=(v.x-u.x)*f;u.y+=(v.y-u.y)*f;return len<=d}
 
@@ -71,13 +73,14 @@ function deployWaveReserve(){
  sound.play('wave');
 }
 function activateScene() {
+ if(phase!=='paused')frameRemainder=0;
  phase = doorway?'hub':'play';
  prev = performance.now();
- frameRemainder = 0;
  panel('');
 }
 function resetSceneState(){
  keys.clear();t=inv=fast=wave=0;waveReserve=[];boss=null;pendingReward=null;pilotFacingLeft=false;
+ catchStreak=resonanceUntil=hitstopRemaining=clearTimeLeft=0;
  shots=[];resetArrowEffects();endEffectTime=0;fx=[];es=[];m={hurt:0,fire:0,active:0,back:0,passive:0,returnActive:0,boosts:0,breaks:0};
 }
 // Start a fight in one of the room layouts. The spec comes from the chart node (or an event).
@@ -113,21 +116,55 @@ function finish(){
  $('#records').innerText=logs.join('\n');
  if(!won){bossPhase=boss?.boss?boss.phase:0;endVoyage(false);return;}
  pendingReward=encounterReward();
- showReward();writeVoyage();
+ if(arrowBursts.some(burst=>burst.kind==='shatter' && burst.at===t)){
+  clearTimeLeft=clearSlowMotion;
+  panel('');document.body.dataset.phase='clear';
+ }else showReward();
+ writeVoyage();
 }
 function launch(){
  const goal=nearest(p,live());
  if(phase!=='play'||a.state!=='hand'||!goal)return;
  sound.play('launch');
  a={x:p.x,y:p.y,state:'out',goal,first:true,visited:new Set(),chain:new Set(),power:false,
+    energy:0,hops:0,resonant:!!a.resonant,
     heading:Math.atan2(goal.y-p.y,goal.x-p.x),bend:null,newTrace:true}
+}
+function catchArrow(){
+ a.state='hand';a.energy=0;a.hops=0;a.resonant=false;
+ sound.play('catch');
+ if(keys.has(' ')){catchStreak=0;return;}
+ a.catchRemaining=perfectCatchWindow;
+}
+function inCatchWindow(){
+ return a.state==='hand' && a.catchRemaining!==undefined && frameRemainder<=a.catchRemaining+1e-9;
+}
+function pressCast(){
+ if(inCatchWindow()){
+  a.resonant=true;catchStreak++;
+  const third=catchStreak===3;
+  if(third){catchStreak=0;resonanceUntil=t+3;}
+  fx=fx.filter(effect=>effect.kind!=='catch');
+  fx.push({x:p.x,y:p.y,kind:'catch',msg:third?'共振':'共鸣',end:t+.45});
+  sound.play('chord');
+ }else if(a.catchRemaining!==undefined)catchStreak=0;
+ delete a.catchRemaining;
+ launch();
 }
 function seekNextTarget(){
  a.goal=next();
  a.bend=a.goal&&!a.first?makeArrowBend(a,a.goal):null;
  a.state=a.goal?'out':'wait'
 }
-function next(){let ls=live().filter(e=>e!==a.last&&dist(a,e)<=(a.power&&has(1)?8:4)+(has(18)?2:0));let fresh=ls.filter(e=>!a.visited.has(e));return nearest(a,has(2)&&fresh.length?fresh:ls)}
+function jumpReach(powered){
+ return (powered&&has(1)?8:4)+(has(18)?2:0)+(resonanceUntil>t?1:0);
+}
+function next(){
+ const reach=jumpReach(a.power);
+ const targets=live().filter(e=>e!==a.last&&dist(a,e)<=reach);
+ const fresh=targets.filter(e=>!a.visited.has(e));
+ return nearest(a,has(2)&&fresh.length?fresh:targets);
+}
 function recall(){
  if(phase!=='play'||!['out','wait'].includes(a.state))return;
  sound.play('recall');a.deliberate=!!(a.goal||next());if(a.deliberate)m.active++;else m.passive++;
@@ -153,6 +190,7 @@ function hitReturningEnemies(fromX, fromY) {
  // 失真 · 长线: the longer reach costs the whole return trip.
  if (has(18)) return;
  const dx = a.x - fromX, dy = a.y - fromY, radius = a.returnRadius;
+ const returnDamage=(2+level(15)+Math.floor((a.energy??0)/2))*(has(20)?2:1);
  const contacts = [];
  for (const enemy of live()) {
   if (a.hit.has(enemy)) continue;
@@ -170,37 +208,66 @@ function hitReturningEnemies(fromX, fromY) {
   a.hit.add(enemy);
   m.back++;
   if (a.deliberate) m.returnActive++;
-  damage(enemy, (2+level(15))*(has(20)?2:1), fromX, fromY, 'return');
+  damage(enemy, returnDamage, fromX, fromY, 'return');
   if (enemy.knot <= t || enemy.shieldUntil > t) continue;
   enemy.knot = 0;
   a.knots++;
   sound.play('knot');
-  enemy.hp -= 2 + (has(10) && a.knots > 1 ? 2 : 0);
+  hitstopRemaining=Math.max(hitstopRemaining,.04);
+  arrowImpact(enemy,'detonate');
+  if(enemy.hp>0)loseEnemyHealth(enemy,2+(has(10)&&a.knots>1?2:0));
   fx.push({...enemy, msg:'引爆标记', end:t+.55});
   if (has(4)) {
    for (const other of live()) {
     if (other === enemy || dist(other,enemy) > 2 || other.shieldUntil > t) continue;
-    other.hp -= 2;
+    loseEnemyHealth(other,2);
     arrowImpact(other,'echo');
    }
   }
  }
 }
 
+function loseEnemyHealth(enemy,amount){
+ enemy.hp-=amount;
+ enemy.flashUntil=t+2/60;
+ if(enemy.hp<=0)arrowImpact(enemy,'shatter');
+}
 function damage(e,d,x,y,kind='hit'){
  if(e.shieldUntil>t){arrowImpact(e,'echo');return}
  if(e.ward){e.ward=0;fx.push({x:e.x,y:e.y,msg:'护盾破碎',end:t+.6});arrowImpact(e,kind);return}
  if(e.type===4&&Math.cos(Math.atan2(y-e.y,x-e.x)-e.angle)>.25)d--;
  if(e.expose>t){d+=2;e.expose=0}
  if(e.breach>t)d+=1;
- e.hp-=Math.max(1,d);arrowImpact(e,kind)
+ arrowImpact(e,kind);
+ loseEnemyHealth(e,Math.max(1,d));
+ if(e.hp>0){
+  const heading=Math.atan2(e.y-y,e.x-x);
+  if([0,1,3,4].includes(e.type)){
+   e.x=Math.max(.5,Math.min(15.5,e.x+.1*Math.cos(heading)));
+   e.y=Math.max(.5,Math.min(9.5,e.y+.1*Math.sin(heading)));
+  }else e.recoilAngle=heading;
+ }
 }
-const outboundDamage=()=>2+level(12)+(has(19)?2:0);
+function strikeOutbound(enemy,primary){
+ const hop=(a.hops??0)+1;
+ const boost=primary && a.power;
+ const base=2+level(12)+(has(19)?2:0);
+ const firstBonus=primary && a.first && a.resonant?2:0;
+ const amount=base*(boost?2:1)+firstBonus-(hop>=5?1:0);
+ damage(enemy,Math.max(1,amount),a.fromX??p.x,a.fromY??p.y,boost?'boost':'hit');
+ a.energy=Math.min(maxEnergy,(a.energy??0)+1);
+ if(primary){
+  a.hops=hop;
+  sound.hop(hop,a.energy);
+  if(boost)hitstopRemaining=Math.max(hitstopRemaining,.05);
+ }
+}
 function hit(){
- let e=a.goal,boost=a.power;damage(e,outboundDamage()*(boost?2:1),a.fromX??p.x,a.fromY??p.y,boost?'boost':'hit');
+ let e=a.goal,boost=a.power;strikeOutbound(e,true);
  if(has(3))e.knot=t+5;
  if(a.first&&has(6)&&e.charge&&e.interruptible&&e.immune<=t){
   e.charge=false;e.immune=t+3;fast=t+1;m.breaks++;sound.play('cut');if(has(7)&&e.type!==8)move(e,p,e.type>=6?.6:2);
+  hitstopRemaining=Math.max(hitstopRemaining,.06);e.staggerUntil=t+.14;
   if(has(11))e.expose=t+2;fx.push({...e,msg:'截频',end:t+.7});
   if(e.boss){e.breach=t+2;fx.push({x:e.x,y:e.y+.9,msg:'破绽',end:t+2})}
  }
@@ -208,7 +275,7 @@ function hit(){
  if(boost){a.chain.clear();m.boosts++}else if(has(0)){if(a.chain.has(e))a.chain.clear();a.chain.add(e)}
  a.power=!boost&&a.chain.size===3;a.first=false;a.last=e;seekNextTarget()
 }
-function hurt(){if(t>=inv){m.hurt++;sound.play('hurt');p.hp-=has(19)?2:1;inv=t+.85}}
+function hurt(){if(t>=inv){m.hurt++;sound.play('hurt');p.hp-=has(19)?2:1;p.hurtAt=t;inv=t+.85}}
 
 function volley(e,count,spread,speed){for(let j=0;j<count;j++)shots.push({x:e.x,y:e.y,angle:e.angle+(j-(count-1)/2)*spread,speed});m.fire+=count}
 function adds(e,count){let side=e.turn%2?1:-1;
@@ -283,6 +350,17 @@ function movePilot(dt,speed){
  return x!==0 || y!==0;
 }
 function tick(dt){
+ // Hitstop holds the battlefield still. The player's 150 ms input window keeps running.
+ if(a.catchRemaining!==undefined){
+  a.catchRemaining-=dt;
+  if(a.catchRemaining < -1e-9){delete a.catchRemaining;catchStreak=0;}
+  else a.catchRemaining=Math.max(0,a.catchRemaining);
+ }
+ if(hitstopRemaining>0){
+  const stopped=Math.min(hitstopRemaining,dt);
+  hitstopRemaining-=stopped;dt-=stopped;
+  if(dt<1e-9)return;
+ }
  t+=dt;
  movePilot(dt,4*(1+.12*level(16)));
 for(let e of live())enemyStep(e,dt);
@@ -292,11 +370,11 @@ if(a.state==='hand'){a.x=p.x;a.y=p.y;if(keys.has(' '))launch()}
 else if(a.state==='back'){
  const oldX=a.x,oldY=a.y,home=flyArrow(p,(a.quick?24:12)*(1+.25*level(14))*dt,dt);
  hitReturningEnemies(oldX,oldY);
- if(home){a.state='hand';sound.play('catch')}
+ if(home)catchArrow();
 }else{
  if(!a.goal||a.goal.hp<=0)seekNextTarget();
- if(a.goal){let arrived=flyArrow(a.goal,(a.power?20:10)*(1+.2*level(13))*dt,dt);
-  if(a.pierce){let victim=live().find(e=>e!==a.goal&&e!==a.last&&dist(a,e)<.5);if(victim){damage(victim,outboundDamage(),a.fromX,a.fromY);a.pierce=false}}
+ if(a.goal){let arrived=flyArrow(a.goal,(a.power?20:10)*(1+.2*level(13))*(a.resonant?1.3:1)*dt,dt);
+  if(a.pierce){let victim=live().find(e=>e!==a.goal&&e!==a.last&&dist(a,e)<.5);if(victim){strikeOutbound(victim,false);a.pierce=false}}
   if(arrived)hit()
  }else a.state='wait'
  // 失真 · 静默: the arrow cannot hover, so an empty search sends it straight home.
@@ -319,12 +397,14 @@ function draw(effectTime=t) {
  navigationHint.hidden=!(phase==='hub' || (phase==='play' && t<4.2));
  updateBattleHud();
 }
-function input(k,on){
+function input(k,on,eventTime){
+ // A press between two display frames belongs to its own simulation step.
+ if(k===' ' && phase==='play' && eventTime>prev)advanceScene(eventTime);
  if(on){
   if(phase!=='play' && phase!=='hub')return;
   if(k===' ' && phase==='hub'){useNearbyDoor();return;}
   if(keys.has(k))return;
-  keys.add(k);if(k===' ')launch();
+  keys.add(k);if(k===' ')pressCast();
  }else{keys.delete(k);if(k===' ')recall();}
 }
 onkeydown=e=>{
@@ -332,9 +412,9 @@ onkeydown=e=>{
  if((phase!=='play' && phase!=='hub') || ![' ','w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k))return;
  if(k===' ' && e.target.closest?.('button:not([data-k])'))return;
  e.preventDefault();
- if(!e.repeat || keys.has(k))input(k,true);
+ if(!e.repeat)input(k,true,e.timeStamp);
 };
-onkeyup=e=>input(e.key.toLowerCase(),false);
+onkeyup=e=>input(e.key.toLowerCase(),false,e.timeStamp);
 onblur=()=>{
  keys.clear();recall();
  if(phase==='play' || phase==='hub'){
@@ -351,10 +431,10 @@ function showPause(){
  draw();
  if(document.hasFocus())instruments.panel.querySelector('button').focus({preventScroll:true});
 }
-for(let b of document.querySelectorAll('[data-k]')){b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);input(b.dataset.k,true)};b.onpointerup=b.onpointercancel=()=>input(b.dataset.k,false)}
+for(let b of document.querySelectorAll('[data-k]')){b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);input(b.dataset.k,true,e.timeStamp)};b.onpointerup=b.onpointercancel=e=>input(b.dataset.k,false,e.timeStamp)}
 $('#pause').onclick=()=>{if(phase==='paused'){activateScene();draw();}else onblur();};
-function frame(now){
- const dt=Math.max(0, Math.min(.25,(now-prev)/1000));prev=now;
+function advanceScene(now){
+ const dt=Math.max(0, Math.min(.25,(now-prev)/1000));prev=Math.max(prev,now);
  if(phase==='play' || phase==='hub'){
   const scene=phase;
   frameRemainder+=dt;
@@ -364,9 +444,20 @@ function frame(now){
    if(scene==='hub')tickHall(simulationStep);else tick(simulationStep);
   }
   if(phase===scene && t>=nextAutosave)writeVoyage();
-  draw()
- }else if(phase==='end'&&endEffectTime<wakeLifetime){
-  endEffectTime+=dt;draw(t+endEffectTime)
+ }
+ return dt;
+}
+function frame(now){
+ const scene=phase,dt=advanceScene(now);
+ if(scene==='play' || scene==='hub')draw();
+ else if(phase==='end' && endEffectTime<wakeLifetime){
+  const slowed=Math.min(dt,clearTimeLeft);
+  endEffectTime+=dt-.75*slowed;
+  if(clearTimeLeft>0){
+   clearTimeLeft-=slowed;
+   if(clearTimeLeft<1e-9){clearTimeLeft=0;showReward();}
+  }
+  draw(t+endEffectTime);
  }
  requestAnimationFrame(frame)
 }

@@ -10,11 +10,14 @@ const roomDecks = [
 ];
 const actors = new Image();
 const spriteShadow=document.createElement('canvas');
+const spriteFlash=document.createElement('canvas');
 actors.onload = () => {
-  spriteShadow.width=actors.naturalWidth; spriteShadow.height=actors.naturalHeight;
-  const g=spriteShadow.getContext('2d');
-  g.drawImage(actors,0,0);g.globalCompositeOperation='source-in';g.fillStyle='#211a3b';
-  g.fillRect(0,0,spriteShadow.width,spriteShadow.height);
+  for(const [sheet,color] of [[spriteShadow,'#211a3b'],[spriteFlash,'#fff6dc']]){
+    sheet.width=actors.naturalWidth;sheet.height=actors.naturalHeight;
+    const g=sheet.getContext('2d');
+    g.drawImage(actors,0,0);g.globalCompositeOperation='source-in';g.fillStyle=color;
+    g.fillRect(0,0,sheet.width,sheet.height);
+  }
   if(typeof draw==='function' && typeof phase!=='undefined' && phase!=='play')draw();
 };
 actors.src = new URL('actors.png',arcadeRoot).href;
@@ -51,6 +54,7 @@ floorMarks.width=16*pixelsPerUnit; floorMarks.height=10*pixelsPerUnit;
 function prepareRoomDeck(room,deck) {
   const [key,flip]=deck||(room<0?['gantry',1]:roomDecks[room]);
   if (arenaElement) {
+    arenaElement.style.translate='';
     arenaElement.style.setProperty('--deck-image','url("'+new URL(key+'.png',arcadeRoot).href+'")');
     arenaElement.style.setProperty('--deck-x',flip);
   }

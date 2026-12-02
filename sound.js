@@ -22,6 +22,7 @@ const sound = (() => {
  const cues={
   hatch:[[285,385,.11],[490,650,.13,.10]],
   launch:[[860,1250,.16],[1190,1330,.10,.12]],recall:[[1190,615,.21]],catch:[[440,440,.095]],
+  chord:[[523.25,523.25,.18],[659.25,659.25,.2],[783.99,783.99,.24]],
   knot:[[830,460,.09],[620,310,.13,.065]],cut:[[900,330,.09],[1260,620,.12,.035]],
   hurt:[[130,62,.24]],warn:[[310,310,.13],[465,465,.15,.14]],
   wave:[[165,250,.17]],clear:[[330,330,.17],[440,440,.22,.12],[550,550,.32,.24]],
@@ -42,6 +43,15 @@ const sound = (() => {
   if(!gain()||!context||context.state!=='running')return;
   const at=context.currentTime,type=['hurt','wave','recall','launch'].includes(id)?'sine':'triangle';
   for(const [lo,hi,len,delay=0] of cues[id])tone(at+delay,lo,hi,len,.32,type)
+ }
+ const pentatonic=[0,2,4,7,9];
+ function hop(count,energy){
+  if(!gain()||!context||context.state!=='running')return;
+  const step=Math.min(count-1,14);
+  const semitone=pentatonic[step%5]+12*Math.floor(step/5);
+  const pitch=330*2**(semitone/12), at=context.currentTime;
+  tone(at,pitch*.97,pitch,.10,.30,'sine');
+  if(energy>=6)tone(at,pitch*2,pitch*2,.075,.10,'triangle');
  }
  function strike(kind){
   if(!gain()||!context||context.state!=='running')return;
@@ -68,5 +78,5 @@ const sound = (() => {
   tone(at+.003,1730*pitch,1120*pitch,boosted?.14:.086,.36,'sine');
   if(boosted)tone(at+.025,2240,2680,.105,.17,'sine')
  }
- return {play,strike,applyPreferences,preview}
+ return {play,hop,strike,applyPreferences,preview}
 })();

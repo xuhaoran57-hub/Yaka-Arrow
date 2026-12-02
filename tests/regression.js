@@ -59,6 +59,19 @@ function runCombatRegressions() {
       input(' ', false);
       equal(a.state, 'back', '松手召回');
     }
+    function practiceTargets(modules=[]){
+      returnRoom(modules);
+      p.x=2;p.y=5;
+      const targets=[spawn(2,6,5,0),spawn(2,9,5,0)];
+      for(const enemy of targets)enemy.hp=enemy.maxHp=50;
+      return targets;
+    }
+    function recallPracticeShot(){
+      tick(simulationStep);
+      input(' ',false);
+      for(let step=0;step<240 && a.state==='back';step++)tick(simulationStep);
+      equal(a.state,'hand','箭已回手');
+    }
     function check(name, run) {
       row.total++;
       try {
@@ -113,6 +126,138 @@ function runCombatRegressions() {
       releaseFrom(5, 5, edge);
       seconds(0.2);
       equal([a.quick, edge.hp, m.back], [true, 4, 1], '两次采样之间穿入命中圈');
+    });
+
+    check('频能逐跳积累、第五跳衰减、回程结算与接箭清零',()=>{
+      const [near,far]=practiceTargets();
+      input(' ',true);
+      const hits=[];
+      for(let hop=1;hop<=10;hop++){
+        const enemy=a.goal,before=enemy.hp;
+        a.x=enemy.x;a.y=enemy.y;hit();
+        hits.push([before-enemy.hp,a.energy]);
+      }
+      equal(hits,[[2,1],[2,2],[2,3],[2,4],[1,5],[1,6],[1,7],[1,8],[1,8],[1,8]],'去程伤害和每次命中的频能');
+      draw();
+      equal([a.hops,document.getElementById('frequency').textContent,instruments['cast-tip'].textContent],
+        [10,'频能 8/8','高频 · 松开召回'],'长连锁在封顶后继续计数');
+      const healthBefore=[near.hp,far.hp];
+      input(' ',false);seconds(.75);
+      equal([near.hp,far.hp,m.back,a.state,a.energy,a.hops],[healthBefore[0]-6,healthBefore[1],1,'hand',0,0],'满频回程伤害为六，回手清零');
+    });
+
+    check('频能与强化跳、穿透、返刃及失真模块叠加',()=>{
+      const [first,other]=practiceTargets([0,12]);
+      input(' ',true);a.hops=4;a.energy=4;a.power=true;
+      a.x=first.x;a.y=first.y;hit();
+      equal([first.hp,a.hops,a.energy,hitstopRemaining],[45,5,5,.05],'第五跳先算双伤，再扣一点并顿帧');
+      writeVoyage();
+      const frozen=readVoyage();
+      equal([frozen.state,frozen.data.battle.hitstopRemaining],['ready',.05],'顿帧中可保存剩余时间');
+      a.pierce=true;
+      const pierced=spawn(2,a.x+.15,a.y,0);
+      const frozenAt=t;
+      for(let step=0;step<12;step++)tick(simulationStep);
+      equal(t,frozenAt,'强化跳冻结五十毫秒');
+      tick(simulationStep);
+      equal([pierced.hp,a.hops,a.energy,other.hp],[4,5,6,50],'余锋穿透攒频，跳数只在抵达主目标时增加');
+      restoreVoyage(frozen);
+      equal([a.energy,a.hops,hitstopRemaining],[5,5,.05],'读档回到同一命中与顿帧');
+      for(const [modules,expected] of [[[15,20],10],[[18],0]]){
+        const [crossed,anchor]=practiceTargets(modules);
+        releaseFrom(anchor.x,anchor.y,crossed);a.energy=5;
+        seconds(.75);
+        equal([50-crossed.hp,a.energy],[expected,0],'奇数频能向下取整，保留失真回程规则');
+      }
+    });
+
+    check('150 毫秒接箭边界、共鸣弹速与首击、长按普通连发',()=>{
+      for(const [offset,perfect,freeze] of [[-.001,true,0],[0,true,0],[.001,false,0],[.001,false,.04]]){
+        const [first,second]=practiceTargets();
+        releaseFrom(p.x+.02,p.y,first);frames();
+        // Place the real input between display frames, at the same offset on every refresh rate.
+        hitstopRemaining=freeze;
+        const pressAt=prev+(a.catchRemaining+offset-frameRemainder)*1000;
+        input(' ',true,pressAt);
+        equal([a.state,a.resonant,catchStreak],['out',perfect,perfect?1:0],'按键相对窗口截止 '+offset);
+        tick(simulationStep);
+        equal(Math.abs(dist(p,a)/simulationStep-(perfect?13:10))<1e-7,true,'去程速度');
+        for(let step=0;step<360 && a.hops<2;step++)tick(simulationStep);
+        equal([first.hp,second.hp],[perfect?46:48,48],'共鸣加伤仅作用于首击');
+      }
+      const [target]=practiceTargets();
+      releaseFrom(p.x+.02,p.y,target);input(' ',true);
+      for(let step=0;step<3;step++)tick(simulationStep);
+      equal([a.state,a.resonant,catchStreak],['out',false,0],'回手前按住，只会普通再发');
+    });
+
+    check('共鸣连段、共振三秒、暂停和跨版本战斗存档',()=>{
+      const [target]=practiceTargets();
+      input(' ',true);
+      for(let i=0;i<2;i++){recallPracticeShot();input(' ',true);}
+      recallPracticeShot();
+      const remaining=a.catchRemaining,clock=t;
+      instruments.pause.click();seconds(1);
+      equal([t,a.catchRemaining,catchStreak],[clock,remaining,2],'暂停不消耗接箭窗口');
+      const slot=readVoyage();equal(slot.state,'ready','可保存接箭窗口');
+      restoreVoyage(slot);syncClock();input(' ',true);
+      equal([a.resonant,catchStreak,jumpReach(false),resonanceUntil-t],[true,0,5,3],'读档后第三次完美接箭激活共振');
+      const extended=spawn(2,10.7,5,0);
+      es=[es[0],extended];a.x=target.x;a.y=target.y;a.last=es[0];
+      equal(next()===extended,true,'共振可连接 4.7 格外的敌人');
+      a.energy=7;a.hops=9;writeVoyage();
+      const flight=readVoyage();restoreVoyage(flight);
+      equal([a.energy,a.hops,a.resonant,jumpReach(false)],[7,9,true,5],'飞行中读档保留频能、连跳和共振');
+      t=resonanceUntil;
+      equal([jumpReach(false),next()],[4,undefined],'三秒结束恢复基础半径');
+      const legacy=JSON.parse(flight.raw),arrow=legacy.battle.arrow;
+      for(const key of ['hops','energy','resonant','catchRemaining'])delete arrow[key];
+      for(const key of ['hitstopRemaining','catchStreak','resonanceUntil'])delete legacy.battle[key];
+      localStorage.setItem(voyageKey,JSON.stringify(legacy));
+      restoreVoyage(readVoyage());
+      equal([a.energy,a.hops,catchStreak,jumpReach(false)],[0,0,0,4],'旧 v2 战斗从零频能继续');
+      arrow.energy=9;localStorage.setItem(voyageKey,JSON.stringify(legacy));
+      equal(readVoyage().state,'invalid','拒绝越界的频能');
+    });
+
+    check('断拍重置连段，待援期间按下保留下一发共鸣',()=>{
+      const targets=practiceTargets();input(' ',true);
+      recallPracticeShot();input(' ',true);
+      recallPracticeShot();seconds(.25);input(' ',true);
+      equal([catchStreak,a.resonant],[0,false],'错过一次窗口后重新计数');
+      recallPracticeShot();
+      for(const enemy of targets)enemy.spawn=t+.3;
+      input(' ',true);input(' ',false);input(' ',true);
+      equal([a.state,a.resonant,catchStreak],['hand',true,1],'同一次接箭只能计一次共鸣');
+      seconds(.4);
+      equal([a.state,a.resonant,catchStreak],['out',true,1],'待援登场后发出已获得的共鸣箭');
+    });
+
+    check('命中、截频、引爆和清场慢镜头的反馈',()=>{
+      const [enemy]=practiceTargets([6,3]);
+      const walker=spawn(1,12,5,0),beforeX=walker.x;
+      damage(walker,1,walker.x-1,walker.y);
+      equal(Math.abs(walker.x-beforeX-.1)<1e-9,true,'普通命中将移动敌人击退 0.1 格');
+      enemy.charge=enemy.interruptible=true;
+      input(' ',true);a.x=enemy.x;a.y=enemy.y;hit();
+      equal([hitstopRemaining,enemy.flashUntil>t,enemy.staggerUntil>t],[.06,true,true],'打断顿帧、闪白和僵直');
+      hitstopRemaining=0;
+      releaseFrom(enemy.x+1,enemy.y,enemy);tick(.1);
+      equal([hitstopRemaining,arrowBursts.some(b=>b.kind==='detonate')],[.04,true],'回程引爆青环和四十毫秒顿帧');
+      const [last,other]=practiceTargets();
+      last.hp=2;other.hp=0;
+      input(' ',true);
+      for(let i=0;i<fps && phase==='play';i++)frames();
+      equal([phase,document.body.dataset.phase,arrowBursts.some(b=>b.kind==='shatter'),panelButtons().length],
+        ['end','clear',true,0],'最后一击先展示碎片并锁定奖励');
+      const reward=readVoyage();
+      equal([reward.state,reward.data.stage],['ready','reward'],'演出期间已保存未领奖励');
+      seconds(.2);
+      equal(clearTimeLeft>0&&endEffectTime<.08,true,'清场演出四分之一速');
+      seconds(.3);
+      equal([clearTimeLeft,panelButtons().length,crystals],[0,3,2],'只结算一次并显示选择');
+      restoreVoyage(reward);
+      equal([document.body.dataset.phase,panelButtons().length,crystals],['end',3,2],'中断演出也可直接领奖');
     });
 
     check('首领补位、避让与预警占位', () => {
@@ -435,6 +580,7 @@ function runCombatRegressions() {
       route=[chart.start,2];nodeId=2;crystals=13;
       enterNode(5);
       equal([phase,pendingReward.kind,pendingReward.stock.length],['end','shop',3],'商店进三件模块');
+      equal(pendingReward.stock.every(item=>item.price>=4),true,'第三层按常规价格进货');
       const item=pendingReward.stock[0];
       panelButtons()[0].click();
       equal([crystals,owned.includes(item.id),pendingReward.stock[0].sold,panelButtons()[0].disabled],[13-item.price,true,true,true],'购买扣频晶，已售出不可再买');
@@ -445,6 +591,27 @@ function runCombatRegressions() {
       panelButtons().at(-1).click();
       equal([phase,hallDoors.map(d=>d.key),route],['hub',[8],[chart.start,2,5]],'离开商店后只开一扇门');
     }));
+
+    check('第二层商店的两频晶特价、旧货架、购买与补货',()=>{
+      newRun(0);syncClock(); // Seed zero offers a shop at the first fork.
+      hallDoors[0].button.click();arrive();
+      for(const enemy of es)enemy.hp=0;frames();panelButtons()[0].click();
+      hallDoors.find(door=>door.kind==='shop').button.click();arrive();
+      equal([currentNode().layer,crystals],[2,2],'只携带首舱收入进店');
+      const stock=pendingReward.stock,index=stock.findIndex(item=>item.price===2);
+      equal([stock.filter(item=>item.price===2).length,cardKind(stock[index].id),panelButtons()[index].disabled],[1,'basic',false],'满血也能买一件基础模块');
+      const old=JSON.parse(readVoyage().raw);
+      old.reward.stock[index].price=4;
+      localStorage.setItem(voyageKey,JSON.stringify(old));
+      restoreVoyage(readVoyage());
+      equal([pendingReward.stock[index].price,panelButtons()[index].textContent.includes('2 频晶')],[2,true],'旧档在原货位按折后价展示');
+      const item=pendingReward.stock[index];panelButtons()[index].click();
+      restoreVoyage(readVoyage());
+      equal([crystals,owned.includes(item.id),pendingReward.stock[index].sold,panelButtons()[index].disabled],[0,true,true,true],'实扣两频晶，读档保留售出状态');
+      equal(pendingReward.stock.some(entry=>!entry.sold && entry.price===2),false,'已售的折扣不会转移到第二件商品');
+      crystals=4;showReward();panelButtons().at(-2).click();
+      equal([crystals,pendingReward.stock.filter(entry=>entry.price===2 && !entry.sold).length],[2,1],'重新进货也保留一个两频晶货位');
+    });
 
     check('事件：失真回波、航标与回声探路', () => withExampleChart(() => {
       newRun(runSeed);
@@ -514,6 +681,19 @@ function runCombatRegressions() {
       equal([boss.breach>t,boss.charge],[true,false],'截频打断后出现破绽');
       const mark=boss.hp;damage(boss,2,boss.x,boss.y);
       equal(boss.hp,mark-3,'破绽期间伤害 +1');
+    });
+
+    check('首领待领奖励读档后恰好入账四十残响',()=>{
+      newRun(runSeed);
+      route=chartRoutes(chart)[0].slice(0,-1);nodeId=route.at(-1);
+      runEchoes=13;
+      const balance=meta.echoes;
+      enterNode(chart.boss);syncClock();boss.hp=0;frames();
+      const reward=readVoyage();
+      equal([reward.state,reward.data.reward.final,runEchoes,meta.echoes],['ready',true,48,balance],'首领奖励先进入本次航次，保留待领奖状态');
+      restoreVoyage(reward);
+      const claim=panelButtons()[0];claim.click();claim.click();
+      equal([meta.echoes-balance,runEchoes,crystals,readVoyage().state],[13+40,13+40,5,'empty'],'35 首领奖励与 5 清舱奖励各发一次');
     });
 
     check('挑战：达成与失败', () => {

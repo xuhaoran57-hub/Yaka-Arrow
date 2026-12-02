@@ -100,17 +100,14 @@ function nodeChoice(node){
   if(event.kind==='merchant')return {kind:'shop',stock:rollStock(),healed:false,merchant:true};
   return {kind:'crate'};
 }
-function completeNode(){
+function afterReward(){
+  if(!pendingReward)return;
+  const final=pendingReward.final;
   pendingReward=null;
   if(!currentNode()){enterBase();return;}
   runEchoes+=5;
-  openExits();
-}
-function afterReward(){
-  const final=pendingReward?.final;
-  pendingReward=null;
-  if(final){endVoyage(true);return;}
-  completeNode();
+  if(final)endVoyage(true);
+  else openExits();
 }
 function openSub(choice){pendingReward=choice;showReward();writeVoyage();}
 function fightHere(type){
@@ -186,6 +183,11 @@ function showModules(choice){
   panel((choice.note||'')+'选取调音模块。',actions);
 }
 function showShop(shop){
+  // Price the same shelf slot on every visit, including a shelf from an older v2 save.
+  if(currentNode().layer===2){
+    const special=shop.stock.find(item=>cardKind(item.id)==='basic')??shop.stock[0];
+    if(special)special.price=2;
+  }
   const actions=shop.stock.map(item=>{
     const [name,,text]=cards[item.id];
     const blocked=()=>item.sold||crystals<item.price||!eligible(item.id);

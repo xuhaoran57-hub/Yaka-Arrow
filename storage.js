@@ -1,11 +1,12 @@
 const voyageKey='whistle-arrow.voyage.1', preferencesKey='whistle-arrow.preferences.1';
-const preferences={muted:false,volume:100,hints:true};
+const preferences={muted:false,volume:100,hints:true,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches};
 try {
   preferences.muted=localStorage.getItem('loom-muted')==='1';
   const saved=JSON.parse(localStorage.getItem(preferencesKey));
   if(saved && typeof saved.muted==='boolean')preferences.muted=saved.muted;
   if(saved && Number.isInteger(saved.volume) && saved.volume>=0 && saved.volume<=100)preferences.volume=saved.volume;
   if(saved && typeof saved.hints==='boolean')preferences.hints=saved.hints;
+  if(saved && typeof saved.shake==='boolean')preferences.shake=saved.shake;
 } catch {}
 document.body.dataset.hints=preferences.hints?'on':'off';
 
@@ -28,7 +29,7 @@ function packArrow() {
   return arrow;
 }
 function unpackArrow(stored,enemies) {
-  const arrow={...stored};
+  const arrow={energy:0,hops:0,...stored};
   for(const key of arrowTargets)if(stored[key]!=null)arrow[key]=enemies[stored[key]];
   for(const key of arrowGroups)if(stored[key])arrow[key]=new Set(stored[key].map(i=>enemies[i]));
   return arrow;
@@ -44,7 +45,7 @@ function captureVoyage() {
     if(encounter)data.encounter=encounter;
   }else{
     data.encounter=encounter;
-    data.battle={wave,reserve:waveReserve,mirror,inv,fast,enemies:es,shots,arrow:packArrow(),metrics:m,fx,
+    data.battle={wave,reserve:waveReserve,mirror,inv,fast,catchStreak,resonanceUntil,hitstopRemaining,enemies:es,shots,arrow:packArrow(),metrics:m,fx,
       wake:arrowWake,bursts:arrowBursts,remainder:frameRemainder,endEffectTime};
   }
   return data;
@@ -105,7 +106,7 @@ function validVoyage(data) {
     !Array.isArray(b.enemies) || !b.enemies.every(e=>point(e)&&index(e.type,hpTable.length)&&Number.isFinite(e.hp)&&positive(e.maxHp)&&positive(e.spawn)&&positive(e.next)&&Number.isFinite(e.angle)) ||
     !list(b.shots,256,e=>point(e)&&Number.isFinite(e.angle)&&positive(e.speed)) ||
     !list(b.fx,256,e=>point(e)&&typeof e.msg==='string'&&positive(e.end)) ||
-    !list(b.wake,256,e=>point(e)&&Number.isFinite(e.at)) ||
+    !list(b.wake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))) ||
     !list(b.bursts,24,e=>point(e)&&Number.isFinite(e.at)&&Number.isFinite(e.heading)))return false;
   if(b.reserve!==undefined){
     const member=v=>Array.isArray(v)&&v.length===3&&index(v[0],6)&&
@@ -117,6 +118,13 @@ function validVoyage(data) {
   if(!point(arrow) || !['hand','out','wait','back'].includes(arrow.state) ||
     !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
     !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
+  if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
+    (arrow.hops!==undefined&&!uint(arrow.hops)) ||
+    (arrow.resonant!==undefined&&typeof arrow.resonant!=='boolean') ||
+    (arrow.catchRemaining!==undefined&&(arrow.state!=='hand'||!positive(arrow.catchRemaining)||arrow.catchRemaining>perfectCatchWindow+1e-9)) ||
+    (b.catchStreak!==undefined&&!between(b.catchStreak,0,2)) ||
+    (b.resonanceUntil!==undefined&&(!positive(b.resonanceUntil)||b.resonanceUntil>data.time+3+1e-9)) ||
+    (b.hitstopRemaining!==undefined&&(!positive(b.hitstopRemaining)||b.hitstopRemaining>.06)))return false;
   if(['out','wait'].includes(arrow.state) && (!Array.isArray(arrow.visited)||!Array.isArray(arrow.chain)))return false;
   if(arrow.state==='back' && (!Array.isArray(arrow.hit)||!Array.isArray(arrow.block)||!positive(arrow.returnRadius)))return false;
   const bend=arrow.bend;
@@ -178,6 +186,7 @@ function restoreVoyage(slot) {
     const b=data.battle;
     t=data.time;p=data.pilot;pilotFacingLeft=data.facingLeft;
     wave=b.wave;waveReserve=b.reserve??[];mirror=b.mirror;inv=b.inv;fast=b.fast;es=b.enemies;shots=b.shots;
+    catchStreak=b.catchStreak??0;resonanceUntil=b.resonanceUntil??0;hitstopRemaining=b.hitstopRemaining??0;
     a=unpackArrow(b.arrow,es);m=b.metrics;fx=b.fx;boss=es.find(e=>e.type===8||e.boss)??null;
     arrowWake.push(...b.wake);arrowBursts.push(...b.bursts);endEffectTime=b.endEffectTime;
     prepareRoomDeck(n);updateRoomHud();activateScene();resizeArcadeSurface();

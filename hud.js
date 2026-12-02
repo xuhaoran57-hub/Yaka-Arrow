@@ -1,6 +1,6 @@
 const instruments = Object.fromEntries([
   'room','room-number','target-name','target-meter','wave-reserve','encounter','life-caption','life-value',
-  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close','crystals'
+  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close','crystals','frequency'
 ].map(id => [id,document.getElementById(id)]));
 
 // Rasterize the short HUD legends at their original pixel size. The same words remain
@@ -92,6 +92,7 @@ function updateBattleHud() {
     }));
   }
   hudText('crystals','频晶 '+crystals);
+  instruments.frequency.hidden=!!doorway || n<0 || phase==='end';
   if(doorway || n<0){
     hudText('cast','进舱');
     if(phase!=='hub')instruments.cast.disabled=true;
@@ -101,8 +102,12 @@ function updateBattleHud() {
     return;
   }
   instruments.cast.disabled=phase!=='play';
-  pixelLabel('cast-tip',arrowCues[a.state]);
-  hudText('cast',a.state==='back'?'返航':a.state==='hand'?'发箭':'松手');
+  const energy=a.energy??0, high=energy>=6;
+  instruments.frequency.dataset.high=String(high);
+  hudText('frequency','频能 '+energy+'/'+maxEnergy+(resonanceUntil>t?' · 共振':''));
+  const cue=inCatchWindow()?'再按共鸣':high && a.state!=='back'?'高频 · 松开召回':arrowCues[a.state];
+  pixelLabel('cast-tip',cue);
+  hudText('cast',inCatchWindow()?'共鸣':a.state==='back'?'返航':a.state==='hand'?'发箭':'松手');
   // Bosses, elites and elite variants take over the meter while they stand.
   const lead=es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8)));
   const label=lead?(lead.elite?lead.elite+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+waves[n].length;
