@@ -30,6 +30,17 @@ button:disabled { cursor: default; }
   background: #100d20;
 }
 body[data-scene="hub"] .console { grid-template-rows: clamp(54px,7.9svh,88px) minmax(0,1fr) 34px; }
+body[data-training] .console { grid-template-rows: clamp(54px,7.9svh,88px) minmax(0,1fr) auto; }
+#training-guide {
+  grid-area: 3/1; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 5px clamp(10px,2vw,30px); background: #171428; border-top: 2px solid #657b75;
+}
+#training-prompt { margin: 0; color: var(--ivory); font-size: clamp(13px,1.15vw,18px); line-height: 1.5; }
+#training-skip {
+  flex: none; min-height: 44px; padding: 4px 12px; border: 1px solid #827799;
+  background: #28213d; color: var(--ivory); font-size: 14px;
+}
+body[data-training] .utility { display: none; }
 .metal {
   border: solid transparent; border-width: clamp(6px,1.15svh,14px) clamp(8px,1.32svh,16px);
   border-image-source: url("art/arcade/frame.png"); border-image-slice: 17 20 17 20; border-image-repeat: stretch;

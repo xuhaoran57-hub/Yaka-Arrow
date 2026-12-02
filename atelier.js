@@ -137,6 +137,7 @@ function drawChainGuides(target) {
 }
 function paintCombat(effectTime) {
   beginArcadeFrame();
+  if(training)drawTrainingPosition();
   const target=a.state==='hand'?nearest(p,live()):null;
   drawChainGuides(target);
   for(const e of es){

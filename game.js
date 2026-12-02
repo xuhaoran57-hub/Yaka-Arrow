@@ -31,15 +31,17 @@ function shuffle(items){items=[...items];for(let i=items.length-1;i>0;i--){let j
 function requestNewVoyage(runSeed=crypto.getRandomValues(new Uint32Array(1))[0]){
  const slot=readVoyage();
  if(slot.state==='ready'||slot.state==='invalid'||slot.state==='legacy')showSlot('replace',slot,runSeed);
+ else if(!knowsTraining() && !meta.echoes)startTraining(runSeed);
  else newRun(runSeed);
 }
 function newRun(s){
+ rememberTraining();
  claimVoyageSlot();
  seed=s;rng=s;health=6;elapsed=0;owned=[];logs=[];
  $('#records').textContent='';startVoyage();
 }
 function spawn(type,x,y,delay=.8){
- if(dist(p,{x,y})<2){x=x<8?14:2;if(dist(p,{x,y})<2)y=y<5?8:2}
+ if(!training && dist(p,{x,y})<2){x=x<8?14:2;if(dist(p,{x,y})<2)y=y<5?8:2}
  const maxHp=Math.max(1,Math.round(hpTable[type]*(encounter?.hpScale??1)));
  let e={type,x,y,hp:maxHp,maxHp,spawn:t+delay,next:t+delay+1.5,charge:false,knot:0,immune:0,angle:0,turn:0,adds:0};
  if(type===6&&encounter?.type==='boss'){e.boss=true;e.phase=1;e.hp=e.maxHp=60}
@@ -275,7 +277,7 @@ function hit(){
  if(boost){a.chain.clear();m.boosts++}else if(has(0)){if(a.chain.has(e))a.chain.clear();a.chain.add(e)}
  a.power=!boost&&a.chain.size===3;a.first=false;a.last=e;seekNextTarget()
 }
-function hurt(){if(t>=inv){m.hurt++;sound.play('hurt');p.hp-=has(19)?2:1;p.hurtAt=t;inv=t+.85}}
+function hurt(){if(!training && t>=inv){m.hurt++;sound.play('hurt');p.hp-=has(19)?2:1;p.hurtAt=t;inv=t+.85}}
 
 function volley(e,count,spread,speed){for(let j=0;j<count;j++)shots.push({x:e.x,y:e.y,angle:e.angle+(j-(count-1)/2)*spread,speed});m.fire+=count}
 function adds(e,count){let side=e.turn%2?1:-1;
@@ -330,7 +332,7 @@ function enemyStep(e,dt){
  }else if(e.charge){if(t<e.until-.35)e.angle=Math.atan2(p.y-e.y,p.x-e.x);if(t>=e.until)attack(e)}
  else if(t>=e.next){
   let seq={2:['点射'],3:['冲刺'],5:['引力场'],6:['呼援','冲刺','横扫'],7:['装配','扇射'],8:e.second?['重炮','扫射','扫射']:['重炮','扫射']}[e.type];
-  e.action=seq[e.turn++%seq.length];e.angle=Math.atan2(p.y-e.y,p.x-e.x);e.charge=true;e.until=t+([6,7,8].includes(e.type)?1.35:1);
+  e.action=seq[e.turn++%seq.length];e.angle=Math.atan2(p.y-e.y,p.x-e.x);e.charge=true;e.until=t+(e.windup??([6,7,8].includes(e.type)?1.35:1));
   e.next=t+(e.type===6?(e.phase===2?2.2:2.8):3.8)/haste;
   e.interruptible=['呼援','点射','引力场','装配','重炮'].includes(e.action);
   if(e.interruptible&&e.type>=6)sound.play('warn');
@@ -363,7 +365,7 @@ function tick(dt){
  }
  t+=dt;
  movePilot(dt,4*(1+.12*level(16)));
-for(let e of live())enemyStep(e,dt);
+if(!training || training.step===3)for(const e of live())enemyStep(e,dt);
 shots=shots.filter(b=>{b.x+=Math.cos(b.angle)*b.speed*dt;b.y+=Math.sin(b.angle)*b.speed*dt;if(dist(b,p)<.42){hurt();return false}return b.x>0&&b.x<16&&b.y>0&&b.y<10});
 
 if(a.state==='hand'){a.x=p.x;a.y=p.y;if(keys.has(' '))launch()}
@@ -381,6 +383,7 @@ else if(a.state==='back'){
  if(a.state==='wait'&&has(20))recall();
 }
 fx=fx.filter(f=>f.end>t);
+if(training){tickTraining();return;}
 let remaining=es.filter(e=>e.hp>0).length;
 if(p.hp<=0||(boss&&boss.hp<=0))finish();
 else if(waveReserve.length && remaining<=2)deployWaveReserve();
@@ -394,7 +397,7 @@ function draw(effectTime=t) {
   paintDoorway();
   if(phase==='hub')updateHallGuide();
  }else paintCombat(effectTime);
- navigationHint.hidden=!(phase==='hub' || (phase==='play' && t<4.2));
+ navigationHint.hidden=!!training || !(phase==='hub' || (phase==='play' && t<4.2));
  updateBattleHud();
 }
 function input(k,on,eventTime){
@@ -416,22 +419,26 @@ onkeydown=e=>{
 };
 onkeyup=e=>input(e.key.toLowerCase(),false,e.timeStamp);
 onblur=()=>{
- keys.clear();recall();
+ keys.clear();if(!training)recall();
  if(phase==='play' || phase==='hub'){
   phase='paused';writeVoyage();showPause();
  }
 };
 function showPause(){
  phase='paused';
- panel('任务已暂停。'+saveIssue,[
-  ['继续游戏',()=>{activateScene();draw();}],
+ panel(training?'训练已暂停。':'任务已暂停。'+saveIssue,[
+  [training?'继续训练':'继续游戏',()=>{activateScene();draw();}],
   ['设置',()=>openOptions(true)],
-  ['保存并返回主菜单',()=>leaveVoyage()]
+  training?[trainingSkip.textContent,leaveTraining]:['保存并返回主菜单',()=>leaveVoyage()]
  ]);
  draw();
  if(document.hasFocus())instruments.panel.querySelector('button').focus({preventScroll:true});
 }
-for(let b of document.querySelectorAll('[data-k]')){b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);input(b.dataset.k,true,e.timeStamp)};b.onpointerup=b.onpointercancel=e=>input(b.dataset.k,false,e.timeStamp)}
+for(const b of document.querySelectorAll('[data-k]')){
+ b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);input(b.dataset.k,true,e.timeStamp);};
+ b.onpointerup=e=>input(b.dataset.k,false,e.timeStamp);
+ b.onpointercancel=e=>{if(training)keys.delete(b.dataset.k);else input(b.dataset.k,false,e.timeStamp);};
+}
 $('#pause').onclick=()=>{if(phase==='paused'){activateScene();draw();}else onblur();};
 function advanceScene(now){
  const dt=Math.max(0, Math.min(.25,(now-prev)/1000));prev=Math.max(prev,now);
@@ -443,7 +450,7 @@ function advanceScene(now){
   for(let i=0;i<steps&&phase===scene;i++){
    if(scene==='hub')tickHall(simulationStep);else tick(simulationStep);
   }
-  if(phase===scene && t>=nextAutosave)writeVoyage();
+  if(!training && phase===scene && t>=nextAutosave)writeVoyage();
  }
  return dt;
 }

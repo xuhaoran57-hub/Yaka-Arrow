@@ -60,6 +60,7 @@ function showSlot(action,slot,runSeed){
   focusButton(replace||accept.disabled?$('#slot-back'):accept);
 }
 $('#menu-start').onclick=()=>requestNewVoyage();
+$('#menu-training').onclick=()=>startTraining();
 $('#menu-load').onclick=()=>showSlot('load',readVoyage());
 $('#slot-accept').onclick=()=>{
   const slot=readVoyage();

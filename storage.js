@@ -149,6 +149,7 @@ function claimVoyageSlot() {
   saveIssue='';
 }
 function writeVoyage(remove=false) {
+  if(training)return false;
   nextAutosave=t+8;
   if(!remove && (!p || !['hub','play','paused','end'].includes(phase) || (phase==='end'&&!pendingReward)))return false;
   try {
@@ -165,6 +166,7 @@ function writeVoyage(remove=false) {
 }
 function restoreVoyage(slot) {
   if(slot.state!=='ready')return false;
+  rememberTraining();
   const data=slot.data;
   slotBaseline=slot.raw;saveIssue='';
   seed=data.seed;rng=data.rng;elapsed=data.elapsed;health=data.health;owned=data.owned;logs=data.logs;

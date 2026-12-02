@@ -23,6 +23,8 @@
   .console { width: 100%; min-height: 410px; grid-template-rows: auto minmax(0,1fr) clamp(102px,14svh,140px); }
   body[data-scene="hub"] .console { grid-template-rows: auto minmax(0,1fr) 37px clamp(102px,14svh,140px); }
   body[data-scene="hub"] #thumbs { grid-row: 4; }
+  body[data-training] .console { grid-template-rows: auto minmax(0,1fr) auto clamp(102px,14svh,140px); }
+  body[data-training] #thumbs { grid-row: 4; }
   .battle-hud { grid-template-columns: minmax(0,1.35fr) minmax(0,1fr) 44px; grid-template-rows: 43px 37px; gap: 2px 3px; }
   .chamber, .vitals, .encounter { padding-inline: 3px; gap: 5px; font-size: clamp(14px,3.85vw,20px); }
   .metal { border-width: 5px 6px; }
@@ -38,6 +40,8 @@
   .console { grid-template-rows: max(43px,9svh) minmax(0,1fr); grid-template-columns: clamp(64px,9vw,95px) minmax(0,1fr) clamp(64px,9vw,95px); width: 100%; }
   body[data-scene="hub"] .console { grid-template-rows: max(43px,9svh) minmax(0,1fr) 25px; }
   body[data-scene="hub"] #navigation-hint { grid-area: 3/1/4/-1; }
+  body[data-training] .console { grid-template-rows: max(43px,9svh) minmax(0,1fr) auto; }
+  #training-guide { grid-area: 3/1/4/-1; }
   body[data-scene="battle"] #navigation-hint { grid-area: 2/2; }
   .battle-hud { grid-area: 1/1/2/-1; gap: 3px; grid-template-columns: minmax(0,32fr) minmax(0,36fr) minmax(0,26fr) 43px; }
   .battle-hud .metal { border-width: 5px 7px; } .chamber, .encounter, .vitals { padding-inline: 3px; font-size: clamp(14px,2.25vw,20px); gap: 7px; }

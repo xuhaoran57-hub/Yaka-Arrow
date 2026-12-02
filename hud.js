@@ -64,13 +64,13 @@ function panel(message,actions=[]) {
 }
 function updateRoomHud() {
   setBookOpen(false);
-  const inHall=Boolean(doorway), node=currentNode();
+  const inHall=Boolean(doorway), node=training?null:currentNode();
   document.body.dataset.scene=inHall?'hub':'battle';
   doorLayer.hidden=!inHall;
   playCanvas.setAttribute('aria-label',inHall?'舱门已开启，使用方向键或摇杆走进舱门，也可以选中舱门前往':'使用 WASD 或方向键移动，按住空格发箭，松开召回');
   if(arenaElement)arenaElement.setAttribute('aria-label',inHall?(doorway.kind==='base'?'中转舱':'舱室出口'):'战场');
-  pixelLabel('room',n>=0?names[n]:node?nodeTitle(node):'中转舱');
-  pixelLabel('room-number',node?node.layer+'/'+chart.steps:'');
+  pixelLabel('room',training?'训练舱':n>=0?names[n]:node?nodeTitle(node):'中转舱');
+  pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:node?node.layer+'/'+chart.steps:'');
   const mobileHelp=document.getElementById('mobile-help');
   mobileHelp.textContent=inHall?'靠近舱门后\n可按右侧进舱':'左手移动\n右手按住发箭';
   instruments.cast.setAttribute('aria-label',inHall?'进入附近舱门':'按住发箭，松开召回');
@@ -92,6 +92,7 @@ function updateBattleHud() {
     }));
   }
   hudText('crystals','频晶 '+crystals);
+  instruments.crystals.hidden=!!training;
   instruments.frequency.hidden=!!doorway || n<0 || phase==='end';
   if(doorway || n<0){
     hudText('cast','进舱');
@@ -108,6 +109,7 @@ function updateBattleHud() {
   const cue=inCatchWindow()?'再按共鸣':high && a.state!=='back'?'高频 · 松开召回':arrowCues[a.state];
   pixelLabel('cast-tip',cue);
   hudText('cast',inCatchWindow()?'共鸣':a.state==='back'?'返航':a.state==='hand'?'发箭':'松手');
+  if(training){updateTrainingHud();return;}
   // Bosses, elites and elite variants take over the meter while they stand.
   const lead=es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8)));
   const label=lead?(lead.elite?lead.elite+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+waves[n].length;

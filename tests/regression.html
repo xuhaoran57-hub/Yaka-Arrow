@@ -6,6 +6,11 @@
 <h1>哨箭战斗回归</h1>
 <pre id="results">正在运行…</pre>
 <div hidden>
+  <div id="menu-home"><button id="menu-start"></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
+  <div id="menu-slot"><b id="slot-title"></b><p id="slot-message"></p><dl id="save-summary"></dl><button id="slot-accept"></button><button id="slot-back"></button></div>
+  <div id="menu-options"><input id="option-sound"><input id="option-volume"><output id="volume-value"></output><input id="option-hints"><input id="option-shake"><p id="options-status"></p><button id="options-back"></button></div>
+  <button id="to-menu"></button>
+  <section id="training-guide" hidden><p id="training-prompt"></p><button id="training-skip"></button></section>
   <button id="sound"></button><button id="pause"></button>
   <div id="room"></div><b id="room-number"></b><span id="life-caption"></span>
   <div id="encounter"><span id="target-name"></span><div id="target-meter"><i></i></div><small id="wave-reserve" hidden></small></div>
@@ -36,8 +41,10 @@
 <script src="../encounters.js"></script>
 <script src="../voyage-map.js"></script>
 <script src="../voyage.js"></script>
+<script src="../training.js"></script>
 <script src="../game.js"></script>
 <script src="../mobile.js"></script>
+<script src="../menu.js"></script>
 <script src="regression.js"></script>
 <script>
   try {

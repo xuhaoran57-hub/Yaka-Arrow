@@ -21,6 +21,7 @@
       <nav class="menu-actions" aria-label="航次操作">
         <button class="menu-button primary" id="menu-start" type="button"><i class="icon-play" aria-hidden="true"></i>开始游戏</button>
         <button class="menu-button" id="menu-load" type="button" disabled aria-describedby="slot-status"><i class="icon-save" aria-hidden="true"></i>读取存档</button>
+        <button class="menu-button" id="menu-training" type="button"><i class="icon-training" aria-hidden="true"></i>训练舱<small>约 1 分钟</small></button>
         <button class="menu-button" id="menu-settings" type="button"><i class="icon-gear" aria-hidden="true"></i>设置</button>
       </nav>
       <p class="slot-status" id="slot-status" aria-live="polite"></p>
@@ -67,7 +68,7 @@
     <button class="metal" id="pause" type="button" aria-label="暂停" title="暂停"><span aria-hidden="true"></span></button>
   </header>
   <section class="arena" aria-label="战场">
-    <canvas id="battlefield" width="576" height="360" aria-label="使用 WASD 或方向键移动，按住空格发箭，松开召回"></canvas>
+    <canvas id="battlefield" width="576" height="360" tabindex="-1" aria-label="使用 WASD 或方向键移动，按住空格发箭，松开召回"></canvas>
     <div class="deck-readouts">
       <small id="crystals" class="crystal-chip" aria-live="polite"></small>
       <small id="frequency" class="crystal-chip" hidden></small>
@@ -76,6 +77,10 @@
     <button class="cast-key" type="button" data-k=" " aria-label="按住发箭，松开召回"><kbd>Space</kbd><span id="cast-tip" class="pixel-label"></span></button>
   </section>
   <p id="navigation-hint" aria-live="polite" hidden></p>
+  <section id="training-guide" aria-label="训练指引" hidden>
+    <p id="training-prompt" aria-live="polite" aria-atomic="true"></p>
+    <button type="button" id="training-skip">跳过训练</button>
+  </section>
   <section id="panel" class="dialog metal" aria-label="舱段操作"></section>
   <div class="utility" aria-label="航次设置">
     <button type="button" id="sound" aria-label="切换游戏声音"></button>
@@ -100,6 +105,7 @@
 <script src="encounters.js"></script>
 <script src="voyage-map.js"></script>
 <script src="voyage.js"></script>
+<script src="training.js"></script>
 <script src="game.js"></script>
 <script src="mobile.js"></script>
 <script src="menu.js"></script>

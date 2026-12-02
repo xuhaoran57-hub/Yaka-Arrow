@@ -1,6 +1,6 @@
 const doorLayer=document.getElementById('room-doors');
 const navigationHint=document.getElementById('navigation-hint');
-const touchDoorGuide=window.matchMedia('(pointer:coarse), (max-width:700px)');
+const touchControls=window.matchMedia('(pointer:coarse), (max-width:700px)');
 const doorArt=new Image();
 // The sheet paints plain, elite and core doors. Other kinds reuse the plain door with a tint.
 const doorTints=[null,null,null,'#9b6cff','#ffc23d','#3fe0d4','#f2f4ff','#58b4ff'];
@@ -108,7 +108,7 @@ function updateHallGuide() {
   if(hall.marked!==active){
     hall.marked?.button.classList.remove('chosen');active?.button.classList.add('chosen');hall.marked=active;
   }
-  let text=doorway?.prompt || (touchDoorGuide.matches?'用摇杆走进舱门，或点门自动前往。':'用 WASD 或方向键走进舱门，也可点击舱门自动前往。');
+  let text=doorway?.prompt || (touchControls.matches?'用摇杆走进舱门，或点门自动前往。':'用 WASD 或方向键走进舱门，也可点击舱门自动前往。');
   if(route)text=(hall.entering?'正在进入':'前往')+' · '+route.badge+' '+route.title;
   else if(pointed)text=pointed.badge+' · '+pointed.title+'　'+pointed.hint;
   if(navigationHint.textContent!==text)navigationHint.textContent=text;

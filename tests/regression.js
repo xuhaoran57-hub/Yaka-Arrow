@@ -21,6 +21,19 @@ function runCombatRegressions() {
       for (let i = 0; i < count; i++) frame(clockStart + (++frameNumber)*1000/fps);
     }
     function seconds(duration) { frames(Math.round(duration*fps)); }
+    function waitFor(predicate,message,limit=5){
+      for(let i=0;i<fps*limit && !predicate();i++)frames();
+      equal(Boolean(predicate()),true,message);
+    }
+    function keyboard(key,down){
+      window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key}));
+    }
+    function firstTraining(){
+      localStorage.removeItem(voyageKey);localStorage.removeItem(trainingKey);
+      trainingSeen=false;meta.echoes=0;
+      showMainMenu();requestNewVoyage(runSeed);syncClock();
+      equal([training?.step,phase,readVoyage().state],[0,'play','empty'],'首次新航次进入训练，航次槽仍为空');
+    }
     // Keep stepping the walkable scene until the chosen door hands over to the next chamber.
     function arrive() {
       syncClock();
@@ -82,6 +95,118 @@ function runCombatRegressions() {
         report.failures.push(fps + ' FPS / 种子 ' + runSeed + ' / ' + name + ' — ' + error.message);
       }
     }
+
+    check('首次训练：用四个真实战斗动作出航',()=>{
+      firstTraining();
+      keyboard(' ',true);
+      waitFor(()=>training.step===1,'一次连跳击破三只蜂');
+      seconds(.2);
+      equal([a.state,a.hops,training.step],['wait',3,1],'保持原箭悬停，等待松手');
+      keyboard(' ',false);
+      waitFor(()=>training.step===2,'回手后进入穿靶');
+      keyboard(' ',true);waitFor(()=>training.targets.length===2,'引导蜂后出现两台靶机');
+      const direction=arcadeView.turned?'s':'d';
+      keyboard(direction,true);waitFor(()=>p.x>=10.95,'移动到接箭圈');keyboard(direction,false);
+      keyboard(' ',false);waitFor(()=>training.step===3,'同一趟回程穿过两台不同靶机');
+      equal([owned,m.back],[[6],2],'回程真实命中，临时装备截频');
+      waitFor(()=>es[0].charge,'炮台亮起金环');
+      keyboard(' ',true);waitFor(()=>training.completedAt!==null,'首击打断蓄力');
+      equal([m.breaks,meta.echoes,readVoyage().state],[1,0,'empty'],'训练无奖励，不占用航次槽');
+      keyboard(' ',false);waitFor(()=>!training,'训练结束后进入中转舱');
+      equal([phase,seed,route,owned,health,crystals,runEchoes,readVoyage().data.stage],
+        ['hub',runSeed,[],[],6,0,0,'hub'],'新航次从原种子开始，临时模块与战斗状态清空');
+    });
+
+    check('竖屏双指训练：取消触摸、摇杆走位与截频时机',()=>{
+      const stick=document.getElementById('stick'),cast=instruments.cast,turned=arcadeView.turned;
+      // The hidden fixture has no layout or hardware pointers. Exercise the real pointer handlers.
+      const point=(element,type,id,x=50,y=50)=>element.dispatchEvent(new PointerEvent(type,{
+        pointerType:'touch',pointerId:id,clientX:x,clientY:y,bubbles:true,cancelable:true
+      }));
+      stick.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100});
+      stick.setPointerCapture=cast.setPointerCapture=()=>{};
+      try{
+        firstTraining();arcadeView.turned=true;
+        point(cast,'pointerdown',1);waitFor(()=>training.step===1,'按住触屏键三连跳');
+        point(cast,'pointercancel',1);seconds(.25);
+        equal([training.step,a.state,keys.has(' ')],[1,'wait',false],'系统取消触摸不会代替玩家召回');
+        point(cast,'pointerdown',2);point(cast,'pointerup',2);waitFor(()=>training.step===2,'再次轻按并松开召回');
+        point(cast,'pointerdown',3);waitFor(()=>training.targets.length===2,'等待引导蜂悬停');
+        point(stick,'pointerdown',4);point(stick,'pointermove',4,50,82);
+        waitFor(()=>p.x>=10.95,'竖屏向下推动摇杆走到接箭圈');
+        point(stick,'pointerup',4);
+        equal([a.state,keys.has(' ')],['wait',true],'松开摇杆时另一根手指仍按住发箭键');
+        point(cast,'pointerup',3);waitFor(()=>training.step===3,'松开发箭键完成双穿');
+        point(cast,'pointerdown',5);waitFor(()=>a.state==='wait','提前发射只会普通命中');
+        equal([m.breaks,training.completedAt],[0,null],'炮台没有蓄力时不能过关');
+        point(cast,'pointerup',5);waitFor(()=>a.state==='hand' && es[0].charge,'召回后等待金环');
+        point(cast,'pointerdown',6);waitFor(()=>training.completedAt!==null,'触控首击打断');
+        point(cast,'pointerup',6);waitFor(()=>!training,'触控完成训练并出航');
+        equal([phase,owned,meta.echoes],['hub',[],0],'训练模块和奖励不会带入航次');
+      }finally{
+        delete stick.getBoundingClientRect;delete stick.setPointerCapture;delete cast.setPointerCapture;
+        arcadeView.turned=turned;
+      }
+    });
+
+    check('训练失误重试、失焦暂停和分次穿靶',()=>{
+      firstTraining();
+      keyboard(' ',true);waitFor(()=>a.hops===1,'只命中第一只蜂');keyboard(' ',false);
+      waitFor(()=>training.missed===0,'提前收箭重置连跳练习');
+      equal(es.filter(enemy=>enemy.hp>0).length,3,'三只训练蜂已复位');
+      keyboard(' ',true);waitFor(()=>training.step===1,'完成连跳');
+      window.onblur();const at=t;seconds(.5);
+      equal([phase,training.step,a.state,t],['paused',1,'wait',at],'失焦不能代替悬停收箭');
+      instruments.pause.click();syncClock();keyboard(' ',true);keyboard(' ',false);
+      waitFor(()=>training.step===2,'主动召回完成第二步');
+      for(let attempt=0;attempt<2;attempt++){
+        keyboard(' ',true);waitFor(()=>training.targets.length===2,'两台靶机到位');
+        p.x=10.25;p.y=8.6; // This return intersects just one of the two dummies.
+        keyboard(' ',false);
+        waitFor(()=>a.state==='hand' && !training.targets.length,'错过一台后恢复靶阵');
+        equal([training.step,training.missed],[2,1],'两趟各中一台不能累计过关');
+      }
+      trainingSkip.click();
+      equal([phase,owned,readVoyage().state],['hub',[],'ready'],'未通过也可随时跳过');
+    });
+
+    check('训练舱每步可跳过，记住选择后直接出航',()=>{
+      for(let step=0;step<4;step++){
+        firstTraining();setTrainingStep(step);
+        trainingSkip.click();
+        equal([training,phase,localStorage.getItem(trainingKey),owned,health],[null,'hub','1',[],6],'第 '+(step+1)+' 步跳过');
+      }
+      trainingSeen=false;localStorage.removeItem(voyageKey);
+      showMainMenu();requestNewVoyage(runSeed);
+      equal([training,phase],[null,'hub'],'重新打开游戏仍记得跳过');
+    });
+
+    check('主菜单重练保留旧存档，读取后直接继续战斗',()=>{
+      room(0);seconds(1);input(' ',true);seconds(.2);
+      writeVoyage();
+      const before=readVoyage(),point=[p.x,p.y,a.x,a.y],clock=t;
+      localStorage.removeItem(trainingKey);trainingSeen=false;
+      showMainMenu();document.getElementById('menu-training').click();syncClock();
+      // Run past the ordinary eight-second autosave, then pause and unload.
+      seconds(8.25);window.onblur();
+      window.dispatchEvent(new Event('pagehide'));
+      equal([phase,localStorage.getItem(voyageKey)],['paused',before.raw],'练习中的自动保存、暂停和关闭不会覆盖旧档');
+      panelButtons().at(-1).click();
+      equal([phase,training,localStorage.getItem(voyageKey)],['menu',null,before.raw],'重练返回菜单，旧航次原样保留');
+      localStorage.removeItem(trainingKey);trainingSeen=false;
+      document.getElementById('menu-load').click();document.getElementById('slot-accept').click();
+      equal([phase,training,t,a.state,[p.x,p.y,a.x,a.y],seed,route],
+        ['play',null,clock,'out',point,runSeed,before.data.route],'无训练记录的 v2 存档直接恢复原箭、位置和路线');
+    });
+
+    check('训练中其他页面新建的航次仍需确认覆盖',()=>{
+      newRun(77);const other=readVoyage();
+      firstTraining();localStorage.setItem(voyageKey,other.raw);trainingSkip.click();
+      equal([phase,slotAction,training,readVoyage().raw],['menu','replace',null,other.raw],'结束训练时重新检查航次槽');
+      document.getElementById('slot-back').click();
+      document.getElementById('menu-load').click();document.getElementById('slot-accept').click();
+      equal([phase,seed,doorway.kind],['hub',77,'base'],'取消覆盖后仍能继续另一页的航次');
+    });
 
     check('按穿入顺序结算余震', () => {
       for (const reverse of [false, true]) {
