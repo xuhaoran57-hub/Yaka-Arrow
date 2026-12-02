@@ -1,6 +1,6 @@
 const doorLayer=document.getElementById('room-doors');
 const navigationHint=document.getElementById('navigation-hint');
-const touchControls=window.matchMedia('(pointer:coarse), (max-width:700px)');
+const touchControls=window.matchMedia('(any-pointer: coarse)');
 const doorArt=new Image();
 // The sheet paints plain, elite and core doors. Other kinds reuse the plain door with a tint.
 const doorTints=[null,null,null,'#9b6cff','#ffc23d','#3fe0d4','#f2f4ff','#58b4ff'];
@@ -51,10 +51,9 @@ function setDoorway(specs) {
 function findDoor(key) {return hallDoors.find(door=>door.key===key)??null;}
 function positionRoomDoors() {
   for(const door of hallDoors){
-    const at=fieldPoint(door.x,door.y);
     const percentX=100/playCanvas.width,percentY=100/playCanvas.height;
-    door.button.style.left=(arcadeView.left+at.x*pixelsPerUnit)*percentX+'%';
-    door.button.style.top=(arcadeView.top+(at.y-doorHeight/2)*pixelsPerUnit)*percentY+'%';
+    door.button.style.left=(arcadeView.left+door.x*pixelsPerUnit)*percentX+'%';
+    door.button.style.top=(arcadeView.top+(door.y-doorHeight/2)*pixelsPerUnit)*percentY+'%';
     door.button.style.width=doorWidth*pixelsPerUnit*percentX+'%';
     door.button.style.height=doorHeight*pixelsPerUnit*percentY+'%';
   }
@@ -85,8 +84,7 @@ function tickHall(dt) {
   const manualY=p.y-oldY;
   if(manual){hall.target=null;hall.preview=null;}
   if(hall.target){
-    const from=fieldPoint(p.x,p.y),to=fieldPoint(hall.target.x,hall.target.y);
-    if(Math.abs(to.x-from.x)>.08)pilotFacingLeft=to.x<from.x;
+    if(Math.abs(hall.target.x-p.x)>.08)pilotFacingLeft=hall.target.x<p.x;
     move(p,hall.target,6.6*dt);
   }
   hall.walking=manual || Boolean(hall.target);
@@ -129,24 +127,24 @@ function markTransferHall(g) {
   g.strokeStyle='#b1a0b35c';g.setLineDash([.26,.13]);g.beginPath();
   g.ellipse(8,5,.95,.55,0,0,Math.PI*2);g.stroke();g.setLineDash([]);
 }
-function paintDoorIcon(door,at) {
-  const top=at.y-doorHeight/2-.62, unit=1/12;
+function paintDoorIcon(door) {
+  const top=door.y-doorHeight/2-.62, unit=1/12;
   if(door.kind==='battle'){
     // Plain battle doors carry a lamp in the colour of the band their reward leans towards.
-    ctx.fillStyle='#120f22';ctx.fillRect(snap(at.x-.25),snap(top+.12),snap(.5),snap(.34));
+    ctx.fillStyle='#120f22';ctx.fillRect(snap(door.x-.25),snap(top+.12),snap(.5),snap(.34));
     ctx.fillStyle=bands[door.band]?.color||nodeKinds.battle.signal;
-    ctx.fillRect(snap(at.x-.17),snap(top+.2),snap(.34),snap(.18));
+    ctx.fillRect(snap(door.x-.17),snap(top+.2),snap(.34),snap(.18));
     return;
   }
   const icon=doorIcons[door.kind];
   if(!icon)return;
-  const x0=snap(at.x-3.5*unit),y0=snap(top);
+  const x0=snap(door.x-3.5*unit),y0=snap(top);
   ctx.fillStyle='#120f22';ctx.fillRect(x0-unit,y0-unit,9*unit,9*unit);
   ctx.fillStyle=nodeKinds[door.kind].signal;
   icon.forEach((row,j)=>{for(let i=0;i<row.length;i++)if(row[i]==='X')ctx.fillRect(x0+i*unit,y0+j*unit,unit,unit);});
 }
 function paintDoor(door) {
-  const at=fieldPoint(door.x,door.y),x=snap(at.x-doorWidth/2),y=snap(at.y-doorHeight/2);
+  const x=snap(door.x-doorWidth/2),y=snap(door.y-doorHeight/2);
   const approach=Math.max(0,Math.min(1,(2.4-dist(p,door))/1.50));
   const reveal=door===hall.entering?1:.53+.47*approach;
   ctx.save();screenAxes();
@@ -161,7 +159,7 @@ function paintDoor(door) {
     ctx.fillStyle='#11172b';ctx.fillRect(x+.16,y+.16,doorWidth-.32,doorHeight-.28);
     ctx.fillStyle=nodeKinds[door.kind].signal;ctx.fillRect(x+.25,y+.10,doorWidth-.5,.09);
   }
-  paintDoorIcon(door,at);
+  paintDoorIcon(door);
   ctx.restore();
 }
 function paintDoorway() {

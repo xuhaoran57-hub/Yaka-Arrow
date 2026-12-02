@@ -2,7 +2,7 @@ const arcadeRoot = new URL('art/arcade/',document.currentScript.src);
 const playCanvas = document.getElementById('battlefield');
 const arenaElement = playCanvas.closest('.arena');
 const pixelsPerUnit = 36;
-const arcadeView = {cssUnit:36, left:0, top:0, turned:false, columns:16, rows:10};
+const arcadeView = {cssUnit:36, left:0, top:0};
 const roomDecks = [
   ['observation',1], ['drydock',-1], ['gantry',1], ['observation',1], ['drydock',1],
   ['reactor',-1], ['gantry',-1], ['hive',1], ['reactor',1], ['reactor',1],
@@ -24,27 +24,19 @@ actors.src = new URL('actors.png',arcadeRoot).href;
 
 function resizeArcadeSurface() {
   if (!arenaElement) return false;
-  const box=playCanvas.getBoundingClientRect();
-  if (!box.width || !box.height) return false;
-  const turned=getComputedStyle(arenaElement).getPropertyValue('--turn-field').trim()==='1';
-  const columns=turned?10:16, rows=turned?16:10;
-  // Keep the full simulation inside the walkable deck, including at a phone's aspect ratio.
-  // Portrait door plaques have two lines of screen-sized type below the last pair of doors.
-  const captionBand=turned && document.body.dataset.scene==='hub'?Math.max(0,36-box.height*.035):0;
-  const cssUnit=Math.min(box.width*(turned?.87:.93)/columns,(box.height-captionBand)*(turned?.93:.87)/rows);
-  const width=Math.round(box.width*pixelsPerUnit/cssUnit), height=Math.round(box.height*pixelsPerUnit/cssUnit);
-  const changed=playCanvas.width!==width || playCanvas.height!==height || turned!==arcadeView.turned || Math.abs(arcadeView.cssUnit-cssUnit)>.01;
+  // Layout dimensions stay in landscape coordinates even when the whole screen is rotated.
+  const boxWidth=playCanvas.clientWidth, boxHeight=playCanvas.clientHeight;
+  if (!boxWidth || !boxHeight) return false;
+  const cssUnit=Math.min(boxWidth*.93/16,boxHeight*.87/10);
+  const width=Math.round(boxWidth*pixelsPerUnit/cssUnit), height=Math.round(boxHeight*pixelsPerUnit/cssUnit);
+  const changed=playCanvas.width!==width || playCanvas.height!==height || Math.abs(arcadeView.cssUnit-cssUnit)>.01;
   if (playCanvas.width!==width) playCanvas.width=width;
   if (playCanvas.height!==height) playCanvas.height=height;
-  arcadeView.turned=turned; arcadeView.columns=columns; arcadeView.rows=rows; arcadeView.cssUnit=cssUnit;
-  arcadeView.left=Math.round((width-columns*pixelsPerUnit)/2-(turned?width*.012:0));
-  arcadeView.top=Math.round((height-rows*pixelsPerUnit)/2+(turned?-captionBand*height/(2*box.height):height*.012));
-  arenaElement.style.setProperty('--deck-width',(turned?box.height:box.width)+'px');
-  arenaElement.style.setProperty('--deck-height',(turned?box.width:box.height)+'px');
-  arenaElement.style.setProperty('--deck-rotation',turned?'90deg':'0deg');
+  arcadeView.cssUnit=cssUnit;
+  arcadeView.left=Math.round((width-16*pixelsPerUnit)/2);
+  arcadeView.top=Math.round((height-10*pixelsPerUnit)/2+height*.012);
   return changed;
 }
-function fieldPoint(x,y) { return arcadeView.turned?{x:10-y,y:x}:{x,y}; }
 function screenAxes() { ctx.setTransform(pixelsPerUnit,0,0,pixelsPerUnit,arcadeView.left,arcadeView.top); }
 function snap(value) { return Math.round(value*pixelsPerUnit)/pixelsPerUnit; }
 
@@ -110,7 +102,6 @@ function prepareRoomDeck(room,deck) {
 function beginArcadeFrame() {
   ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,playCanvas.width,playCanvas.height);
   ctx.imageSmoothingEnabled=false; screenAxes();
-  if (arcadeView.turned) {ctx.translate(10,0);ctx.rotate(Math.PI/2);}
   ctx.drawImage(floorMarks,0,0,16,10);
 }
 function sprite(id,x,y,size,angle=0,flip=false,image=actors) {

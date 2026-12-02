@@ -71,8 +71,6 @@ function updateRoomHud() {
   if(arenaElement)arenaElement.setAttribute('aria-label',inHall?(doorway.kind==='base'?'中转舱':'舱室出口'):'战场');
   pixelLabel('room',training?'训练舱':n>=0?names[n]:node?nodeTitle(node):'中转舱');
   pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:node?node.layer+'/'+chart.steps:'');
-  const mobileHelp=document.getElementById('mobile-help');
-  mobileHelp.textContent=inHall?'靠近舱门后\n可按右侧进舱':'左手移动\n右手按住发箭';
   instruments.cast.setAttribute('aria-label',inHall?'进入附近舱门':'按住发箭，松开召回');
   pixelLabel('life-caption','体力');
   const modules=[...new Set(owned)].map(i=>cards[i][0]+(level(i)>1?' ×'+level(i):''));

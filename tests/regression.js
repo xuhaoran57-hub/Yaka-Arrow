@@ -105,8 +105,7 @@ function runCombatRegressions() {
       keyboard(' ',false);
       waitFor(()=>training.step===2,'回手后进入穿靶');
       keyboard(' ',true);waitFor(()=>training.targets.length===2,'引导蜂后出现两台靶机');
-      const direction=arcadeView.turned?'s':'d';
-      keyboard(direction,true);waitFor(()=>p.x>=10.95,'移动到接箭圈');keyboard(direction,false);
+      keyboard('d',true);waitFor(()=>p.x>=10.95,'移动到接箭圈');keyboard('d',false);
       keyboard(' ',false);waitFor(()=>training.step===3,'同一趟回程穿过两台不同靶机');
       equal([owned,m.back],[[6],2],'回程真实命中，临时装备截频');
       waitFor(()=>es[0].charge,'炮台亮起金环');
@@ -117,8 +116,8 @@ function runCombatRegressions() {
         ['hub',runSeed,[],[],6,0,0,'hub'],'新航次从原种子开始，临时模块与战斗状态清空');
     });
 
-    check('竖屏双指训练：取消触摸、摇杆走位与截频时机',()=>{
-      const stick=document.getElementById('stick'),cast=instruments.cast,turned=arcadeView.turned;
+    for(const rotated of [false,true])check((rotated?'竖持横屏':'原生横屏')+'双指训练、摇杆四向与截频时机',()=>{
+      const stick=document.getElementById('stick'),cast=instruments.cast;
       // The hidden fixture has no layout or hardware pointers. Exercise the real pointer handlers.
       const point=(element,type,id,x=50,y=50)=>element.dispatchEvent(new PointerEvent(type,{
         pointerType:'touch',pointerId:id,clientX:x,clientY:y,bubbles:true,cancelable:true
@@ -126,14 +125,22 @@ function runCombatRegressions() {
       stick.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100});
       stick.setPointerCapture=cast.setPointerCapture=()=>{};
       try{
-        firstTraining();arcadeView.turned=true;
+        firstTraining();
+        stick.style.setProperty('--screen-rotated',rotated?'1':'0');
+        const directions=rotated?[[50,82,'d'],[50,18,'a'],[82,50,'w'],[18,50,'s']]:
+          [[82,50,'d'],[18,50,'a'],[50,18,'w'],[50,82,'s']];
+        for(const [x,y,key] of directions){
+          point(stick,'pointerdown',4,x,y);
+          equal([...keys],[key],'摇杆方向 '+key);
+          point(stick,'pointerup',4);
+        }
         point(cast,'pointerdown',1);waitFor(()=>training.step===1,'按住触屏键三连跳');
         point(cast,'pointercancel',1);seconds(.25);
         equal([training.step,a.state,keys.has(' ')],[1,'wait',false],'系统取消触摸不会代替玩家召回');
         point(cast,'pointerdown',2);point(cast,'pointerup',2);waitFor(()=>training.step===2,'再次轻按并松开召回');
         point(cast,'pointerdown',3);waitFor(()=>training.targets.length===2,'等待引导蜂悬停');
-        point(stick,'pointerdown',4);point(stick,'pointermove',4,50,82);
-        waitFor(()=>p.x>=10.95,'竖屏向下推动摇杆走到接箭圈');
+        point(stick,'pointerdown',4);point(stick,'pointermove',4,rotated?50:82,rotated?82:50);
+        waitFor(()=>p.x>=10.95,'向横屏画面右侧推动摇杆走到接箭圈');
         point(stick,'pointerup',4);
         equal([a.state,keys.has(' ')],['wait',true],'松开摇杆时另一根手指仍按住发箭键');
         point(cast,'pointerup',3);waitFor(()=>training.step===3,'松开发箭键完成双穿');
@@ -145,7 +152,7 @@ function runCombatRegressions() {
         equal([phase,owned,meta.echoes],['hub',[],0],'训练模块和奖励不会带入航次');
       }finally{
         delete stick.getBoundingClientRect;delete stick.setPointerCapture;delete cast.setPointerCapture;
-        arcadeView.turned=turned;
+        stick.style.removeProperty('--screen-rotated');
       }
     });
 
@@ -568,20 +575,15 @@ function runCombatRegressions() {
       equal([read('target-name'),document.getElementById('encounter').dataset.elite],['波次 1/3','false'],'普通舱切回波次');
     });
 
-    check('横竖屏四向移动', () => {
-      const original=arcadeView.turned;
-      try {
-        for (const turned of [false,true]) {
-          arcadeView.turned=turned;
-          room(0); p.x=8; p.y=5;
-          for (const [key,dx,dy] of [['w',0,-1],['a',-1,0],['s',0,1],['d',1,0]]) {
-            const start=fieldPoint(p.x,p.y);
-            input(key,true); frames(); input(key,false);
-            const end=fieldPoint(p.x,p.y);
-            equal([Math.sign(end.x-start.x),Math.sign(end.y-start.y)], [dx,dy], '屏幕移动方向 '+key);
-          }
+    check('横屏键盘四向移动', () => {
+      room(0); p.x=8; p.y=5;
+      for (const [letter,arrow,dx,dy] of [['w','ArrowUp',0,-1],['a','ArrowLeft',-1,0],['s','ArrowDown',0,1],['d','ArrowRight',1,0]]) {
+        for(const key of [letter,arrow]){
+          const {x,y}=p;
+          keyboard(key,true); frames(); keyboard(key,false);
+          equal([Math.sign(p.x-x),Math.sign(p.y-y)], [dx,dy], '横屏移动方向 '+key);
         }
-      } finally { arcadeView.turned=original; }
+      }
     });
 
     check('出航、开门与不能回头', () => {
@@ -603,8 +605,7 @@ function runCombatRegressions() {
       newRun(runSeed);syncClock();
       const door=hallDoors[0];
       p.x=door.x-.55;p.y=door.y+.15;
-      const along=arcadeView.turned?'s':'d';
-      input(along,true);seconds(.12);input(along,false);
+      input('d',true);seconds(.12);input('d',false);
       equal([phase,hall.entering],['hub',null],'从门前横穿不会误入');
       p.x=8;p.y=7.6;
       door.button.click();seconds(.15);
@@ -615,8 +616,7 @@ function runCombatRegressions() {
       equal([phase,p.x,p.y,t],['paused',...position],'暂停冻结角色和舱门');
       instruments.pause.click();
       p.x=door.x;p.y=door.y+1.2;
-      const towards=arcadeView.turned?'d':'w';
-      input(towards,true);arrive();input(towards,false);
+      input('w',true);arrive();input('w',false);
       equal([phase,n,elapsed,logs.length],['play',0,0,0],'向上走进出航门，中转移动与战斗独立');
     });
 

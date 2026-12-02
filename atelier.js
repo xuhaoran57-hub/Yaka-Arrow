@@ -16,42 +16,39 @@ function drawEnemy(e) {
   const down=e.type===0 && Math.sin((t-e.spawn)*29+e.x*.55)>0;
   const flash=e.flashUntil>t, stagger=e.staggerUntil>t;
   const recoil=flash && Number.isFinite(e.recoilAngle)?Math.min(.1,(e.flashUntil-t)*3):0;
-  const at=fieldPoint(e.x+(recoil?Math.cos(e.recoilAngle)*recoil:0),e.y+(recoil?Math.sin(e.recoilAngle)*recoil:0)), size=enemySize(e);
+  const x=e.x+(recoil?Math.cos(e.recoilAngle)*recoil:0), y=e.y+(recoil?Math.sin(e.recoilAngle)*recoil:0), size=enemySize(e);
   const hover=e.type===0 || e.type===5, lift=hover?-.058+.044*Math.sin(t*6+e.spawn):0;
-  const heading=e.angle+(arcadeView.turned?Math.PI/2:0);
-  const facing=[0,1,2,4].includes(e.type) && Math.cos(heading)<0;
+  const facing=[0,1,2,4].includes(e.type) && Math.cos(e.angle)<0;
   ctx.save();screenAxes();
-  const floorY=at.y+size*shadowOffsets[e.type];
+  const floorY=y+size*shadowOffsets[e.type];
   if(e.type>=6 && e.type<=8 && spriteShadow.width===actors.naturalWidth){
-    ctx.save();ctx.translate(snap(at.x),snap(floorY));ctx.scale(.96,.17);
+    ctx.save();ctx.translate(snap(x),snap(floorY));ctx.scale(.96,.17);
     sprite(e.type+1,0,0,size,0,false,spriteShadow);ctx.restore();
-  }else groundShadow(at.x,floorY,size*(hover?.23:.35),size*.038);
+  }else groundShadow(x,floorY,size*(hover?.23:.35),size*.038);
   const tilt=stagger?.09*Math.sin((e.staggerUntil-t)*55):0;
-  const angle=(e.type===3?Math.round(heading*8/Math.PI)*Math.PI/8:0)+tilt;
-  sprite(down?15:e.type+1,at.x,at.y+lift,size,angle,facing,flash?spriteFlash:actors);
+  const angle=(e.type===3?Math.round(e.angle*8/Math.PI)*Math.PI/8:0)+tilt;
+  sprite(down?15:e.type+1,x,y+lift,size,angle,facing,flash?spriteFlash:actors);
   ctx.restore();
 }
 function drawPilot(moving=keys.size>Number(keys.has(' '))) {
   const left=keys.has('a')||keys.has('arrowleft'), right=keys.has('d')||keys.has('arrowright');
   if(left!==right)pilotFacingLeft=left;
   const frame=moving?pilotStride[Math.floor(t*9)%pilotStride.length]:12;
-  const at=fieldPoint(p.x,p.y);
-  ctx.save();screenAxes();groundShadow(at.x,at.y+.60,.34,.066);
+  ctx.save();screenAxes();groundShadow(p.x,p.y+.60,.34,.066);
   if(inv>t)ctx.globalAlpha=Math.floor(t*12)%2?.58:.92;
-  sprite(frame,at.x,at.y,1.53,0,pilotFacingLeft);ctx.restore();
+  sprite(frame,p.x,p.y,1.53,0,pilotFacingLeft);ctx.restore();
 }
 function drawWhistleArrow() {
   if(a.state==='hand'){
     if(inCatchWindow())dial(p.x,p.y,.43+.18*a.catchRemaining/perfectCatchWindow,'#ffe5a2');
-    const at=fieldPoint(p.x,p.y);ctx.save();screenAxes();
-    sprite(11,at.x+(pilotFacingLeft?-.29:.29),at.y+.15,.34,pilotFacingLeft?-2.56:-.58);
+    ctx.save();screenAxes();
+    sprite(11,p.x+(pilotFacingLeft?-.29:.29),p.y+.15,.34,pilotFacingLeft?-2.56:-.58);
     ctx.restore();return;
   }
   const angle=Math.round(a.heading*16/Math.PI)*Math.PI/16, powered=a.state==='out'&&a.power;
   sprite(11,a.x,a.y,powered?.61:.48,angle);
   if(a.hops>=3){
-    const at=fieldPoint(a.x,a.y);
-    caption('×'+a.hops,at.x,at.y-.39,.25,a.energy>=6?'#ffe79a':'#ffc4a0');
+    caption('×'+a.hops,a.x,a.y-.39,.25,a.energy>=6?'#ffe79a':'#ffc4a0');
   }
 }
 function enemyBolt(b) {
@@ -93,14 +90,14 @@ function drawWarnings(e,r) {
   if(e.interruptible)dial(e.x,e.y,r+.11,color);
 }
 function drawEnemyStatus(e,elite,r) {
-  const at=fieldPoint(e.x,e.y),size=enemySize(e);
+  const size=enemySize(e);
   if(!elite && e.hp<e.maxHp){
     ctx.save();screenAxes();
-    const x=snap(at.x-.32),y=snap(at.y-size*.49-.07);
+    const x=snap(e.x-.32),y=snap(e.y-size*.49-.07);
     ctx.fillStyle='#141126';ctx.fillRect(x-1/pixelsPerUnit,y-1/pixelsPerUnit,.7,4/pixelsPerUnit);
     ctx.fillStyle='#fe6979';ctx.fillRect(x,y,snap(.64*e.hp/e.maxHp),2/pixelsPerUnit);ctx.restore();
   }
-  if(e.charge)caption(e.action+(e.interruptible?' · 可断':''),at.x,at.y+r+.25,Math.max(.27,12/arcadeView.cssUnit),'#ffdc94');
+  if(e.charge)caption(e.action+(e.interruptible?' · 可断':''),e.x,e.y+r+.25,Math.max(.27,12/arcadeView.cssUnit),'#ffdc94');
 }
 // Faint guides make the hidden rules readable: links the chain can take from the first target,
 // the line a recall would sweep, and a pulse while the arrow hovers. Off with the hint setting.
@@ -162,8 +159,7 @@ function paintCombat(effectTime) {
   drawPilot();drawArrowWake(effectTime);drawWhistleArrow();drawArrowImpacts(effectTime);
   for(const b of shots)enemyBolt(b);
   for(const f of fx){
-    const at=fieldPoint(f.x,f.y);
-    caption(f.msg,at.x,at.y-.62,Math.max(.27,12/arcadeView.cssUnit),'#ffdb8a');
+    caption(f.msg,f.x,f.y-.62,Math.max(.27,12/arcadeView.cssUnit),'#ffdb8a');
   }
   drawCombatEdges(effectTime);
 }

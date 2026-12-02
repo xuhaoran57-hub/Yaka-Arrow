@@ -119,9 +119,9 @@ function updateTrainingHud(){
 
 function drawTrainingPosition(){
   if(training.step!==2 || !training.targets.length)return;
-  const {x,y}=catchPosition,at=fieldPoint(x,y);
+  const {x,y}=catchPosition;
   dial(x,y,.50,'#86ffcc');
   pixelLine(x-.19,y,x+.19,y,'#86ffcc',2);
   pixelLine(x,y-.19,x,y+.19,'#86ffcc',2);
-  caption('接箭位',at.x,at.y+.66,.27,'#aaffdb');
+  caption('接箭位',x,y+.66,.27,'#aaffdb');
 }

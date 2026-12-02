@@ -1,8 +1,11 @@
 (() => {
  const stick=document.querySelector('#stick'),knob=document.querySelector('#knob'),cast=document.querySelector('#cast');
- let moveId=null,castId=null,active=new Set();
+ let moveId=null,castId=null,active=new Set(),rotated=false;
  function steer(e){
-  const b=stick.getBoundingClientRect(),dx=e.clientX-b.left-b.width/2,dy=e.clientY-b.top-b.height/2;
+  const b=stick.getBoundingClientRect();
+  const screenX=e.clientX-b.left-b.width/2,screenY=e.clientY-b.top-b.height/2;
+  // Undo the screen's clockwise turn before moving the knob or sending game directions.
+  const dx=rotated?screenY:screenX,dy=rotated?-screenX:screenY;
   const length=Math.hypot(dx,dy),scale=Math.min(1,b.width*.32/(length||1));
   knob.style.transform='translate('+dx*scale+'px,'+dy*scale+'px)';
   let desired=new Set();
@@ -22,7 +25,12 @@
   }
   castId=null;cast.classList.remove('pressed');
  }
- stick.onpointerdown=e=>{if((phase!=='play' && phase!=='hub')||moveId!==null)return;e.preventDefault();moveId=e.pointerId;stick.setPointerCapture(moveId);steer(e)};
+ stick.onpointerdown=e=>{
+  if((phase!=='play' && phase!=='hub')||moveId!==null)return;
+  e.preventDefault();moveId=e.pointerId;stick.setPointerCapture(moveId);
+  rotated=getComputedStyle(stick).getPropertyValue('--screen-rotated').trim()==='1';
+  steer(e);
+ };
  stick.onpointermove=e=>{if(e.pointerId===moveId)steer(e)};
  cast.onpointerdown=e=>{
   if(phase==='hub'){e.preventDefault();useNearbyDoor();return;}
@@ -34,6 +42,7 @@
   cast.addEventListener(type,e=>{if(e.pointerId===castId)stopCast(e.timeStamp,type!=='pointerup')})
  }
  function release(){stopMove();stopCast(undefined,true)}
+ matchMedia('(orientation: portrait)').addEventListener('change',release);
  window.addEventListener('blur',release);
  document.addEventListener('visibilitychange',()=>{if(document.hidden){release();if(phase==='play' || phase==='hub')window.onblur()}});
  new MutationObserver(release).observe(document.body,{attributes:true,attributeFilter:['data-phase']})

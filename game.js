@@ -341,10 +341,8 @@ function enemyStep(e,dt){
  if(dist(p,e)<(e.type>=6?.85:e.elite?.8:.62))hurt()
 }
 function movePilot(dt,speed){
- const horizontal=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
- const vertical=Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup'));
- // The joystick and keyboard always refer to screen directions, including portrait.
- const x=arcadeView.turned?vertical:horizontal, y=arcadeView.turned?-horizontal:vertical;
+ const x=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
+ const y=Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup'));
  const norm=Math.hypot(x,y)||1;
  p.x=Math.max(.45,Math.min(15.55,p.x+x/norm*speed*dt));
  p.y=Math.max(.45,Math.min(9.55,p.y+y/norm*speed*dt));
