@@ -5,7 +5,8 @@ const pixelsPerUnit = 36;
 const arcadeView = {cssUnit:36, left:0, top:0, turned:false, columns:16, rows:10};
 const roomDecks = [
   ['observation',1], ['drydock',-1], ['gantry',1], ['observation',1], ['drydock',1],
-  ['reactor',-1], ['gantry',-1], ['hive',1], ['reactor',1], ['reactor',1]
+  ['reactor',-1], ['gantry',-1], ['hive',1], ['reactor',1], ['reactor',1],
+  ['drydock',1], ['hive',-1], ['observation',-1]
 ];
 const actors = new Image();
 const spriteShadow=document.createElement('canvas');
@@ -46,8 +47,9 @@ function snap(value) { return Math.round(value*pixelsPerUnit)/pixelsPerUnit; }
 
 const floorMarks=document.createElement('canvas');
 floorMarks.width=16*pixelsPerUnit; floorMarks.height=10*pixelsPerUnit;
-function prepareRoomDeck(room) {
-  const [key,flip]=room<0?['gantry',1]:roomDecks[room];
+// Rooms below zero: -1 is the base deck with its rails; -2 is a quiet chamber given an explicit deck.
+function prepareRoomDeck(room,deck) {
+  const [key,flip]=deck||(room<0?['gantry',1]:roomDecks[room]);
   if (arenaElement) {
     arenaElement.style.setProperty('--deck-image','url("'+new URL(key+'.png',arcadeRoot).href+'")');
     arenaElement.style.setProperty('--deck-x',flip);

@@ -2,6 +2,7 @@ const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33];
 const shadowOffsets=[.30,.41,.34,.19,.40,.27,.18,.32,.31,.43];
 const pilotStride=[0,13,14,13];
 let pilotFacingLeft=false;
+const enemySize=e=>enemySpriteSizes[e.type]*(e.elite?1.3:1);
 
 function groundShadow(x,y,radius,height) {
   // Three stepped spans form a hard pixel shadow directly under the feet.
@@ -13,7 +14,7 @@ function groundShadow(x,y,radius,height) {
 }
 function drawEnemy(e) {
   const down=e.type===0 && Math.sin((t-e.spawn)*29+e.x*.55)>0;
-  const at=fieldPoint(e.x,e.y), size=enemySpriteSizes[e.type];
+  const at=fieldPoint(e.x,e.y), size=enemySize(e);
   const hover=e.type===0 || e.type===5, lift=hover?-.058+.044*Math.sin(t*6+e.spawn):0;
   const heading=e.angle+(arcadeView.turned?Math.PI/2:0);
   const facing=[0,1,2,4].includes(e.type) && Math.cos(heading)<0;
@@ -83,26 +84,62 @@ function drawWarnings(e,r) {
   if(e.interruptible)dial(e.x,e.y,r+.11,color);
 }
 function drawEnemyStatus(e,elite,r) {
-  const at=fieldPoint(e.x,e.y),size=enemySpriteSizes[e.type];
-  if(!elite && e.hp<hpTable[e.type]){
+  const at=fieldPoint(e.x,e.y),size=enemySize(e);
+  if(!elite && e.hp<e.maxHp){
     ctx.save();screenAxes();
     const x=snap(at.x-.32),y=snap(at.y-size*.49-.07);
     ctx.fillStyle='#141126';ctx.fillRect(x-1/pixelsPerUnit,y-1/pixelsPerUnit,.7,4/pixelsPerUnit);
-    ctx.fillStyle='#fe6979';ctx.fillRect(x,y,snap(.64*e.hp/hpTable[e.type]),2/pixelsPerUnit);ctx.restore();
+    ctx.fillStyle='#fe6979';ctx.fillRect(x,y,snap(.64*e.hp/e.maxHp),2/pixelsPerUnit);ctx.restore();
   }
   if(e.charge)caption(e.action+(e.interruptible?' · 可断':''),at.x,at.y+r+.25,Math.max(.27,12/arcadeView.cssUnit),'#ffdc94');
+}
+// Faint guides make the hidden rules readable: links the chain can take from the first target,
+// the line a recall would sweep, and a pulse while the arrow hovers. Off with the hint setting.
+function segmentDistance(point,from,to) {
+  const dx=to.x-from.x,dy=to.y-from.y,length=dx*dx+dy*dy;
+  const u=length?Math.max(0,Math.min(1,((point.x-from.x)*dx+(point.y-from.y)*dy)/length)):0;
+  return Math.hypot(point.x-from.x-u*dx,point.y-from.y-u*dy);
+}
+function drawChainGuides(target) {
+  if(!preferences.hints)return;
+  const reach=4+(has(18)?2:0),standing=live();
+  ctx.save();ctx.setLineDash([.12,.16]);ctx.lineWidth=1/pixelsPerUnit;
+  if(target){
+    let frontier=[target];
+    const seen=new Set(frontier);
+    for(let hop=0;hop<2&&frontier.length;hop++){
+      const reached=[];
+      for(const from of frontier)for(const to of standing){
+        if(seen.has(to)||dist(from,to)>reach)continue;
+        seen.add(to);reached.push(to);
+        ctx.strokeStyle=hop?'#deb56d38':'#deb56d70';
+        ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x,to.y);ctx.stroke();
+      }
+      frontier=reached;
+    }
+  }else if(a.state==='out'||a.state==='wait'){
+    ctx.strokeStyle='#ffa59270';
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(p.x,p.y);ctx.stroke();
+    const sweep=has(5)?1.1:.6;
+    for(const e of standing)if(segmentDistance(e,a,p)<=sweep)dial(e.x,e.y,enemySize(e)*.48+.14,'#ffa592');
+  }
+  ctx.restore();
+  if(a.state==='wait')dial(a.x,a.y,.3+.12*Math.sin(t*9),'#ffd366');
 }
 function paintCombat(effectTime) {
   beginArcadeFrame();
   const target=a.state==='hand'?nearest(p,live()):null;
+  drawChainGuides(target);
   for(const e of es){
     if(e.hp<=0)continue;
-    const elite=e.type>=6&&e.type<=8, r=enemySpriteSizes[e.type]*(e.type===6?.37:elite?.41:.48);
+    const elite=e.boss || e.elite || (e.type>=6&&e.type<=8), r=enemySize(e)*(e.type===6?.37:elite?.41:.48);
     if(e.spawn>t){
       ctx.save();ctx.globalAlpha=.36;drawEnemy(e);ctx.restore();
       dial(e.x,e.y,r+.08,'#8aa6b4');continue;
     }
-    if(elite)dial(e.x,e.y,r,'#6a9eac');
+    if(elite)dial(e.x,e.y,r,e.elite?'#d9a85c':'#6a9eac');
+    if(e.shieldUntil>t)dial(e.x,e.y,r+.2,Math.floor(t*10)%2?'#fff2d6':'#8fd3ff');
+    if(e.breach>t)dial(e.x,e.y,r+.16,'#ff7582');
     if(e===target)dial(e.x,e.y,r+.11,'#deb56d');
     if(e.knot>t)dial(e.x,e.y,r+.04,'#92ffe3');
     if(e.charge)drawWarnings(e,r);

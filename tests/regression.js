@@ -2,7 +2,6 @@ function runCombatRegressions() {
   const rates = [15, 20, 30, 60, 120, 144];
   const referenceRuns = new Map();
   const report = {passed:0, failures:[], rows:[]};
-  const firstButton = () => document.querySelector('#panel button').click();
   const living = type => es.filter(enemy => enemy.type === type && enemy.hp > 0);
   function equal(actual, expected, message) {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -22,24 +21,33 @@ function runCombatRegressions() {
       for (let i = 0; i < count; i++) frame(clockStart + (++frameNumber)*1000/fps);
     }
     function seconds(duration) { frames(Math.round(duration*fps)); }
-    function arrive(index) {
+    // Keep stepping the walkable scene until the chosen door hands over to the next chamber.
+    function arrive() {
       syncClock();
       for(let i=0;i<fps*4 && phase==='hub';i++)frames();
-      equal([phase,n,t],['play',index,0],'仅在穿过所选舱门后启动房间时钟');
       syncClock();
     }
-    function choose(index) {
-      equal([phase,roomDoors[index].button.disabled],['hub',false],'可以选这扇门');
-      roomDoors[index].button.click();arrive(index);
+    function launchVoyage() {
+      newRun(runSeed);syncClock();
+      equal([phase,doorway.kind,hallDoors.map(d=>d.key)],['hub','base',['launch']],'中转舱只有出航门');
+      hallDoors[0].button.click();arrive();
+      equal([phase,n,t,route],['play',sectorPlans[0].openingRoom,0,[chart.start]],'仅在穿过出航门后进入 L1 战斗');
     }
-    function room(index,priorClears=index===coreRoom?coreRoom:0) {
+    // Start one of the room layouts directly, outside the route, at a given density.
+    function room(index,density=0,type='battle',extra={}) {
       newRun(runSeed);
-      if(priorClears){
-        for(let i=0;i<coreRoom && clearedRooms.size<priorClears;i++)if(i!==index)clearedRooms.add(i);
-        enterHub();
-      }
-      choose(index);
+      // Fight from the sector entrance so autosaves stay on a valid route.
+      route=[chart.start];nodeId=chart.start;
+      startEncounter(index,{type,layer:1,density,...extra});
+      equal([phase,n,t],['play',index,0],'直接开启遭遇');
+      syncClock();
     }
+    function withExampleChart(run) {
+      const generated=generateChart;
+      generateChart=(_,sector)=>exampleChart(sector);
+      try { run(); } finally { generateChart=generated; }
+    }
+    const panelButtons=()=>[...document.querySelectorAll('#panel button')];
     function returnRoom(modules) {
       room(5);
       es = [];
@@ -172,7 +180,7 @@ function runCombatRegressions() {
       equal([phase,logs.length],['end',1],'第二波清场结算');
     });
 
-    check('任意选房时按清舱数决定密度',()=>{
+    check('按航程密度生成编队',()=>{
       for(const cleared of [0,1,2,5,6,7,8])for(const [roomId,groups] of waves.entries()){
         for(const [i,group] of groups.entries()){
           const mirrored=runSeed===1, base=mirrored&&group.mirroredOpening?group.mirroredOpening:group.opening;
@@ -183,8 +191,8 @@ function runCombatRegressions() {
           else equal([total>=6&&total<=8,opening.length>=4&&opening.length<=5,reserve.length>0],[true,true,true],'后段分两批');
         }
       }
-      room(4,2);equal([wave,es.length,waveReserve.length,rng],[1,5,0,runSeed],'第三次选舱进入中段，编队不消耗奖励随机数');
-      room(0,8);equal([wave,es.length,waveReserve.length],[1,4,3],'登舰舱留到最后也提升密度');
+      room(4,2);equal([wave,es.length,waveReserve.length,rng],[1,5,0,runSeed],'中段密度，编队不消耗奖励随机数');
+      room(0,8);equal([wave,es.length,waveReserve.length],[1,4,3],'登舰舱在高密度下分批增援');
     });
 
     check('剩两敌补入同波后备，读档不会漏发或重发',()=>{
@@ -213,7 +221,7 @@ function runCombatRegressions() {
       for(const enemy of es)enemy.hp=0;
       frames();equal([phase,wave,es.length,waveReserve.length],['play',2,13,0],'同帧清光首批仍要补兵');
       for(const enemy of es)enemy.hp=0;
-      frames();equal([phase,logs.length,clearedRooms.has(4)],['end',1,true],'最后一批清完仅结算一次');
+      frames();equal([phase,logs.length,pendingReward?.kind],['end',1,'module'],'最后一批清完仅结算一次');
     });
 
     check('气闸廊待援优先于提前换波，战败优先于补兵',()=>{
@@ -260,6 +268,8 @@ function runCombatRegressions() {
       damaged.battle.reserve=[[8,8,5]];
       localStorage.setItem(voyageKey,JSON.stringify(damaged));
       equal(readVoyage().state,'invalid','拒绝非法后备单位');
+      localStorage.setItem(voyageKey,JSON.stringify({...damaged,version:1}));
+      equal(readVoyage().state,'legacy','识别旧版十舱存档');
     });
 
     check('首舱真实输入与战斗时钟', () => {
@@ -304,59 +314,73 @@ function runCombatRegressions() {
       } finally { arcadeView.turned=original; }
     });
 
-    check('开局选门、核心封锁和步行穿门', () => {
+    check('出航、开门与不能回头', () => {
+      launchVoyage();
+      for(const e of es)e.hp=0;
+      frames();
+      equal([phase,pendingReward.kind,pendingReward.options,crystals],['end','module',[0,3,6],2],'L1 清场：三个频段根模块，频晶 +2');
+      panelButtons()[0].click();
+      const start=chart.nodes[chart.start];
+      equal([phase,doorway.kind,hallDoors.map(d=>d.key),hallDoors.map(d=>d.x)],['hub','exits',start.exits,[5,11]],'清场后顶部开出两扇门');
+      equal(hallDoors.map(d=>d.kind),start.exits.map(id=>chart.nodes[id].type),'门牌标记与航图一致');
+      equal(hallDoors.some(d=>d.key===chart.start),false,'不能回到已清的舱室');
+      const right=hallDoors[1];
+      right.button.click();arrive();
+      equal([nodeId,route],[right.key,[chart.start,right.key]],'进入所选的门');
+    });
+
+    check('步行穿门、手动接管与暂停', () => {
       newRun(runSeed);syncClock();
-      equal(roomDoors.filter(d=>!d.button.disabled).map(d=>d.index),[0,1,2,3,4,5,6,7,8],'初始开放九舱');
-      const core=roomDoors[coreRoom];
-      core.button.click();p.x=core.x;p.y=core.y-.46;
-      input(arcadeView.turned?'a':'s',true);seconds(.5);input(arcadeView.turned?'a':'s',false);
-      equal([phase,hall.target,clearedRooms.size],['hub',null,0],'封锁门既不能点开也不能穿入');
-      p.x=roomDoors[2].x-.55;p.y=roomDoors[2].y+.15;
+      const door=hallDoors[0];
+      p.x=door.x-.55;p.y=door.y+.15;
       const along=arcadeView.turned?'s':'d';
       input(along,true);seconds(.12);input(along,false);
       equal([phase,hall.entering],['hub',null],'从门前横穿不会误入');
-      const towards=arcadeView.turned?'d':'w';
-      input(towards,true);arrive(2);input(towards,false);
-      equal([a.state,elapsed,logs.length],['hand',0,0],'中转移动与战斗独立');
-    });
-
-    check('途中改选、手动接管与暂停', () => {
-      newRun(runSeed);syncClock();
-      roomDoors[0].button.click();seconds(.15);
+      p.x=8;p.y=7.6;
+      door.button.click();seconds(.15);
       input('d',true);frames();input('d',false);
       equal([phase,hall.target],['hub',null],'手动移动取消自动前往');
-      roomDoors[0].button.click();roomDoors[7].button.click();seconds(.1);
+      door.button.click();seconds(.1);
       const position=[p.x,p.y,t];instruments.pause.click();seconds(.4);
       equal([phase,p.x,p.y,t],['paused',...position],'暂停冻结角色和舱门');
-      roomDoors[4].button.click();
-      equal(hall.target.index,7,'暂停时不能改门');
-      instruments.pause.click();arrive(7);
+      instruments.pause.click();
+      p.x=door.x;p.y=door.y+1.2;
+      const towards=arcadeView.turned?'d':'w';
+      input(towards,true);arrive();input(towards,false);
+      equal([phase,n,elapsed,logs.length],['play',0,0,0],'向上走进出航门，中转移动与战斗独立');
     });
 
-    check('战败不会清舱，重置会取消行走', () => {
-      room(3);p.hp=0;frames();
-      equal([phase,clearedRooms.size,logs.length],['end',0,1],'战败结算');
-      equal(readVoyage().state,'empty','战败清除进行中的航次');
-      firstButton();roomDoors[7].button.click();
-      newRun(runSeed);syncClock();seconds(.4);
-      equal([phase,n,hall.target,p.x,p.y,health,logs.length],['hub',-1,null,8,5,6,0],'新航次从大厅中央重新选择');
+    check('战败揭示航图并结算一半残响', () => {
+      launchVoyage();
+      const before=meta.echoes;runEchoes=11;
+      p.hp=0;frames();
+      equal([phase,revealed,readVoyage().state,meta.echoes-before,logs.length],['end',true,'empty',5,1],'战败：揭图、清档、残响减半');
+      equal(panelButtons().map(b=>b.textContent),['查看航迹图','相同种子重开','新航次'],'结算操作');
+      panelButtons()[0].click();
+      equal([instruments.logbook.hidden,document.querySelectorAll('#route-map g').length],[false,chart.nodes.length],'航迹图揭示全部舱室');
+      setBookOpen(false);
+      panelButtons()[1].click();syncClock();seconds(.4);
+      equal([phase,doorway.kind,route.length,health,logs.length,crystals],['hub','base',0,6,0,0],'同种子重开回到中转舱');
     });
 
-    check('自动保存中转舱、未领模块和已清的门',()=>{
-      newRun(runSeed);syncClock();
-      roomDoors[3].button.click();seconds(.2);
-      window.onblur();
-      const hub=readVoyage(),where=[p.x,p.y,t];
-      equal([hub.state,hub.data.hall.target],['ready',3],'中转舱暂停时保存路线');
-      restoreVoyage(hub);equal([p.x,p.y,t],where,'恢复行走位置与场景时钟');
-      arrive(3);p.hp=3;es.forEach(e=>{e.hp=0;});frames();
+    check('自动保存出口门与未领奖励',()=>{
+      launchVoyage();
+      for(const e of es)e.hp=0;frames();
       const reward=readVoyage(),oldButton=instruments.panel.querySelector('button');
-      equal([reward.state,reward.data.stage,reward.data.pilot.hp,reward.data.reward.options],['ready','reward',5,[0,3,6]],'精英结算和模块选项已落盘');
+      equal([reward.state,reward.data.stage,reward.data.reward.options,reward.data.crystals],['ready','reward',[0,3,6],2],'奖励与频晶已落盘');
       const randomState=rng;restoreVoyage(reward);oldButton.click();
       equal([phase,owned,rng,logs.length],['end',[],randomState,1],'读档不重抽奖励，旧按钮失效');
-      instruments.panel.querySelectorAll('button')[1].click();
-      const cleared=readVoyage();restoreVoyage(cleared);
-      equal([phase,health,owned,[...clearedRooms],logs.length,roomDoors[3].button.disabled],['hub',5,[3],[3],1,true],'领奖归舱后可从原航次继续');
+      panelButtons()[1].click();
+      equal([phase,owned,crystals],['hub',[3],2],'领奖后开门');
+      const target=hallDoors[0];
+      target.button.click();syncClock();seconds(.2);
+      window.onblur();
+      const exits=readVoyage(),where=[p.x,p.y,t];
+      equal([exits.state,exits.data.stage,exits.data.hall.target],['ready','hub',target.key],'暂停时保存出口与行走目标');
+      restoreVoyage(exits);
+      equal([phase,p.x,p.y,t,hall.target?.key],['hub',...where,target.key],'恢复行走位置与场景时钟');
+      arrive();
+      equal(route,[chart.start,target.key],'读档后照常穿门');
     });
 
     check('战斗读档复现飞行、回程去重和输入',()=>{
@@ -391,90 +415,155 @@ function runCombatRegressions() {
       localStorage.setItem(voyageKey,original);
     });
 
-    check('自由路线的十舱编成、奖励与同种子重开', () => {
-      const counts = [1,2,2,1,2,2,2,1,3,1];
-      const room7 = [
-        [[0,3,6],[0,5,5],[0,7,4],[2,13,4],[4,13,2]],
-        [[2,3,3],[4,4,4],[0,10,3],[0,12,5],[0,14,6]]
-      ];
-      const room9 = [
-        [[1,3,5],[3,13,4],[0,4,2]],
-        runSeed === 1 ? [[5,3,3],[2,13,2],[3,8,3]] : [[2,3,2],[2,12,2],[4,9,4]],
-        [[5,12,3],[3,13,6],[1,9,4],[2,3,2]]
-      ];
+    check('盲航航图满足生成约束', () => {
+      const total=fps===rates[0]?300:30;
+      let fallback=0;
+      for(let s=runSeed*5000;s<runSeed*5000+total;s++){
+        const sample=generateChart(s,0);
+        equal(chartProblems(sample),[],'种子 '+s+' 的航图约束');
+        if(sample.attempt<0)fallback++;
+        equal(JSON.stringify(generateChart(s,0)),JSON.stringify(sample),'同种子同航图');
+        equal([sample.nodes[sample.start].type,sample.nodes[sample.prep].type,sample.nodes[sample.boss].type,sample.steps],['battle','prep','boss',7],'固定节点');
+        equal(sample.nodes.every(node=>node.exits.length<=2&&(node.type==='boss'||node.exits.length>=1)),true,'每舱一到两扇门');
+      }
+      equal(fallback,0,'不需要退回示例航图');
+      equal(chartProblems(exampleChart(0)),[],'策划案示例航图满足约束');
+    });
+
+    check('商店：购买、读档与离开', () => withExampleChart(() => {
+      newRun(runSeed);
+      route=[chart.start,2];nodeId=2;crystals=13;
+      enterNode(5);
+      equal([phase,pendingReward.kind,pendingReward.stock.length],['end','shop',3],'商店进三件模块');
+      const item=pendingReward.stock[0];
+      panelButtons()[0].click();
+      equal([crystals,owned.includes(item.id),pendingReward.stock[0].sold,panelButtons()[0].disabled],[13-item.price,true,true,true],'购买扣频晶，已售出不可再买');
+      writeVoyage();const saved=readVoyage();
+      equal(saved.state,'ready','商店中途可存档');
+      restoreVoyage(saved);
+      equal([pendingReward.kind,pendingReward.stock[0].sold,crystals,owned.includes(item.id)],['shop',true,13-item.price,true],'读档后保留已售与余额');
+      panelButtons().at(-1).click();
+      equal([phase,hallDoors.map(d=>d.key),route],['hub',[8],[chart.start,2,5]],'离开商店后只开一扇门');
+    }));
+
+    check('事件：失真回波、航标与回声探路', () => withExampleChart(() => {
+      newRun(runSeed);
+      route=[chart.start];nodeId=chart.start;
+      enterNode(2);
+      equal([phase,pendingReward.kind,pendingReward.story],['end','story',0],'事件门后是失真回波');
+      panelButtons()[0].click();
+      equal([health,owned.filter(id=>cardKind(id)==='distortion').length,pendingReward.kind],[4,1,'notice'],'吸收回波：失去 2 体力，获得一个失真模块');
+      echoCharges=1;
+      panelButtons()[0].click();
+      equal([phase,hallDoors.map(d=>d.key),echoCharges,exitsEcho],['hub',[4,5],0,true],'截获的航标用在下一次开门');
+      equal(hallDoors.map(d=>d.status.textContent.includes('门后')),[true,true],'门牌多显示一层');
+      writeVoyage();restoreVoyage(readVoyage());
+      equal([hallDoors.map(d=>d.status.textContent.includes('门后')),echoCharges],[[true,true],0],'读档后探路结果不变，也不重复消耗');
+    }));
+
+    check('修理与整备：回复与强化', () => withExampleChart(() => {
+      newRun(runSeed);
+      route=[chart.start,1,3];nodeId=3;setHealth(3);
+      enterNode(6);
+      equal(pendingReward.kind,'repair','维修站');
+      panelButtons()[0].click();
+      equal([health,phase,hallDoors.map(d=>d.key)],[6,'hub',[9]],'回复 3 体力后开门');
+      route.push(9);nodeId=9;owned=[12,12];
+      enterNode(12);
+      equal([pendingReward.kind,panelButtons()[0].disabled],['prep',true],'整备舱：满血时不能回复');
+      panelButtons()[2].click();
+      equal(pendingReward.kind,'upgrade','进入强化');
+      panelButtons()[0].click();
+      equal([level(12),phase,hallDoors.map(d=>[d.key,d.kind])],[3,'hub',[[13,'boss']]],'穿甲尖强化到 3 级，门后是首领');
+    }));
+
+    check('精英词缀：加固、迅捷、召集', () => {
+      room(10,0,'elite',{affix:'加固'});
+      const armored=es.find(e=>e.elite);
+      equal([armored.type,armored.elite,armored.maxHp,armored.hp,armored.ward],[4,'加固',24,24,1],'精英盾甲机：三倍体力并带护盾');
+      equal(document.getElementById('target-name').textContent,'加固盾甲机','顶部仪表显示精英词缀');
+      damage(armored,5,armored.x-1,armored.y);
+      equal([armored.hp,armored.ward],[24,0],'加固挡下第一次伤害');
+      damage(armored,5,armored.x-1,armored.y);
+      equal(armored.hp,19,'护盾破碎后正常受伤');
+      room(12,0,'elite',{affix:'迅捷'});inv=Infinity;
+      const swift=es.find(e=>e.elite);
+      seconds(1.4);
+      const from={x:swift.x,y:swift.y},since=t;
+      seconds(.5);
+      equal(Math.abs(dist(from,swift)-1.15*1.4*(t-since))<.02,true,'迅捷：移速 +40%');
+      room(12,0,'elite',{affix:'召集'});inv=Infinity;
+      const bees=()=>es.filter(e=>e.type===0).length,before=bees();
+      seconds(5.5);
+      equal(bees(),before+2,'召集：四秒后带来两只侦察蜂');
+    });
+
+    check('首领：二阶段、清弹与破绽', () => {
+      room(3,0,'boss');inv=Infinity;
+      equal([boss.type,boss.boss,boss.maxHp,boss.phase,document.getElementById('encounter').dataset.phases],[6,true,60,1,'2'],'裂刃守卫首领版');
+      seconds(1.5);
+      shots.push({x:8,y:7,angle:0,speed:1});
+      boss.hp=30;frames();
+      equal([boss.phase,boss.shieldUntil>t,shots.length],[2,true,0],'半血进入二阶段并清掉子弹');
+      const hp=boss.hp;damage(boss,5,boss.x,boss.y);
+      equal(boss.hp,hp,'换阶段演出期间无敌');
+      seconds(1.6);
+      owned=[6];boss.charge=true;boss.interruptible=true;boss.immune=0;
+      a={x:boss.x,y:boss.y+1,state:'out',goal:boss,first:true,visited:new Set(),chain:new Set(),power:false,heading:0};
+      hit();
+      equal([boss.breach>t,boss.charge],[true,false],'截频打断后出现破绽');
+      const mark=boss.hp;damage(boss,2,boss.x,boss.y);
+      equal(boss.hp,mark-3,'破绽期间伤害 +1');
+    });
+
+    check('挑战：达成与失败', () => {
+      room(0,0,'challenge',{rule:'无伤'});
+      for(const e of es)e.hp=0;frames();
+      equal([pendingReward.kind,crystals,pendingReward.options.length,pendingReward.options.every(id=>cardKind(id)!=='basic')],['module',3,3,true],'无伤达成：稀有模块与频晶');
+      room(0,0,'challenge',{rule:'无伤'});
+      m.hurt=1;for(const e of es)e.hp=0;frames();
+      equal([pendingReward.kind,crystals],['notice',0],'受伤后挑战失败，没有奖励');
+      panelButtons()[0].click();
+      equal(phase,'hub','失败后照常继续');
+      room(0,0,'challenge',{rule:'限时'});
+      t=challengeTime+.5;for(const e of es)e.hp=0;frames();
+      equal(pendingReward.kind,'notice','超时挑战失败');
+    });
+
+    check('盲航全程、首领与同种子重开', () => {
+      function pickChoice() {
+        const buttons=panelButtons(), kind=pendingReward.kind;
+        if(kind==='shop')return buttons.slice(0,3).find(b=>!b.disabled)||buttons.at(-1);
+        if(kind==='prep')return buttons[2].disabled?buttons.at(-1):buttons[2];
+        return buttons.find(b=>!b.disabled);
+      }
       function clearRun() {
-        const snapshot = [];
-        const route=[8,0,2,6,1,4,5,7,3,9];
-        for (const [visit,index] of route.entries()) {
-          equal([n,phase,clearedRooms.size],[-1,'hub',visit],'清舱后回中转舱');
-          equal(roomDoors[coreRoom].button.disabled,visit<coreRoom,'核心开启时机');
-          choose(index);
-          const encounter = [];
-          let firstNew = 0;
-          for (let number = 1; number <= counts[index]; number++) {
-            equal(wave, number, '波次编号');
-            encounter.push(es.slice(firstNew).map(e=>[e.type,e.x,e.y]));
-            firstNew = es.length;
-            if(waveReserve.length){
-              for(const e of es.filter(enemy=>enemy.hp>0).slice(0,-2))e.hp=0;
-              frames();
-              equal([wave,waveReserve.length],[number,0],'本波剩两敌时派完后备');
-              encounter.at(-1).push(...es.slice(firstNew).map(e=>[e.type,e.x,e.y]));
-              firstNew=es.length;
-            }
-            if (number < counts[index] && index !== 1) {
-              for (const enemy of es.slice(0,-1)) enemy.hp = 0;
-              frames();
-              equal(wave, number, '常规波次等最后一敌清除');
-            }
-            if(visit===8 && number===counts[index])p.hp=2;
-            for (const enemy of es) enemy.hp = 0;
+        const snapshot=[];
+        hallDoors[0].button.click();arrive();
+        for(let guard=0;guard<150 && !(phase==='end'&&!pendingReward);guard++){
+          if(phase==='play'){
+            for(const e of es)e.hp=0;
             frames();
-          }
-          equal([phase,logs.length,clearedRooms.has(index)],['end',visit+1,true],'每舱只结算一次');
-          if (index === 6 || index === 8) {
-            const expected = (index === 6 ? room7 : room9).map(group =>
-              group.map(([type,x,y]) => [type, runSeed === 1 ? 16-x : x, y])
-            );
-            equal(encounter, expected, '第 ' + (index+1) + ' 舱实装编成与出生位置');
-          }
-          const options = [...document.querySelectorAll('#panel button')].map(b=>b.textContent);
-          snapshot.push([encounter, options]);
-          if(visit===0)equal(options.map(s=>s.split('　')[0]),['跃频','标频','截频'],'首清任意舱都领取起始模块');
-          if(visit===8){
-            equal([options[0],health],['休整 · 回复 2 体力',4],'第九次清舱休整并结算精英回血');
-            const rest=readVoyage();
-            equal([rest.state,rest.data.reward.kind],['ready','rest'],'休整选择已存档');
-            restoreVoyage(rest);
-            equal([...document.querySelectorAll('#panel button')].map(b=>b.textContent),options,'恢复后提供相同休整和重调');
-          }
-          if(index<coreRoom){
-            let reward=document.querySelector('#panel button');
-            if(visit===8 && runSeed===1){
-              const before=[...owned],retune=document.querySelectorAll('#panel button')[1];
-              const oldId=cards.findIndex(card=>'重调 '+card[0]===retune.textContent);
-              retune.click();reward=document.querySelector('#panel button');
-              const newId=cards.findIndex(card=>reward.textContent===card[0]+' · '+card[2]);
-              reward.click();before.splice(before.indexOf(oldId),1);before.push(newId);
-              equal([owned,phase],[before,'hub'],'重调后从大厅走进核心');
-            }else{
-              reward.click();
-              if(visit===8)equal(p.hp,6,'休整回血带回大厅');
-            }
-            const build=[...owned];reward.click();roomDoors[index].button.click();
-            equal([owned,hall.target,roomDoors[index].button.disabled],[build,null,true],'已清舱和旧奖励均不可重复领取');
+          }else if(phase==='end'){
+            const pick=pickChoice();
+            snapshot.push([nodeId,pendingReward.kind,panelButtons().map(b=>b.textContent+(b.disabled?'×':'')),pick.textContent]);
+            pick.click();
+          }else{
+            snapshot.push([nodeId,hallDoors.map(d=>[d.key,d.kind,d.status.textContent])]);
+            hallDoors.at(-1).button.click();arrive();
           }
         }
-        equal(document.querySelector('#panel').textContent.includes('航道解锁'), true, '首领胜利');
-        equal(readVoyage().state,'empty','结局清除进行中的航次');
-        firstButton();
-        equal([seed,n,phase,clearedRooms.size,logs.length,owned.length],[runSeed,-1,'hub',0,0,0],'同种子重开');
+        equal([phase,pendingReward,revealed],['end',null,true],'航次结束');
         return snapshot;
       }
-      newRun(runSeed);
-      const first = clearRun();
-      equal(clearRun(), first, '同种子重开后的波次与奖励');
-      if (referenceRuns.has(runSeed)) equal(first, referenceRuns.get(runSeed), '跨帧率的波次与奖励');
+      newRun(runSeed);syncClock();
+      const first=clearRun();
+      equal([route.length,chart.nodes[route.at(-1)].type,readVoyage().state],[chart.steps,'boss','empty'],'每层只经过一个舱室，最后击败首领');
+      equal(document.querySelector('#panel').textContent.includes('外环航道已打通'),true,'首领胜利');
+      panelButtons()[1].click();syncClock();
+      equal([seed,phase,doorway.kind,route.length,owned.length,crystals],[runSeed,'hub','base',0,0,0],'同种子重开');
+      equal(clearRun(),first,'同种子重开后的航线、门牌与奖励一致');
+      if (referenceRuns.has(runSeed)) equal(first, referenceRuns.get(runSeed), '跨帧率的航线与奖励一致');
       else referenceRuns.set(runSeed, first);
     });
   }

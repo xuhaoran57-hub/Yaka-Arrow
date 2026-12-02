@@ -110,7 +110,7 @@ function drawArrowWake(now){
 function arrowImpact(enemy,kind){
   if(arrowBursts.length>=24)arrowBursts.shift();
   const heading=Number.isFinite(a.heading)?a.heading:0;
-  const dx=Math.cos(heading),dy=Math.sin(heading),size=enemySpriteSizes[enemy.type];
+  const dx=Math.cos(heading),dy=Math.sin(heading),size=enemySize(enemy);
   const rx=size*.41,ry=size*(enemy.type===6?.21:.33);
   const edge=kind==='echo'?0:1/Math.hypot(dx/rx,dy/ry);
   arrowBursts.push({x:enemy.x-dx*edge,y:enemy.y-dy*edge,heading,at:t,kind});

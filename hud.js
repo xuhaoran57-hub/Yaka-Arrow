@@ -1,6 +1,6 @@
 const instruments = Object.fromEntries([
   'room','room-number','target-name','target-meter','wave-reserve','encounter','life-caption','life-value',
-  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close'
+  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close','crystals'
 ].map(id => [id,document.getElementById(id)]));
 
 // Rasterize the short HUD legends at their original pixel size. The same words remain
@@ -26,7 +26,10 @@ function hudText(id,text) {
 function setBookOpen(open) {
   instruments.logbook.hidden=!open;
   instruments['log-toggle'].setAttribute('aria-expanded',String(open));
-  if (open) instruments['log-close'].focus();
+  if (open) {
+    if (typeof renderRouteMap==='function') renderRouteMap();
+    instruments['log-close'].focus();
+  }
 }
 instruments['log-toggle'].onclick=()=>setBookOpen(instruments.logbook.hidden);
 instruments['log-close'].onclick=()=>{setBookOpen(false);instruments['log-toggle'].focus();};
@@ -46,7 +49,7 @@ function panel(message,actions=[]) {
   copy.className='panel-copy'; copy.textContent=message; instruments.panel.replaceChildren(copy);
   if (!actions.length) {setBookOpen(false);return;}
   const group=document.createElement('div'); group.className='panel-actions';
-  for (const [label,action] of actions) {
+  for (const [label,action,options={}] of actions) {
     const button=document.createElement('button'); button.className='action'; button.type='button';
     const split=label.indexOf('　');
     if (split<0) button.textContent=label;
@@ -54,19 +57,20 @@ function panel(message,actions=[]) {
       const description=document.createElement('span'); description.textContent=label.slice(split+1);
       button.append(label.slice(0,split)+'　',description);
     }
+    button.disabled=Boolean(options.disabled);
     button.onclick=()=>{if(instruments.panel.contains(button))action();}; group.append(button);
   }
   instruments.panel.append(group);
 }
 function updateRoomHud() {
   setBookOpen(false);
-  const inHall=n<0;
+  const inHall=Boolean(doorway), node=currentNode();
   document.body.dataset.scene=inHall?'hub':'battle';
   doorLayer.hidden=!inHall;
-  playCanvas.setAttribute('aria-label',inHall?'中转舱，使用方向键或摇杆走进舱门，也可以选中舱门前往':'使用 WASD 或方向键移动，按住空格发箭，松开召回');
-  if(arenaElement)arenaElement.setAttribute('aria-label',inHall?'中转舱':'战场');
-  pixelLabel('room',inHall?'中转舱':names[n]);
-  pixelLabel('room-number',inHall?'':String(n+1).padStart(2,'0')+'/10');
+  playCanvas.setAttribute('aria-label',inHall?'舱门已开启，使用方向键或摇杆走进舱门，也可以选中舱门前往':'使用 WASD 或方向键移动，按住空格发箭，松开召回');
+  if(arenaElement)arenaElement.setAttribute('aria-label',inHall?(doorway.kind==='base'?'中转舱':'舱室出口'):'战场');
+  pixelLabel('room',n>=0?names[n]:node?nodeTitle(node):'中转舱');
+  pixelLabel('room-number',node?node.layer+'/'+chart.steps:'');
   const mobileHelp=document.getElementById('mobile-help');
   mobileHelp.textContent=inHall?'靠近舱门后\n可按右侧进舱':'左手移动\n右手按住发箭';
   instruments.cast.setAttribute('aria-label',inHall?'进入附近舱门':'按住发箭，松开召回');
@@ -87,21 +91,25 @@ function updateBattleHud() {
       const pip=document.createElement('i'); if(i<hp)pip.className='full'; return pip;
     }));
   }
-  if(n<0){
+  hudText('crystals','频晶 '+crystals);
+  if(doorway || n<0){
     hudText('cast','进舱');
     if(phase!=='hub')instruments.cast.disabled=true;
-    updateTargetMeter(clearedRooms.size===coreRoom?'核心已开启':'已清 '+clearedRooms.size+'/'+coreRoom,
-      clearedRooms.size,coreRoom,false,'开启核心所需的清舱进度');
+    instruments.encounter.dataset.phases='';
+    const node=currentNode(), steps=chart?chart.steps:1, step=node?node.layer:0;
+    updateTargetMeter(node?'航程 '+step+'/'+steps:'外环 · 待出航',step,steps,false,'本星区航程');
     return;
   }
   instruments.cast.disabled=phase!=='play';
   pixelLabel('cast-tip',arrowCues[a.state]);
   hudText('cast',a.state==='back'?'返航':a.state==='hand'?'发箭':'松手');
-  const elite=es.find(e=>e.type>=6 && e.type<=8);
-  const label=elite?labels[elite.type]:'波次 '+wave+'/'+waves[n].length;
-  const value=elite?Math.max(0,elite.hp):es.reduce((count,e)=>count+Number(e.hp>0),waiting);
-  const total=elite?hpTable[elite.type]:es.length+waiting;
-  updateTargetMeter(label,value,total,Boolean(elite),elite?label+'体力':'本舱敌机存量（含待援）');
+  // Bosses, elites and elite variants take over the meter while they stand.
+  const lead=es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8)));
+  const label=lead?(lead.elite?lead.elite+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+waves[n].length;
+  const value=lead?Math.max(0,lead.hp):es.reduce((count,e)=>count+Number(e.hp>0),waiting);
+  const total=lead?lead.maxHp:es.length+waiting;
+  instruments.encounter.dataset.phases=lead?.boss?'2':'';
+  updateTargetMeter(label,value,total,Boolean(lead),lead?label+'体力':'本舱敌机存量（含待援）');
 }
 function updateTargetMeter(label,value,total,elite,description) {
   pixelLabel('target-name',label);

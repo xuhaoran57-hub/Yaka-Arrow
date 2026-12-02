@@ -52,6 +52,16 @@ const waves=[
   ],
   [ // 静默核心
     {opening:[[8,8,5],...coreRelays]}
+  ],
+  // Elite variants: the member tagged 'elite' takes the affix shown on the door plaque.
+  [ // 装甲哨站：精英盾甲机、两只侦察蜂与一名巡逻铁卫
+    {opening:[[4,8,3.6,'elite'],[0,6.4,4.8],[0,9.6,4.8],[1,3,3]]}
+  ],
+  [ // 突袭机库：精英突袭机、两只侦察蜂与一座炮台
+    {opening:[[3,8,3,'elite'],[0,5,5],[0,11,5],[2,13,2.5]]}
+  ],
+  [ // 巡逻枢纽：精英铁卫压阵，三只侦察蜂护卫
+    {opening:[[1,8,3.4,'elite'],[0,6,5.2],[0,10,5.2],[0,8,6.4]]}
   ]
 ];
 

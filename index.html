@@ -41,7 +41,7 @@
         <label for="option-volume">音量</label><output id="volume-value" for="option-volume"></output>
         <input type="range" id="option-volume" min="0" max="100" step="5">
       </div>
-      <label class="option-row" for="option-hints">舱门与战斗提示<input id="option-hints" type="checkbox" role="switch"></label>
+      <label class="option-row" for="option-hints">舱门、战斗提示与连锁辅助线<input id="option-hints" type="checkbox" role="switch"></label>
       <p id="options-status" class="slot-status" role="status"></p>
       <button class="menu-back" id="options-back" type="button">返回</button>
     </section>
@@ -67,7 +67,8 @@
   </header>
   <section class="arena" aria-label="战场">
     <canvas id="battlefield" width="576" height="360" aria-label="使用 WASD 或方向键移动，按住空格发箭，松开召回"></canvas>
-    <div id="room-doors" role="group" aria-label="选择目的舱室" hidden></div>
+    <small id="crystals" class="crystal-chip" aria-live="polite"></small>
+    <div id="room-doors" role="group" aria-label="选择下一扇门" hidden></div>
     <button class="cast-key" type="button" data-k=" " aria-label="按住发箭，松开召回"><kbd>Space</kbd><span id="cast-tip" class="pixel-label"></span></button>
   </section>
   <p id="navigation-hint" aria-live="polite" hidden></p>
@@ -79,8 +80,9 @@
   </div>
   <section id="logbook" class="dialog metal" aria-labelledby="log-title" hidden>
     <div class="log-heading"><h2 id="log-title">航次战报</h2><button type="button" id="log-close" aria-label="收起战报">收起</button></div>
+    <div id="route-map" class="route-map"></div><p id="route-caption" class="route-caption"></p>
     <p id="build"></p><p id="records"></p>
-    <details><summary>操作说明</summary><p>用 WASD、方向键或左手摇杆走进中转舱的门。也可以点门自动前往。清场领取奖励后返回选门，清完九舱后可以进入静默核心。战斗中按住空格或右手发箭键连续追击，松手召回。</p></details>
+    <details><summary>操作说明</summary><p>用 WASD、方向键或左手摇杆走进门，也可以点门自动前往。航图是看不见的：每完成一个舱室，顶部墙才会打开一或两扇门，门牌标出门后是精英、事件、商店还是首领，进去就不能回头。战斗中按住空格或右手发箭键连续追击，松手召回。</p></details>
   </section>
   <div id="thumbs"><div id="stick" aria-label="移动摇杆"><span id="knob"></span></div><small id="mobile-help">左手移动<br>右手按住发箭</small><button id="cast" aria-label="按住发箭，松开召回">发箭</button></div>
 </main>
@@ -92,6 +94,8 @@
 <script src="hud.js"></script>
 <script src="doors.js"></script>
 <script src="encounters.js"></script>
+<script src="voyage-map.js"></script>
+<script src="voyage.js"></script>
 <script src="game.js"></script>
 <script src="mobile.js"></script>
 <script src="menu.js"></script>

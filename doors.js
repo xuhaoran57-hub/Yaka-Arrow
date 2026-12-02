@@ -2,38 +2,55 @@ const doorLayer=document.getElementById('room-doors');
 const navigationHint=document.getElementById('navigation-hint');
 const touchDoorGuide=window.matchMedia('(pointer:coarse), (max-width:700px)');
 const doorArt=new Image();
+// The sheet paints plain, elite and core doors. Other kinds reuse the plain door with a tint.
+const doorTints=[null,null,null,'#9b6cff','#ffc23d','#3fe0d4','#f2f4ff','#58b4ff'];
+const doorSheets=[];
+doorArt.onload=()=>{
+  const w=doorArt.naturalWidth/3,h=doorArt.naturalHeight/2;
+  doorTints.forEach((tint,style)=>{
+    if(!tint){doorSheets[style]={image:doorArt,x:style*w,w,h};return;}
+    const sheet=document.createElement('canvas');
+    sheet.width=w;sheet.height=h*2;
+    const g=sheet.getContext('2d');
+    g.drawImage(doorArt,0,0,w,h*2,0,0,w,h*2);
+    g.globalCompositeOperation='source-atop';g.globalAlpha=.42;g.fillStyle=tint;g.fillRect(0,0,w,h*2);
+    doorSheets[style]={image:sheet,x:0,w,h};
+  });
+  if(typeof draw==='function' && typeof phase!=='undefined' && phase==='hub')draw();
+};
 doorArt.src=new URL('doors.png',arcadeRoot).href;
 
 const doorWidth=2.42, doorHeight=1.82, entryDuration=.32;
-const upperDoorY=1.64,lowerDoorY=7.72;
+const upperDoorY=1.64;
 const hall={target:null, entering:null, entryTime:0, near:null, preview:null, marked:null, walking:false};
+// The walkable scene: the base before launch, or a finished chamber with its exits open.
+let doorway=null, hallDoors=[];
 
-function isEliteRoom(index) {return index===3 || index===7;}
-function canEnterRoom(index) {
-  return Number.isInteger(index) && index>=0 && index<=coreRoom && !clearedRooms.has(index)
-    && (index!==coreRoom || clearedRooms.size===coreRoom);
+function createDoor(spec,index,count) {
+  const button=document.createElement('button');
+  button.type='button'; button.className='room-door'; button.dataset.kind=spec.kind;
+  const plaque=document.createElement('span'); plaque.className='door-plaque';
+  const badge=document.createElement('b'); badge.textContent=spec.badge;
+  const status=document.createElement('small'); status.className='door-status'; status.textContent=spec.status;
+  plaque.append(badge,spec.title); button.append(plaque,status);
+  const door={...spec,x:count===1?8:index===0?5:11,y:upperDoorY,style:nodeKinds[spec.kind].door,button,status};
+  button.setAttribute('aria-label','前往'+spec.badge+' '+spec.title+(spec.status?'，'+spec.status:''));
+  if(spec.hint)button.setAttribute('aria-description',spec.hint);
+  button.onclick=()=>walkToDoor(door);
+  function preview(){if(phase==='hub')hall.preview=door;}
+  function unpreview(){if(hall.preview===door)hall.preview=null;}
+  button.onpointerenter=button.onfocus=preview;
+  button.onpointerleave=button.onblur=unpreview;
+  return door;
 }
-function createRoomDoors(roomNames) {
-  return roomNames.map((name,index)=>{
-    const button=document.createElement('button');
-    button.type='button'; button.className='room-door'; button.dataset.room=String(index);
-    const plaque=document.createElement('span'); plaque.className='door-plaque';
-    const number=document.createElement('b'); number.textContent=String(index+1).padStart(2,'0');
-    const status=document.createElement('small'); status.className='door-status';
-    plaque.append(number,name); button.append(plaque,status); doorLayer.append(button);
-    const door={index,name,button,status,x:1.84+(index%5)*3.08,y:index<5?upperDoorY:lowerDoorY,
-      style:index===roomNames.length-1?2:isEliteRoom(index)?1:0};
-    button.dataset.kind=['normal','elite','core'][door.style];
-    button.onclick=()=>walkToDoor(door);
-    function preview(){if(phase==='hub')hall.preview=door;}
-    function unpreview(){if(hall.preview===door)hall.preview=null;}
-    button.onpointerenter=button.onfocus=preview;
-    button.onpointerleave=button.onblur=unpreview;
-    return door;
-  });
+function setDoorway(specs) {
+  hallDoors=specs.map((spec,index)=>createDoor(spec,index,specs.length));
+  doorLayer.replaceChildren(...hallDoors.map(door=>door.button));
+  resetHallDoors();
 }
+function findDoor(key) {return hallDoors.find(door=>door.key===key)??null;}
 function positionRoomDoors() {
-  for(const door of roomDoors){
+  for(const door of hallDoors){
     const at=fieldPoint(door.x,door.y);
     const percentX=100/playCanvas.width,percentY=100/playCanvas.height;
     door.button.style.left=(arcadeView.left+at.x*pixelsPerUnit)*percentX+'%';
@@ -45,27 +62,11 @@ function positionRoomDoors() {
 function resetHallDoors() {
   hall.target=hall.entering=hall.near=hall.preview=hall.marked=null;
   hall.entryTime=0; hall.walking=false;
-  for(const door of roomDoors){
-    const {index,button}=door,cleared=clearedRooms.has(index),available=canEnterRoom(index);
-    const state=cleared?'已清':!available?'还需清 '+(coreRoom-clearedRooms.size)+' 舱'
-      :index===coreRoom?'核心已开启':(isEliteRoom(index)?'精英 · ':'')+waves[index].length+' 波';
-    door.hint=hints[index];
-    if(available && index<coreRoom && !isEliteRoom(index)){
-      const groups=waves[index].map((_,i)=>planWave(index,i,clearedRooms.size));
-      const sizes=groups.map(g=>g.opening.length+g.reserve.length);
-      const low=Math.min(...sizes),high=Math.max(...sizes);
-      const count=low===high?String(low):low+'–'+high;
-      door.hint='每波 '+count+' 架'+(groups.some(g=>g.reserve.length)?'，分批增援':'')+'。'+door.hint;
-    }
-    button.disabled=!available; button.classList.remove('chosen');
-    button.dataset.state=cleared?'cleared':available?'open':'locked'; door.status.textContent=state;
-    button.setAttribute('aria-label',(available?'前往':'')+String(index+1).padStart(2,'0')+' '+door.name+'，'+state);
-    if(available)button.setAttribute('aria-description',door.hint);else button.removeAttribute('aria-description');
-  }
+  for(const door of hallDoors)door.button.classList.remove('chosen');
   positionRoomDoors();
 }
 function walkToDoor(door) {
-  if(phase!=='hub' || hall.entering || !canEnterRoom(door.index))return;
+  if(phase!=='hub' || hall.entering || !hallDoors.includes(door))return;
   hall.target=door;
 }
 function useNearbyDoor() {
@@ -76,7 +77,7 @@ function tickHall(dt) {
   if(hall.entering){
     hall.entryTime+=dt;
     move(p,hall.entering,3*dt);
-    if(hall.entryTime>=entryDuration)enterRoom(hall.entering.index);
+    if(hall.entryTime>=entryDuration)passDoor(hall.entering);
     return;
   }
   const oldY=p.y;
@@ -89,15 +90,14 @@ function tickHall(dt) {
     move(p,hall.target,6.6*dt);
   }
   hall.walking=manual || Boolean(hall.target);
-  p.y=Math.max(upperDoorY-.1,Math.min(lowerDoorY+.1,p.y));
-  const closest=nearest(p,roomDoors);
-  if(!canEnterRoom(closest.index) && Math.abs(p.x-closest.x)<.88){
-    p.y=closest.y<5?Math.max(p.y,closest.y+.71):Math.min(p.y,closest.y-.71);
-  }
+  p.y=Math.max(upperDoorY-.1,p.y);
+  if(!hallDoors.length){hall.near=null;return;}
+  const closest=nearest(p,hallDoors);
   hall.near=dist(p,closest)<=1.65?closest:null;
   const door=hall.target || closest;
-  const towardsDoor=hall.target || (door.y<5?manualY<0:manualY>0);
-  if(towardsDoor && canEnterRoom(door.index) && Math.abs(p.x-door.x)<.52 && Math.abs(p.y-door.y)<.40){
+  // Doors sit in the top wall: walk up into one, or let the guide take you there.
+  const towardsDoor=hall.target || manualY<0;
+  if(towardsDoor && Math.abs(p.x-door.x)<.52 && Math.abs(p.y-door.y)<.40){
     hall.entering=door;hall.target=null;hall.entryTime=0;keys.clear();
     sound.play('hatch');
   }
@@ -108,57 +108,70 @@ function updateHallGuide() {
   if(hall.marked!==active){
     hall.marked?.button.classList.remove('chosen');active?.button.classList.add('chosen');hall.marked=active;
   }
-  let text=touchDoorGuide.matches?'用摇杆走进舱门，或点门自动前往。':'用 WASD 或方向键走进舱门，也可点击舱门自动前往。';
-  if(route)text=(hall.entering?'正在进入':'前往')+' · '+route.name;
-  else if(pointed)text=pointed.name+'　'+(canEnterRoom(pointed.index)?pointed.hint:pointed.status.textContent);
+  let text=doorway?.prompt || (touchDoorGuide.matches?'用摇杆走进舱门，或点门自动前往。':'用 WASD 或方向键走进舱门，也可点击舱门自动前往。');
+  if(route)text=(hall.entering?'正在进入':'前往')+' · '+route.badge+' '+route.title;
+  else if(pointed)text=pointed.badge+' · '+pointed.title+'　'+pointed.hint;
   if(navigationHint.textContent!==text)navigationHint.textContent=text;
-  instruments.cast.disabled=Boolean(hall.entering || !hall.near || !canEnterRoom(hall.near.index));
+  instruments.cast.disabled=Boolean(hall.entering || !hall.near);
 }
 
 function markTransferHall(g) {
-  // The rails and their branches connect the two platforms to each physical threshold.
+  // The rails connect the launch platform to each threshold in the top wall.
   g.lineWidth=1/pixelsPerUnit;
   for(const y of [3.35,6.55]){
     g.strokeStyle='#9aa0be54';g.beginPath();g.moveTo(1.10,y);g.lineTo(14.9,y);g.stroke();
     g.strokeStyle='#272444';g.beginPath();g.moveTo(1.10,y+.09);g.lineTo(14.9,y+.09);g.stroke();
   }
-  for(const door of roomDoors){
-    const top=door.y<5,rail=top?3.35:6.55,near=top?door.y+.68:door.y-.55;
-    g.strokeStyle='#91c7c15c';g.beginPath();g.moveTo(door.x,rail);g.lineTo(door.x,near);g.stroke();
-    g.fillStyle='#b2c8be8c';g.fillRect(door.x-.07,rail-.05,.14,.11);
+  for(const door of hallDoors){
+    g.strokeStyle='#91c7c15c';g.beginPath();g.moveTo(door.x,3.35);g.lineTo(door.x,door.y+.68);g.stroke();
+    g.fillStyle='#b2c8be8c';g.fillRect(door.x-.07,3.3,.14,.11);
   }
   g.strokeStyle='#b1a0b35c';g.setLineDash([.26,.13]);g.beginPath();
   g.ellipse(8,5,.95,.55,0,0,Math.PI*2);g.stroke();g.setLineDash([]);
 }
+function paintDoorIcon(door,at) {
+  const top=at.y-doorHeight/2-.62, unit=1/12;
+  if(door.kind==='battle'){
+    // Plain battle doors carry a lamp in the colour of the band their reward leans towards.
+    ctx.fillStyle='#120f22';ctx.fillRect(snap(at.x-.25),snap(top+.12),snap(.5),snap(.34));
+    ctx.fillStyle=bands[door.band]?.color||nodeKinds.battle.signal;
+    ctx.fillRect(snap(at.x-.17),snap(top+.2),snap(.34),snap(.18));
+    return;
+  }
+  const icon=doorIcons[door.kind];
+  if(!icon)return;
+  const x0=snap(at.x-3.5*unit),y0=snap(top);
+  ctx.fillStyle='#120f22';ctx.fillRect(x0-unit,y0-unit,9*unit,9*unit);
+  ctx.fillStyle=nodeKinds[door.kind].signal;
+  icon.forEach((row,j)=>{for(let i=0;i<row.length;i++)if(row[i]==='X')ctx.fillRect(x0+i*unit,y0+j*unit,unit,unit);});
+}
 function paintDoor(door) {
   const at=fieldPoint(door.x,door.y),x=snap(at.x-doorWidth/2),y=snap(at.y-doorHeight/2);
-  const available=canEnterRoom(door.index);
   const approach=Math.max(0,Math.min(1,(2.4-dist(p,door))/1.50));
-  const reveal=available?(door===hall.entering?1:.53+.47*approach):0;
+  const reveal=door===hall.entering?1:.53+.47*approach;
   ctx.save();screenAxes();
-  if(clearedRooms.has(door.index))ctx.globalAlpha=.55;
-  if(doorArt.complete && doorArt.naturalWidth){
-    const w=doorArt.naturalWidth/3,h=doorArt.naturalHeight/2,src=door.style*w;
-    if(reveal<1)ctx.drawImage(doorArt,src,0,w,h,x,y,doorWidth,doorHeight);
-    if(reveal>0){
-      const crop=Math.round(w*(1-reveal)/2),shown=w-2*crop;
-      ctx.drawImage(doorArt,src+crop,h,shown,h,x+crop/w*doorWidth,y,doorWidth*shown/w,doorHeight);
-    }
+  const sheet=doorSheets[door.style];
+  if(sheet){
+    const {image,x:sx,w,h}=sheet;
+    if(reveal<1)ctx.drawImage(image,sx,0,w,h,x,y,doorWidth,doorHeight);
+    const crop=Math.round(w*(1-reveal)/2),shown=w-2*crop;
+    ctx.drawImage(image,sx+crop,h,shown,h,x+crop/w*doorWidth,y,doorWidth*shown/w,doorHeight);
   } else {
     ctx.fillStyle='#a49bc9';ctx.fillRect(x,y,doorWidth,doorHeight);
-    ctx.fillStyle=available?'#11172b':'#423650';ctx.fillRect(x+.16,y+.16,doorWidth-.32,doorHeight-.28);
-    ctx.fillStyle=['#81e9cd','#efb65c','#f07da9'][door.style];ctx.fillRect(x+.25,y+.10,doorWidth-.5,.09);
+    ctx.fillStyle='#11172b';ctx.fillRect(x+.16,y+.16,doorWidth-.32,doorHeight-.28);
+    ctx.fillStyle=nodeKinds[door.kind].signal;ctx.fillRect(x+.25,y+.10,doorWidth-.5,.09);
   }
+  paintDoorIcon(door,at);
   ctx.restore();
 }
-function paintTransferHall() {
+function paintDoorway() {
   beginArcadeFrame();
   if(hall.target){
     ctx.save();ctx.strokeStyle='#82e2c5';ctx.lineWidth=1/pixelsPerUnit;
     ctx.setLineDash([.14,.18]);ctx.lineDashOffset=-t*1.4;ctx.beginPath();
     ctx.moveTo(p.x,p.y);ctx.lineTo(hall.target.x,hall.target.y);ctx.stroke();ctx.restore();
   }
-  for(const door of roomDoors)paintDoor(door);
+  for(const door of hallDoors)paintDoor(door);
   ctx.save();
   if(hall.entering)ctx.globalAlpha=Math.max(.10,1-hall.entryTime/entryDuration);
   drawPilot(hall.walking);ctx.restore();

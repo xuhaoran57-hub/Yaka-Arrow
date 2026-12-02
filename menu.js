@@ -7,20 +7,31 @@ function displayMenu(view){
   keys.clear();setBookOpen(false);
   for(const page of [homeView,slotView,optionsView])page.hidden=page!==view;
 }
+function savedPlace(data){
+  const chart=generateChart(data.seed,data.sector),node=data.node===null?null:chart.nodes[data.node];
+  return {chart,node,title:data.room>=0?names[data.room]:node?nodeTitle(node):'中转舱'};
+}
 function placeName(data){
-  if(data.stage==='hub')return '中转舱';
-  if(data.stage==='reward')return names[data.room]+(data.reward.kind==='rest'?' · 决战前休整':' · 待选模块');
-  return names[data.room]+' · 第 '+data.battle.wave+' 波';
+  const {node,title}=savedPlace(data);
+  if(data.stage==='hub')return node?title+' · 出口已开':'中转舱 · 待出航';
+  if(data.stage==='reward')return title+' · 待选择';
+  return title+' · 第 '+data.battle.wave+' 波';
+}
+function voyageProgress(data){
+  const {chart,node}=savedPlace(data);
+  return '航程 '+(node?node.layer:0)+'/'+chart.steps;
 }
 const slotMessages={
   empty:'本机暂无存档，开始航次后会自动保存。',
   invalid:'本机存档无法读取，可以重新开始航次。',
+  legacy:'本机存档来自旧版十舱航线，无法在盲航航线中继续。',
   unavailable:'浏览器未开放本地存储。当前仍可游玩。'
 };
 function refreshHome(){
   const slot=readVoyage(),ready=slot.state==='ready';
   $('#menu-load').disabled=!ready;
-  $('#slot-status').textContent=ready?'本机存档 · '+placeName(slot.data)+' · 已清 '+slot.data.cleared.length+'/'+coreRoom+' 舱':slotMessages[slot.state];
+  const echoes=meta.echoes?' · 累计残响 '+meta.echoes:'';
+  $('#slot-status').textContent=(ready?'本机存档 · '+placeName(slot.data)+' · '+voyageProgress(slot.data):slotMessages[slot.state])+echoes;
 }
 function showMainMenu(focusId='menu-start'){
   fromPause=false;displayMenu(homeView);refreshHome();
@@ -39,7 +50,7 @@ function showSlot(action,slot,runSeed){
   const summary=$('#save-summary');summary.replaceChildren();
   if(ready){
     const d=slot.data;
-    const rows=[['保存位置',placeName(d)],['航次进度','已清 '+d.cleared.length+'/'+coreRoom+' 舱 · 体力 '+d.pilot.hp+'/'+capacity(d.owned)],
+    const rows=[['保存位置',placeName(d)],['航次进度',voyageProgress(d)+' · 体力 '+d.pilot.hp+'/'+capacity(d.owned)+' · 频晶 '+d.crystals],
       ['调音模块',d.owned.length?d.owned.length+' 件':'基础哨箭'],['保存时间',new Date(d.savedAt).toLocaleString('zh-CN',{hour12:false})]];
     for(const [label,value] of rows){
       const dt=document.createElement('dt'),dd=document.createElement('dd');
