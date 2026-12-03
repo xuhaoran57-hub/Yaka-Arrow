@@ -36,8 +36,8 @@ function unpackArrow(stored,enemies) {
 }
 function captureVoyage() {
   const stage=doorway?'hub':pendingReward?'reward':'battle';
-  const data={version:2,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,
-    sector,route,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,pilot:p,time:t,facingLeft:pilotFacingLeft};
+  const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,
+    sector,dockLayout,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
   if(stage==='hub'){
     data.hall={target:hall.target?.key??null,entering:hall.entering?.key??null,entryTime:hall.entryTime};
   }else if(stage==='reward'){
@@ -50,6 +50,12 @@ function captureVoyage() {
   }
   return data;
 }
+function legacyBerthNotice(data,node){
+  return data.sector===1 && savedDockLayout(data)===1 && node?.layer===2 && data.reward?.kind==='notice';
+}
+function savedDockLayout(data){
+  return data.dockLayout??(data.sector===1?1:2);
+}
 function validVoyage(data) {
   const uint=v=>Number.isInteger(v)&&v>=0&&v<=0xffffffff;
   const between=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
@@ -58,56 +64,122 @@ function validVoyage(data) {
   const point=v=>v && Number.isFinite(v.x)&&Number.isFinite(v.y);
   const list=(v,limit,valid)=>Array.isArray(v)&&v.length<=limit&&v.every(valid);
   if(!data || data.version!==2 || !positive(data.savedAt) || data.savedAt>8.64e15 ||
+    (data.voyageId!==undefined && (typeof data.voyageId!=='string' || !data.voyageId.length || data.voyageId.length>80)) ||
     !uint(data.seed) || !uint(data.rng) || !positive(data.time) || !positive(data.elapsed) ||
-    !index(data.sector,sectorPlans.length) || !list(data.owned,60,id=>index(id,cards.length)) ||
+    !index(data.sector,sectorPlans.length) || !list(data.owned,60,id=>playableModuleIds.has(id)) ||
     !list(data.logs,60,s=>typeof s==='string') || !uint(data.crystals) || !between(data.echoCharges,0,9) ||
     typeof data.exitsEcho!=='boolean' || !uint(data.runEchoes) || !between(data.room,-1,names.length-1) ||
     !point(data.pilot) || typeof data.facingLeft!=='boolean')return false;
   const maxHp=capacity(data.owned);
+  const history=data.rewardHistory;
+  if(history!==undefined && (!history || !uint(history.screens) || typeof history.seenLegendary!=='boolean' ||
+    typeof history.prepClaimed!=='boolean' || !list(history.activated,3,id=>playableModuleIds.has(id) && moduleCatalog[id].quality==='legendary')))return false;
   if(!between(data.health,1,maxHp) || !between(data.pilot.hp,1,maxHp))return false;
+  if((data.room===galleryRoom || data.room===regentRoom) && data.sector!==2)return false;
   // The route has to follow the hidden chart, door by door, from the sector entrance.
-  const chart=generateChart(data.seed,data.sector);
-  if(!list(data.route,chart.nodes.length,(id,i)=>index(id,chart.nodes.length) &&
-    (i===0?id===chart.start:chart.nodes[data.route[i-1]].exits.includes(id))))return false;
+  if(data.dockLayout!==undefined && ![1,2].includes(data.dockLayout))return false;
+  const chart=generateChart(data.seed,data.sector,savedDockLayout(data));
+  const validRoute=(map,trail)=>list(trail,map.steps,(id,i)=>index(id,map.nodes.length) &&
+    (i===0?id===map.start:map.nodes[trail[i-1]].exits.includes(id)));
+  if(!validRoute(chart,data.route))return false;
+  const prior=data.completedRoutes===undefined?[]:data.completedRoutes;
+  if(!Array.isArray(prior) || prior.length!==data.sector || !prior.every((trail,i)=>{
+    const previous=generateChart(data.seed,i,savedDockLayout(data));
+    return validRoute(previous,trail) && previous.boss!==null && trail.at(-1)===previous.boss;
+  }))return false;
   const node=data.route.length?chart.nodes[data.route.at(-1)]:null;
-  if(data.node!==(node?node.id:null))return false;
+  if(data.sector===2 && savedDockLayout(data)!==2)return false;
+  if(data.node!==(node?node.id:null) || (data.sector>0 && !node))return false;
+  if(data.sector>0){
+    if(combatKinds.has(node.type)){
+      if(data.room!==node.room || (data.stage!=='hub' && data.encounter?.type!==node.type))return false;
+    }else if(node.type==='event'){
+      const fight=node.event.kind==='ambush'?'ambush':node.event.story===1?'distress':null;
+      if(data.room!==-1 && (!fight || data.room!==node.event.room || (data.stage!=='hub' && data.encounter?.type!==fight)))return false;
+      if(data.room===-1 && (data.encounter || data.stage==='battle'))return false;
+    }else if(data.room!==-1 || data.encounter || data.stage==='battle')return false;
+    if(data.encounter && data.encounter.layer!==node.layer)return false;
+  }
   const validEncounter=e=>e && ['battle','elite','challenge','boss','ambush','distress'].includes(e.type) &&
     between(e.layer,1,chart.steps) && (e.affix===null||eliteAffixes.includes(e.affix)) &&
     (e.rule===null||challengeRules.includes(e.rule)) && (e.band===null||index(e.band,bands.length)) &&
-    between(e.density,0,12) && Number.isFinite(e.hpScale) && e.hpScale>0 && e.hpScale<=3;
+    between(e.density,0,Math.max(12,prior.reduce((sum,trail)=>sum+trail.length,chart.steps-1))) && Number.isFinite(e.hpScale) && e.hpScale>0 && e.hpScale<=3;
   const validChoice=c=>{
     if(!c || typeof c!=='object')return false;
     switch(c.kind){
-      case 'module':return list(c.options,3,id=>index(id,cards.length)) && (c.note===undefined||typeof c.note==='string') &&
-        (c.final===undefined||(c.final===true&&node.type==='boss'));
-      case 'notice':return typeof c.text==='string';
+      case 'module':return list(c.options,3,id=>playableModuleIds.has(id)) && (c.note===undefined||typeof c.note==='string') &&
+        (c.final===undefined||(c.final===true&&node.type==='boss')) &&
+        (c.next===undefined||(c.next==='prep'&&node.type==='prep'));
+      case 'notice':return typeof c.text==='string' && (c.final===undefined||(c.final===true&&node.type==='boss'));
       case 'shop':return (node.type==='shop'||node.type==='event') && typeof c.healed==='boolean' && (c.merchant===undefined||c.merchant===true) &&
-        list(c.stock,3,item=>item && index(item.id,cards.length) && between(item.price,1,20) && typeof item.sold==='boolean');
+        list(c.stock,3,item=>item && playableModuleIds.has(item.id) && between(item.price,1,20) && typeof item.sold==='boolean');
       case 'repair':case 'prep':return node.type===c.kind;
       case 'upgrade':return c.back===node.type && ['repair','prep'].includes(c.back);
-      case 'retune':return c.back==='prep' && node.type==='prep' && (c.from===undefined||index(c.from,cards.length));
-      case 'story':return node.type==='event' && index(c.story,eventStories.length);
+      case 'retune':return c.back==='prep' && node.type==='prep' && (c.from===undefined||playableModuleIds.has(c.from));
+      case 'story':return node.type==='event' && index(c.story,eventStories.length) &&
+        (c.options===undefined || (c.story===0 && list(c.options,2,id=>playableModuleIds.has(id) &&
+          moduleCatalog[id].kind==='distortion' && canTakeModule(moduleCatalog[id],data.owned)) && new Set(c.options).size===c.options.length));
       case 'ambush':case 'crate':return node.type==='event';
     }
     return false;
   };
   if(data.stage==='hub'){
-    const h=data.hall,doors=node?node.exits:['launch'];
-    return (node?node.type!=='boss':data.room===-1) && h && [h.target,h.entering].every(key=>key===null||doors.includes(key)) &&
+    const h=data.hall,doors=warpFrom(chart,node)?['warp']:node?node.exits:['launch'];
+    return doors.length>0 && (node || data.room===-1) && h && [h.target,h.entering].every(key=>key===null||doors.includes(key)) &&
       positive(h.entryTime);
   }
   if(!node)return false;
-  if(data.stage==='reward')return validChoice(data.reward) && (data.encounter===undefined||validEncounter(data.encounter));
+  if(data.stage==='reward'){
+    if(!validChoice(data.reward) || (data.encounter!==undefined && !validEncounter(data.encounter)))return false;
+    if(data.sector===0)return true;
+    const kind=data.reward.kind;
+    if(data.encounter)return node.type==='boss'?kind==='notice':kind==='module' || (kind==='notice' && (node.type==='challenge' || legacyBerthNotice(data,node)));
+    if(node.type==='event')return kind==='notice' || kind===({story:'story',merchant:'shop',crate:'crate',ambush:'ambush'}[node.event.kind]);
+    return ['shop','repair','prep','upgrade','retune'].includes(kind);
+  }
   if(data.stage!=='battle' || !validEncounter(data.encounter) || !index(data.room,names.length))return false;
   const b=data.battle;
   if(!b || !between(b.wave,1,waves[data.room].length) || typeof b.mirror!=='boolean' ||
     ![b.inv,b.fast,b.remainder,b.endEffectTime].every(positive) || !b.metrics ||
     !['hurt','fire','active','back','passive','returnActive','boosts','breaks'].every(k=>uint(b.metrics[k])) ||
-    !Array.isArray(b.enemies) || !b.enemies.every(e=>point(e)&&index(e.type,hpTable.length)&&Number.isFinite(e.hp)&&positive(e.maxHp)&&positive(e.spawn)&&positive(e.next)&&Number.isFinite(e.angle)) ||
+    (b.metrics.mainHit!==undefined && typeof b.metrics.mainHit!=='boolean') ||
+    (b.metrics.damage5!==undefined && !positive(b.metrics.damage5)) ||
+    ['coreShots','coreReturns'].some(k=>b.metrics[k]!==undefined && !uint(b.metrics[k])) ||
+    (b.metrics.firstUse!==undefined && (!b.metrics.firstUse || typeof b.metrics.firstUse!=='object' || Array.isArray(b.metrics.firstUse) ||
+      Object.entries(b.metrics.firstUse).some(([id,time])=>!Object.values(moduleEffects).includes(Number(id)) || !positive(time) || time>data.time+1e-9))) ||
+    !Array.isArray(b.enemies) || !b.enemies.every(e=>point(e)&&index(e.type,hpTable.length)&&Number.isFinite(e.hp)&&positive(e.maxHp)&&positive(e.spawn)&&positive(e.next)&&Number.isFinite(e.angle) &&
+      (e.avalancheAt===undefined||positive(e.avalancheAt)) &&
+      (e.avalancheDamage===undefined||(e.avalancheAt!==undefined && e.avalancheDamage===7)) &&
+      (e.tunedUntil===undefined||positive(e.tunedUntil)) &&
+      ((e.type!==regentType && e.prism===undefined) || data.room===regentRoom) &&
+      ((e.type!==carrierType && e.bay===undefined) || data.room===carrierRoom)) ||
     !list(b.shots,256,e=>point(e)&&Number.isFinite(e.angle)&&positive(e.speed)) ||
     !list(b.fx,256,e=>point(e)&&typeof e.msg==='string'&&positive(e.end)) ||
     !list(b.wake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))) ||
-    !list(b.bursts,24,e=>point(e)&&Number.isFinite(e.at)&&Number.isFinite(e.heading)))return false;
+    !list(b.bursts,24,e=>point(e)&&Number.isFinite(e.at)&&Number.isFinite(e.heading) &&
+      (e.kind!=='splitRay'||(Number.isFinite(e.fromX)&&Number.isFinite(e.fromY)))))return false;
+  if(data.room===carrierRoom){
+    const ships=b.enemies.filter(e=>e.type===carrierType),ship=ships[0];
+    if(data.sector!==1 || node.type!=='boss' || ships.length!==1 || !ship.boss || ship.hp<=0 ||
+       ship.maxHp!==carrierHealth || !between(ship.phase,1,2) || !uint(ship.turn) || !positive(ship.immune) ||
+       typeof ship.charge!=='boolean' || (ship.shieldUntil!==undefined && !positive(ship.shieldUntil)) ||
+       (ship.charge && (!['装配','扇射'].includes(ship.action) || !positive(ship.until) || ship.interruptible!==(ship.action==='装配'))))return false;
+    const bees=b.enemies.filter(e=>e!==ship),occupied=bees.filter(e=>e.hp>0).map(e=>e.bay);
+    if(bees.some(e=>e.boss || e.type!==0 || !carrierBees.some(member=>member[3]===e.bay)) ||
+       new Set(occupied).size!==occupied.length)return false;
+  }
+  if(data.room===regentRoom){
+    const ruler=b.enemies.find(e=>e.type===regentType),prism=b.enemies.find(e=>e.prism===true);
+    const guard=b.enemies.find(e=>e.type===2);
+    if(b.enemies.length!==3 || !guard || guard.boss || guard.prism!==undefined || guard.maxHp!==12 || !ruler?.boss || ruler.prism!==undefined ||
+       !prism || prism.boss || prism.type!==9 || prism.hp!==1 || prism.maxHp!==1 ||
+       ruler.x!==8 || ruler.y!==5.05 || prism.x!==(b.mirror?16-8.55:8.55) || prism.y!==2.72 ||
+       ruler.maxHp!==regentHealth || ruler.hp<=0 || ruler.hp>regentHealth || ruler.phase!==(ruler.hp<=regentHealth/2?2:1) ||
+       typeof ruler.charge!=='boolean' || !uint(ruler.turn) || !positive(ruler.immune) ||
+       (ruler.phase===1?ruler.shieldUntil!==undefined:!positive(ruler.shieldUntil) || ruler.shieldUntil<wallShiftTime || ruler.shieldUntil>data.time+wallShiftTime+1e-8) ||
+       (ruler.shieldFlash!==undefined && !positive(ruler.shieldFlash)) ||
+       (ruler.charge && (!['点射','扇射','重炮'].includes(ruler.action) || !positive(ruler.until))))return false;
+  }
   if(b.reserve!==undefined){
     const member=v=>Array.isArray(v)&&v.length===3&&index(v[0],6)&&
       Number.isFinite(v[1])&&v[1]>=0&&v[1]<=16&&Number.isFinite(v[2])&&v[2]>=0&&v[2]<=10;
@@ -120,7 +192,8 @@ function validVoyage(data) {
     !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
   if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
     (arrow.hops!==undefined&&!uint(arrow.hops)) ||
-    (arrow.resonant!==undefined&&typeof arrow.resonant!=='boolean') ||
+    ['resonant','storedCutBoost','avalancheUsed','rewriteUsed'].some(k=>arrow[k]!==undefined && typeof arrow[k]!=='boolean') ||
+    (arrow.waitSince!==undefined && (arrow.state!=='wait' || !positive(arrow.waitSince) || arrow.waitSince>data.time)) ||
     (arrow.catchRemaining!==undefined&&(arrow.state!=='hand'||!positive(arrow.catchRemaining)||arrow.catchRemaining>perfectCatchWindow+1e-9)) ||
     (b.catchStreak!==undefined&&!between(b.catchStreak,0,2)) ||
     (b.resonanceUntil!==undefined&&(!positive(b.resonanceUntil)||b.resonanceUntil>data.time+3+1e-9)) ||
@@ -164,13 +237,36 @@ function writeVoyage(remove=false) {
     saveIssue='本次进度未能保存，请检查浏览器的本地存储空间或权限。';return false;
   }
 }
+// Persist the receipt together with the balance before clearing the checkpoint.
+// A reload between those two writes can safely finish the same settlement again.
+function settleVoyageEchoes(earned){
+  let checkpoint;
+  try{checkpoint=localStorage.getItem(voyageKey);}
+  catch{
+    if(meta.lastPaid===voyageId)return 0;
+    meta.echoes+=earned;meta.lastPaid=voyageId;return earned;
+  }
+  const balance=readMeta()??meta;
+  if(checkpoint!==(slotBaseline??null)){
+    Object.assign(meta,balance);saveIssue='另一页已更新航次。';return 0;
+  }
+  const paid=balance.lastPaid===voyageId?0:earned;
+  const receipt={echoes:balance.echoes+paid,lastPaid:voyageId};
+  Object.assign(meta,receipt);
+  try{localStorage.setItem(metaKey,JSON.stringify(receipt));}
+  catch{saveIssue='残响暂存于本页，航次存档已保留。';return paid;}
+  writeVoyage(true);return paid;
+}
 function restoreVoyage(slot) {
   if(slot.state!=='ready')return false;
   rememberTraining();
   const data=slot.data;
   slotBaseline=slot.raw;saveIssue='';
   seed=data.seed;rng=data.rng;elapsed=data.elapsed;health=data.health;owned=data.owned;logs=data.logs;
-  sector=data.sector;chart=generateChart(seed,sector);route=data.route;nodeId=data.node;
+  voyageId=data.voyageId??('v2-'+data.seed+'-'+data.savedAt);
+  sector=data.sector;dockLayout=savedDockLayout(data);chart=generateChart(seed,sector,dockLayout);route=data.route;nodeId=data.node;
+  completedRoutes=data.completedRoutes??[];
+  rewardHistory=data.rewardHistory??newRewardHistory();
   crystals=data.crystals;echoCharges=data.echoCharges;exitsEcho=data.exitsEcho;runEchoes=data.runEchoes;
   revealed=false;bossPhase=0;encounter=data.encounter??null;
   document.getElementById('records').textContent=logs.join('\n');
@@ -182,7 +278,16 @@ function restoreVoyage(slot) {
     n=data.room;resetSceneState();doorway=null;setDoorway([]);
     t=data.time;p=data.pilot;a={...p,state:'hand'};pilotFacingLeft=data.facingLeft;
     prepareSceneDeck(node);updateRoomHud();resizeArcadeSurface();
-    phase='end';pendingReward=data.reward;showReward();draw();
+    phase='end';pendingReward=data.reward;
+    if(legacyBerthNotice(data,node)){
+      // The old berth already credited crystals and elite echoes before showing this notice.
+      if(readMeta()?.lastPaid===voyageId){
+        runEchoes+=5;endVoyage(true);return true;
+      }
+      pendingReward={kind:'module',options:offerModules(node.type==='elite'?'elite':'normal',node.band),note:data.reward.text};
+      writeVoyage();
+    }
+    showReward();draw();
   }else{
     n=data.room;resetSceneState();doorway=null;setDoorway([]);
     const b=data.battle;
@@ -193,7 +298,7 @@ function restoreVoyage(slot) {
     arrowWake.push(...b.wake);arrowBursts.push(...b.bursts);endEffectTime=b.endEffectTime;
     prepareRoomDeck(n);updateRoomHud();activateScene();resizeArcadeSurface();
     frameRemainder=b.remainder;
-    navigationHint.textContent=hints[n];
+    navigationHint.textContent=encounterHint();
     draw();
   }
   renderRouteMap();

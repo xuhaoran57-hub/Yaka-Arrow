@@ -8,23 +8,25 @@ function displayMenu(view){
   for(const page of [homeView,slotView,optionsView])page.hidden=page!==view;
 }
 function savedPlace(data){
-  const chart=generateChart(data.seed,data.sector),node=data.node===null?null:chart.nodes[data.node];
+  const chart=generateChart(data.seed,data.sector,savedDockLayout(data)),node=data.node===null?null:chart.nodes[data.node];
   return {chart,node,title:data.room>=0?names[data.room]:node?nodeTitle(node):'中转舱'};
 }
 function placeName(data){
   const {node,title}=savedPlace(data);
-  if(data.stage==='hub')return node?title+' · 出口已开':'中转舱 · 待出航';
+  if(data.stage==='hub')return node?title+(node.type==='boss'?' · 跃迁门已开':' · 出口已开'):'中转舱 · 待出航';
   if(data.stage==='reward')return title+' · 待选择';
+  if(data.room===carrierRoom)return title+' · 母舰第 '+data.battle.enemies.find(e=>e.type===carrierType).phase+' 阶段';
+  if(data.room===regentRoom)return title+' · 执政官第 '+data.battle.enemies.find(e=>e.type===regentType).phase+' 阶段';
   return title+' · 第 '+data.battle.wave+' 波';
 }
 function voyageProgress(data){
   const {chart,node}=savedPlace(data);
-  return '航程 '+(node?node.layer:0)+'/'+chart.steps;
+  return sectorPlans[data.sector].name+' · 航程 '+(node?node.layer:0)+'/'+chart.steps;
 }
 const slotMessages={
   empty:'本机暂无存档，开始航次后会自动保存。',
   invalid:'本机存档无法读取，可以重新开始航次。',
-  legacy:'本机存档来自旧版十舱航线，无法在盲航航线中继续。',
+  legacy:'本机存档来自 v1 固定航线。当前盲航使用 v2 存档。',
   unavailable:'浏览器未开放本地存储。当前仍可游玩。'
 };
 function refreshHome(){

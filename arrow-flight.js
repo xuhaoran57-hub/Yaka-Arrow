@@ -43,7 +43,7 @@ function makeArrowBend(arrow,target) {
   return bend
 }
 
-function flyArrow(target,distance,dt) {
+function flyArrow(target,distance,dt,wall=null) {
   const x=a.x, y=a.y;
   let bend=a.bend;
   // Large jumps include the boss changing stations. Reacquire from the current tangent.
@@ -60,6 +60,14 @@ function flyArrow(target,distance,dt) {
     a.x=point.x;a.y=point.y
   }else{
     arrived=move(a,target,distance)
+  }
+  if(wall){
+    const entry=wallEntry({x,y},a,wall);
+    if(entry!==null){
+      a.x=x+(a.x-x)*entry;a.y=y+(a.y-y)*entry;
+      a.goal=null;a.bend=null;a.state='wait';a.waitSince=t;arrived=false;
+      arrowImpact(a,'echo');
+    }
   }
   if(Math.hypot(a.x-x,a.y-y)>.00001){
     a.heading=Math.atan2(a.y-y,a.x-x);
@@ -123,10 +131,25 @@ function arrowImpact(enemy,kind){
   if(contact)sound.strike(kind);
 }
 const sparkRays=[[.08,1.12],[-.64,.76],[.85,.84],[-1.42,1],[1.76,.64],[-2.38,.85],[2.88,.68]];
+function recordSplitRay(fromX,fromY,enemy){
+  if(arrowBursts.length>=24)arrowBursts.shift();
+  arrowBursts.push({x:enemy.x,y:enemy.y,fromX,fromY,heading:Math.atan2(enemy.y-fromY,enemy.x-fromX),at:t,kind:'splitRay'});
+}
 function drawArrowImpacts(now){
   while(arrowBursts.length&&now-arrowBursts[0].at>=burstLifetime)arrowBursts.shift();
   for(const burst of arrowBursts){
     const u=(now-burst.at)/burstLifetime,fade=1-u;
+    if(burst.kind==='splitRay'){
+      const k=Math.min(1,u*3);
+      const x=burst.fromX+(burst.x-burst.fromX)*k,y=burst.fromY+(burst.y-burst.fromY)*k;
+      pixelLine(burst.fromX,burst.fromY,x,y,u<.55?'#ffd269':'#b78356',u<.5?3:1);
+      pixelLine(x-.12*Math.cos(burst.heading),y-.12*Math.sin(burst.heading),x,y,'#fff4bd',3);
+      continue;
+    }
+    if(burst.kind==='avalanche'){
+      dial(burst.x,burst.y,.2+1.8*u,u<.5?'#f1ffff':'#83d9ed');
+      dial(burst.x,burst.y,.12+1.3*u,'#acd0ff');continue;
+    }
     if(burst.kind==='detonate'){
       dial(burst.x,burst.y,.18+u*1.2,u<.55?'#b4fff2':'#56bdb5');
       continue;

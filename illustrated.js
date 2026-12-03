@@ -6,7 +6,9 @@ const arcadeView = {cssUnit:36, left:0, top:0};
 const roomDecks = [
   ['observation',1], ['drydock',-1], ['gantry',1], ['observation',1], ['drydock',1],
   ['reactor',-1], ['gantry',-1], ['hive',1], ['reactor',1], ['reactor',1],
-  ['drydock',1], ['hive',-1], ['observation',-1]
+  ['drydock',1], ['hive',-1], ['observation',-1],
+  ['drydock',-1], ['hive',1], ['hive',-1], ['hive',1], ['drydock',1], ['reactor',-1],
+  ['gantry',-1], ['observation',1]
 ];
 const actors = new Image();
 const spriteShadow=document.createElement('canvas');
@@ -94,6 +96,44 @@ function prepareRoomDeck(room,deck) {
       } break;
     case 8:
       for(let j=0;j<3;j++){const d=j*.14;trace([[1,7+d],[3.1,7+d],[4.1,6+d],[5.9,6+d]]);trace([[15,3-d],[12.9,3-d],[11.9,4-d],[10.1,4-d]]);}break;
+    case 13:
+      for(const y of [3.2,6.2]){
+        trace([[1,y],[5,y],[7,y-.65],[12,y-.65],[15,y]]);
+        for(const x of [2,7.5,12])chevrons(x,y-.2,4);
+      }break;
+    case 14:case 15:
+      for(const r of [1.5,1.65])arc(8,5,r,.15,5.9);
+      for(const x of [4.8,10.8]){trace([[x,2.1],[x,3.2],[x+.65,3.6]]);chevrons(x,2.4,3);}break;
+    case 17:
+      for(const sign of [-1,1]){
+        const x=d=>8+sign*d;
+        trace([[x(0),7],[x(3),5.3],[x(4.8),3.1],[x(6),2.2]]);
+        for(const d of [4.4,5.5])g.strokeRect(x(d)-.44,2,.88,.88);
+      }break;
+    case 18:
+      for(const x of [5,11]){
+        for(const r of [1.12,1.32])arc(x,3.65,r,.12,6.15);
+        trace([[x,5],[x,5.6],[8,6.3]]);chevrons(x-.45,3.9,4);
+      }break;
+    case galleryRoom:case regentRoom:{
+      const x=room===galleryRoom?8:mirror?9.1:6.9;
+      const top=room===galleryRoom?2.8:2.4,bottom=room===galleryRoom?6.5:8.3;
+      for(const offset of [-.33,.33])trace([[x+offset,top],[x+offset,bottom]]);
+      for(let y=top;y<bottom;y+=.45)g.fillRect(x-.39,y,.11,.06);
+      if(room===regentRoom){
+        for(const r of [1.32,1.48])arc(8,5.05,r,.12,6.16);
+      }
+      break;
+    }
+    case carrierRoom:{
+      const lip=carrierDeckEdge-.24;
+      g.fillStyle='#15162e70';g.fillRect(0,0,16,lip);
+      g.fillStyle='#25223c';g.fillRect(0,lip-.09,16,.19);
+      g.fillStyle='#ac7955';for(let x=.25;x<16;x+=.65)g.fillRect(x,lip,.30,.06);
+      g.strokeStyle='#92cdb85c';
+      for(const x of [5.5,10.5])trace([[x,lip],[x,3.65],[8+(x-8)*.6,2.65]]);
+      break;
+    }
     case 9:
       for(const r of [2.32,2.5,2.86])arc(8,5,r,0,Math.PI*2);
       for(let i=0;i<20;i++){const u=i*Math.PI/10,x=Math.cos(u),y=Math.sin(u);trace([[8+2.87*x,5+2.87*y],[8+3*x,5+3*y]]);}break;

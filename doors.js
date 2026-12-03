@@ -3,7 +3,7 @@ const navigationHint=document.getElementById('navigation-hint');
 const touchControls=window.matchMedia('(any-pointer: coarse)');
 const doorArt=new Image();
 // The sheet paints plain, elite and core doors. Other kinds reuse the plain door with a tint.
-const doorTints=[null,null,null,'#9b6cff','#ffc23d','#3fe0d4','#f2f4ff','#58b4ff'];
+const doorTints=[null,null,null,'#9b6cff','#ffc23d','#3fe0d4','#f2f4ff','#58b4ff','#87c6ff'];
 const doorSheets=[];
 doorArt.onload=()=>{
   const w=doorArt.naturalWidth/3,h=doorArt.naturalHeight/2;

@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>哨箭战斗回归</title>
 <h1>哨箭战斗回归</h1>
+<p><a href="?balance">船坞与内核战斗强度对照</a> · <a href="regression.html">全部回归</a></p>
 <pre id="results">正在运行…</pre>
 <div hidden>
   <div id="menu-home"><button id="menu-start"></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
@@ -31,8 +32,10 @@
     removeItem:key=>testStorage.delete(key)
   }});
 </script>
+<script src="../modules.js"></script>
 <script src="../storage.js"></script>
 <script src="../sound.js"></script>
+<script src="../mirror-wall.js"></script>
 <script src="../illustrated.js"></script>
 <script src="../atelier.js"></script>
 <script src="../arrow-flight.js"></script>
@@ -46,15 +49,22 @@
 <script src="../mobile.js"></script>
 <script src="../menu.js"></script>
 <script src="regression.js"></script>
+<script src="dock-balance.js"></script>
 <script>
   try {
-    const report = runCombatRegressions();
-    const lines = report.rows.map(row =>
-      row.fps + ' FPS　种子 ' + row.seed + '　' + row.passed + '/' + row.total + ' 通过'
-    );
-    document.querySelector('#results').textContent =
-      [report.passed + ' 项通过，' + report.failures.length + ' 项失败', ...lines, ...report.failures].join('\n');
-    document.documentElement.dataset.status = report.failures.length ? 'failed' : 'passed';
+    if(new URLSearchParams(location.search).has('balance')){
+      const report=runDockBalance();
+      document.querySelector('#results').textContent=report.text;
+      document.documentElement.dataset.status=report.failures.length?'failed':'passed';
+    }else{
+      const report = runCombatRegressions();
+      const lines = report.rows.map(row =>
+        row.fps + ' FPS　种子 ' + row.seed + '　' + row.passed + '/' + row.total + ' 通过'
+      );
+      document.querySelector('#results').textContent =
+        [report.passed + ' 项通过，' + report.failures.length + ' 项失败', ...lines, ...report.failures].join('\n');
+      document.documentElement.dataset.status = report.failures.length ? 'failed' : 'passed';
+    }
   } catch (error) {
     document.querySelector('#results').textContent = error.stack;
     document.documentElement.dataset.status = 'failed';

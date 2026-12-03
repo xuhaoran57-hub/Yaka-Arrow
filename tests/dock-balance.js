@@ -1,0 +1,172 @@
+// Replays use the real combat clock, formations, collision and input handlers.
+// All builds in a comparison apply the same release and re-cast rules to the
+// arrow's visible state. Changes in flight time therefore don't eat a later press.
+function enterCarrierTrial(battleSeed,modules){
+  newRun(battleSeed);
+  completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(seed,sector);
+  route=chartRoutes(chart)[0].slice(0,-1);
+  owned=[...modules];enterNode(chart.boss);
+}
+
+function flyDockBattle(){
+  for(let step=0;step<240*90 && phase==='play';step++){
+    const stride=step%720;
+    if(stride===180 || stride===540){
+      input('d',stride===540);input('a',stride===180);
+    }
+    if(a.state==='hand')input(' ',true);
+    if(a.state==='wait' || (a.state==='out' && a.hops>=4))input(' ',false);
+    tick(simulationStep);
+  }
+}
+
+function enterMirrorTrial(battleSeed,build,room){
+  newRun(battleSeed);
+  completedRoutes=[chartRoutes(chart)[0],chartRoutes(generateChart(seed,1))[0]];
+  sector=2;chart=generateChart(seed,sector);owned=[...build];
+  route=room===regentRoom?[chart.start]:[];enterNode(room===regentRoom?chart.boss:chart.start);
+}
+function flyMirrorBattle(){
+  const longLine=has(18),side=x=>mirror?16-x:x;
+  const guard=n===regentRoom && es.find(e=>e.type===2);
+  for(let step=0;step<240*90 && phase==='play';step++){
+    let x,y,cast=true,release=a.state==='wait' || (a.state==='out' && a.hops>=4);
+    if(n===galleryRoom){x=step%840<420?3.15:12.85;y=8.55;}
+    else if(longLine){
+      x=side(10.15);y=Math.abs(p.x-x)>.2?8.9:3.05;
+      cast=p.y<4.2;release=a.state==='wait' || (a.state==='out' && a.hops>=1);
+    }else if(has(24) && guard.hp>0 && m.firstUse[24]===undefined){
+      // Mark the flank gun, let the arrow park on the prism, then recall through its windup.
+      x=side(12.75);y=4.95;cast=dist(p,{x,y})<.12 && !guard.charge;
+      release=a.state==='wait' && guard.charge;
+    }else if(has(23) && boss.phase===1 && m.firstUse[23]===undefined){
+      x=8;y=3.55;cast=p.y<4 && canInterrupt(boss);
+    }else{
+      x=boss.phase===1?side(5.35):8;y=boss.phase===1?7.25:8.7;
+      release ||= a.state==='out' && a.last?.prism && !has(0);
+    }
+    input('a',p.x>x+.035);input('d',p.x<x-.035);
+    input('w',p.y>y+.035);input('s',p.y<y-.035);
+    if(a.state==='hand' && cast)input(' ',true);
+    if(release)input(' ',false);
+    tick(simulationStep);
+  }
+}
+
+function runDockBalance(){
+  const output=['场景 / 前置根 / 配置 / 通关 / 双频首触发 / 传说首触发 / 前 5 秒有效伤害 / 清舱秒数'];
+  const failures=[];
+  const seeds=[0,1,2,3,4,5,6,7];
+  const median=values=>{
+    if(!values.length)return null;
+    values.sort((a,b)=>a-b);
+    const mid=Math.floor(values.length/2);
+    return values.length%2?values[mid]:(values[mid-1]+values[mid])/2;
+  };
+  const display=value=>value===null?'—':value.toFixed(2);
+  const comparisons=[13,14,3].flatMap(room=>dualLegendCombos.map(([rare,legend])=>({room,rare,legend,paired:true})));
+  comparisons.push({room:13,rare:4,legend:26},{room:3,rare:9,legend:25},{room:3,rare:11,legend:27});
+  for(const {room,rare,legend,paired} of comparisons){
+    let rareBaseline;
+    for(const addition of paired?[[rare],[legend],[rare,legend]]:[[rare],[legend]]){
+      const fights=[];
+      for(const battleSeed of seeds){
+        newRun(battleSeed);
+        const outer=chartRoutes(chart)[0];
+        owned=[...moduleCatalog[rare].roots,...addition];
+        if(room===3){
+          route=outer.slice(0,-1);enterNode(chart.boss);
+        }else{
+          completedRoutes=[outer];sector=1;chart=generateChart(seed,sector);
+          const node=chart.nodes.find(item=>item.room===room);
+          route=node.layer===1?[]:[chart.start];enterNode(node.id);
+        }
+        // Open on the first windup in the assembly and guard rooms. The marking
+        // build sends its arrow past the target and recalls through that windup.
+        const start=room===13?192:rare===24?403:552;
+        let firstShot=true;
+        for(let step=0;step<240*60 && phase==='play';step++){
+          if(step>=start){
+            if(a.state==='hand')input(' ',true);
+            const hops=firstShot && room!==13 && rare===24?2:4;
+            if(a.state==='wait' || (a.state==='out' && a.hops>=hops)){
+              input(' ',false);firstShot=false;
+            }
+          }
+          if(step>=840){
+            const stride=(step-840)%720;
+            if(stride===0 || stride===540)input('d',true);
+            if(stride===180){input('d',false);input('a',true);}
+            if(stride===540)input('a',false);
+          }
+          tick(simulationStep);
+        }
+        fights.push({won:phase==='end' && p.hp>0,time:t,damage:m.damage5,first:m.firstUse});
+      }
+      const wins=fights.filter(fight=>fight.won);
+      const first=id=>{
+        const times=fights.map(f=>f.first[id]).filter(Number.isFinite);
+        return times.length?display(median(times))+' ('+times.length+'/'+seeds.length+')':'—';
+      };
+      const place=room===3?'裂刃守卫':names[room],build=addition.map(id=>moduleCatalog[id].name).join('＋');
+      const damage=median(fights.map(f=>f.damage)),time=median(wins.map(f=>f.time));
+      output.push([place,moduleCatalog[rare].roots.map(id=>moduleCatalog[id].name).join('＋'),build,wins.length+'/'+seeds.length,
+        paired?first(rare):'—',first(legend),display(damage),display(time)].join(' / '));
+      if(wins.length!==seeds.length)failures.push(place+' · '+build+' 有未通关的回放');
+      if(!paired){
+        if(addition[0]===rare)rareBaseline={damage,time};
+        else if(room===13 && damage<rareBaseline.damage*1.3)failures.push(build+' 的蜂群前五秒有效伤害增幅不足 30%');
+        else if(room===3 && (time===null || rareBaseline.time===null || time>rareBaseline.time*.8))failures.push(build+' 的首领用时降幅不足 20%');
+      }
+    }
+  }
+  output.push('','蜂群母舰 / 构筑 / 通关 / 受伤次数 / 击破秒数（中位）');
+  for(const pair of [[],...dualLegendCombos.map(([rare,legend])=>[rare,legend])]){
+    const build=pair.length?[...moduleCatalog[pair[0]].roots,...pair]:[];
+    const label=pair.length?pair.map(id=>moduleCatalog[id].name).join('＋'):'基础哨箭';
+    const times=[],hits=[];
+    for(const battleSeed of seeds){
+      enterCarrierTrial(battleSeed,build);flyDockBattle();
+      if(phase==='end' && p.hp>0 && boss.hp<=0 && boss.phase===2){times.push(t);hits.push(m.hurt);}
+    }
+    output.push(['蜂群母舰',label,times.length+'/'+seeds.length,display(median(hits)),display(median(times))].join(' / '));
+    if(times.length!==seeds.length)failures.push(label+' 有未击破母舰的回放');
+  }
+  output.push('','船坞中段 / 构筑 / 通关 / 受伤次数 / 清舱秒数（中位）');
+  for(const [room,builds] of [[17,[[],[0,29,31],[3,36,37],[0,3,22,26]]],[18,[[],[6,41,42],[6,0,23,25]]]]){
+    const trials=[];
+    for(let s=0;trials.length<seeds.length;s++){
+      const map=generateChart(s,1),node=map.nodes.find(n=>n.room===room && n.type==='battle');
+      if(node)trials.push({s,id:node.id,path:chartRoutes(map).find(trail=>trail.includes(node.id))});
+    }
+    for(const build of builds){
+      const times=[],hits=[];
+      for(const {s,id,path} of trials){
+        newRun(s);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(s,1);
+        owned=[...build];route=path.slice(0,path.indexOf(id));enterNode(id);flyDockBattle();
+        if(phase==='end' && p.hp>0){times.push(t);hits.push(m.hurt);}
+      }
+      const label=build.length?build.map(id=>moduleCatalog[id].name).join('＋'):'基础哨箭';
+      output.push([names[room],label,times.length+'/'+trials.length,display(median(hits)),display(median(times))].join(' / '));
+      if(times.length!==trials.length)failures.push(names[room]+' · '+label+' 有未通关的回放');
+    }
+  }
+  output.push('','内核试航 / 构筑 / 通关 / 清舱秒数 / 背核去程 / 背核回程（中位）/ 双频与传说均触发');
+  for(const room of [galleryRoom,regentRoom]){
+    for(const build of [[],[18],...dualLegendCombos.map(([rare,legend])=>[...moduleCatalog[rare].roots,rare,legend])]){
+      const times=[],out=[],back=[];
+      const pair=dualLegendCombos.find(([rare,legend])=>build.includes(rare) && build.includes(legend));
+      let paired=0;
+      for(const s of seeds){
+        enterMirrorTrial(s,build,room);flyMirrorBattle();
+        if(phase==='end' && p.hp>0){times.push(t);out.push(m.coreShots??0);back.push(m.coreReturns??0);}
+        if(pair && Number.isFinite(m.firstUse[pair[0]]) && Number.isFinite(m.firstUse[pair[1]]))paired++;
+      }
+      const label=build.length?build.map(id=>moduleCatalog[id].name).join('＋'):'基础哨箭';
+      output.push([names[room],label,times.length+'/'+seeds.length,display(median(times)),display(median(out)),display(median(back)),pair?paired+'/'+seeds.length:'—'].join(' / '));
+      if(times.length!==seeds.length || (room===regentRoom && build.includes(18) && (Math.min(...out)<=0 || Math.max(...back)>0)) ||
+        (room===regentRoom && !build.length && Math.min(...back)<=0) || (room===regentRoom && pair && paired!==seeds.length))failures.push(names[room]+' · '+label+' 未达成击破或联动条件');
+    }
+  }
+  return {text:[...output,...failures].join('\n'),failures};
+}

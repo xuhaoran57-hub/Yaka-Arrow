@@ -1,4 +1,4 @@
-const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33];
+const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8];
 const shadowOffsets=[.30,.41,.34,.19,.40,.27,.18,.32,.31,.43];
 const pilotStride=[0,13,14,13];
 let pilotFacingLeft=false;
@@ -12,7 +12,61 @@ function groundShadow(x,y,radius,height) {
   ctx.fillStyle='#1c1838';ctx.fillRect(x0,top+row,x1-x0,row);
   ctx.fillRect(x0+inset,top+row*2,x1-x0-2*inset,row);
 }
+function mirrorGem(x,y,r,light){
+  ctx.fillStyle='#201e42';ctx.beginPath();ctx.moveTo(x,y-r);ctx.lineTo(x+r*.74,y);ctx.lineTo(x,y+r);ctx.lineTo(x-r*.74,y);ctx.closePath();ctx.fill();
+  ctx.fillStyle=light;ctx.beginPath();ctx.moveTo(x,y-r*.8);ctx.lineTo(x+r*.52,y);ctx.lineTo(x,y+r*.67);ctx.closePath();ctx.fill();
+  pixelLine(x-r*.52,y,x,y-r*.76,'#ebfff2',2);pixelLine(x-r*.48,y,x,y+r*.65,'#4d969f');
+}
+function drawMirrorWall(wall){
+  const x=wall.left,y=wall.top,w=wall.right-x,h=wall.bottom-y,pixel=1/pixelsPerUnit;
+  ctx.save();
+  ctx.fillStyle='#1a1836bf';ctx.fillRect(x+.11,y+.13,w,h);
+  ctx.fillStyle='#262241';ctx.fillRect(x,y,w,h);
+  ctx.fillStyle='#9579bc';ctx.fillRect(x+pixel,y+pixel,w-2*pixel,h-2*pixel);
+  ctx.fillStyle='#3d547b';ctx.fillRect(x+.09,y+.1,w-.18,h-.2);
+  for(let i=0;i<4;i++){
+    const top=y+.16+i*.73;
+    ctx.fillStyle=i%2?'#43768d':'#526e94';ctx.fillRect(x+.11,top,w-.22,.65);
+    pixelLine(x+.11,top+.50,x+w-.12,top+.22,'#b3f4df',2);
+    pixelLine(x+.12,top+.60,x+w-.13,top+.33,'#779fc5');
+  }
+  for(const ey of [y,y+h-.11]){
+    ctx.fillStyle='#241e3b';ctx.fillRect(x-.06,ey,w+.12,.12);
+    pixelLine(x+.06,ey+.04,x+w-.06,ey+.04,'#f1cc90',2);
+  }
+  ctx.restore();
+}
 function drawEnemy(e) {
+  if(e.prism){
+    ctx.save();screenAxes();groundShadow(e.x,e.y+.22,.3,.05);
+    mirrorGem(e.x,e.y,.35+.025*Math.sin(t*4),'#c7a9ff');ctx.restore();return;
+  }
+  if(e.type===regentType){
+    ctx.save();screenAxes();groundShadow(e.x,e.y+.59,.95,.1);
+    const sheet=e.flashUntil>t?spriteFlash:actors,shield=e.shieldFlash>t?'#fff3cd':e.phase===2?'#ffb489':'#94e4eb';
+    for(const side of [-1,1])sprite(5,e.x+side*.69,e.y+.05,1.52,0,side<0,sheet);
+    sprite(9,e.x,e.y,2,0,false,sheet);
+    const core=regentCore(e);
+    mirrorGem(core.x,core.y,.30+.025*Math.sin(t*5),e.flashUntil>t?'#fff4c1':'#76ffe1');
+    const rim=[[-1,.08],[-.85,.44],[-.48,.64],[0,.72],[.48,.64],[.85,.44],[1,.08]];
+    for(let i=1;i<rim.length;i++){
+      const [x,y]=rim[i-1],[X,Y]=rim[i];
+      pixelLine(e.x+x,e.y+y,e.x+X,e.y+Y,'#25283f',6);
+      pixelLine(e.x+x,e.y+y,e.x+X,e.y+Y,shield,3);
+    }
+    ctx.restore();return;
+  }
+  if(e.type===carrierType){
+    const sheet=e.flashUntil>t?spriteFlash:actors,beam=e.phase===2?'#ffa564':'#85edcd';
+    ctx.save();screenAxes();groundShadow(e.x,e.y+.92,1.85,.13);
+    for(const side of [-1,1]){
+      const x=e.x+side*1.35;
+      sprite(8,x,e.y+.13,2.25,0,side<0,sheet);
+      pixelLine(x-.23,e.y+.56,x+.23,e.y+.56,beam,2);
+    }
+    sprite(9,e.x,e.y-.05,3.15,0,false,sheet);
+    ctx.restore();return;
+  }
   const down=e.type===0 && Math.sin((t-e.spawn)*29+e.x*.55)>0;
   const flash=e.flashUntil>t, stagger=e.staggerUntil>t;
   const recoil=flash && Number.isFinite(e.recoilAngle)?Math.min(.1,(e.flashUntil-t)*3):0;
@@ -79,8 +133,9 @@ function caption(text,x,y,height,fill) {
 function drawWarnings(e,r) {
   const color=e.interruptible?'#f3c471':'#ff7582';
   if(e.action==='横扫' || e.action==='引力场')dial(e.x,e.y,e.action==='横扫'?2.3:5,color);
-  else if(e.action!=='呼援' && e.action!=='装配'){
-    const spread=e.action==='扫射'?.6:e.action==='扇射'?.38:e.action==='重炮'?.09:0;
+  else if(e.action!=='呼援' && (e.action!=='装配' || e.type===carrierType)){
+    const spread=e.action==='扫射'?.6:e.action==='扇射'?(e.type===carrierType && e.phase===2?.57:.38)
+      :e.action==='重炮'?.09:e.action==='装配' && e.phase===2?.18:0;
     ctx.save();ctx.setLineDash([.14,.14]);
     for(const direction of spread?[e.angle-spread,e.angle+spread]:[e.angle]){
       line(e.x,e.y,e.x+20*Math.cos(direction),e.y+20*Math.sin(direction),color,1/pixelsPerUnit);
@@ -97,7 +152,11 @@ function drawEnemyStatus(e,elite,r) {
     ctx.fillStyle='#141126';ctx.fillRect(x-1/pixelsPerUnit,y-1/pixelsPerUnit,.7,4/pixelsPerUnit);
     ctx.fillStyle='#fe6979';ctx.fillRect(x,y,snap(.64*e.hp/e.maxHp),2/pixelsPerUnit);ctx.restore();
   }
-  if(e.charge)caption(e.action+(e.interruptible?' · 可断':''),e.x,e.y+r+.25,Math.max(.27,12/arcadeView.cssUnit),'#ffdc94');
+  if(e.charge){
+    const carrier=e.type===carrierType;
+    const cut=e.interruptible && (!carrier || (canInterrupt(e) && live().some(drone=>drone.bay)));
+    caption(e.action+(cut?' · 可断':''),carrier?e.x+2.65:e.x,carrier?e.y+1.18:e.y+r+.25,Math.max(.27,12/arcadeView.cssUnit),'#ffdc94');
+  }
 }
 // Faint guides make the hidden rules readable: links the chain can take from the first target,
 // the line a recall would sweep, and a pulse while the arrow hovers. Off with the hint setting.
@@ -108,7 +167,7 @@ function segmentDistance(point,from,to) {
 }
 function drawChainGuides(target) {
   if(!preferences.hints)return;
-  const reach=jumpReach(false),standing=live();
+  const reach=jumpReach(false),standing=live(),wall=mirrorWallAt(t,wallArrowMargin);
   ctx.save();ctx.setLineDash([.12,.16]);ctx.lineWidth=1/pixelsPerUnit;
   if(target){
     let frontier=[target];
@@ -116,27 +175,45 @@ function drawChainGuides(target) {
     for(let hop=0;hop<2&&frontier.length;hop++){
       const reached=[];
       for(const from of frontier)for(const to of standing){
-        if(seen.has(to)||dist(from,to)>reach)continue;
+        if((from.prism && to.boss) || seen.has(to)||dist(from,to)>reach || (wall && wallEntry(from,outboundAim(to,from),wall)!==null))continue;
         seen.add(to);reached.push(to);
         ctx.strokeStyle=hop?'#deb56d38':'#deb56d70';
         ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x,to.y);ctx.stroke();
       }
       frontier=reached;
     }
-  }else if(a.state==='out'||a.state==='wait'){
+  }else if(a.state==='out'||a.state==='wait'||(wall && a.state==='back')){
     ctx.strokeStyle='#ffa59270';
-    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(p.x,p.y);ctx.stroke();
+    const points=wall?mirrorRecallPreview():[a,p];
+    ctx.beginPath();ctx.moveTo(a.x,a.y);for(const point of points.slice(1))ctx.lineTo(point.x,point.y);ctx.stroke();
     const sweep=has(5)?1.1:.6;
-    for(const e of standing)if(segmentDistance(e,a,p)<=sweep)dial(e.x,e.y,enemySize(e)*.48+.14,'#ffa592');
+    for(const e of standing){
+      if(wall?has(18) || !mirrorGuideHits(e,points,sweep):segmentDistance(e,a,p)>sweep)continue;
+      const spot=e.type===regentType?regentCore(e):e;
+      dial(spot.x,spot.y,e.type===regentType?.41:enemySize(e)*.48+.14,'#ffa592');
+    }
   }
   ctx.restore();
-  if(a.state==='wait')dial(a.x,a.y,.3+.12*Math.sin(t*9),'#ffd366');
+  if(a.state==='wait'){
+    dial(a.x,a.y,.3+.12*Math.sin(t*9),'#ffd366');
+    if(hoverBoostReady())dial(a.x,a.y,.5,'#fff3bf');
+  }
 }
 function paintCombat(effectTime) {
   beginArcadeFrame();
+  const wall=mirrorWallAt(t);
+  if(wall)drawMirrorWall(wall);
   if(training)drawTrainingPosition();
-  const target=a.state==='hand'?nearest(p,live()):null;
+  const target=a.state==='hand'?firstTarget():null;
   drawChainGuides(target);
+  if(boss?.type===carrierType && boss.charge && boss.action==='装配'){
+    const color=canInterrupt(boss)?'#eabc72':'#789699';
+    for(const bee of live().filter(e=>e.bay)){
+      ctx.save();ctx.setLineDash([.14,.13]);ctx.lineDashOffset=-t*1.5;
+      line(boss.x,boss.y+.45,bee.x,bee.y,color,1/pixelsPerUnit);ctx.restore();
+      dial(bee.x,bee.y,.49,color);
+    }
+  }
   for(const e of es){
     if(e.hp<=0)continue;
     const elite=e.boss || e.elite || (e.type>=6&&e.type<=8), r=enemySize(e)*(e.type===6?.37:elite?.41:.48);
@@ -149,6 +226,14 @@ function paintCombat(effectTime) {
     if(e.breach>t)dial(e.x,e.y,r+.16,'#ff7582');
     if(e===target)dial(e.x,e.y,r+.11,'#deb56d');
     if(e.knot>t)dial(e.x,e.y,r+.04,'#92ffe3');
+    if(e.tunedUntil>t){
+      const size=r+.22;
+      for(const sign of [-1,1]){
+        const x=e.x+size*sign;
+        pixelLine(x,e.y-size,x,e.y+size,'#ffd479',2);
+        pixelLine(x,e.y-size,x-sign*.16,e.y-size,'#fff2c3',2);
+      }
+    }
     if(e.charge)drawWarnings(e,r);
     drawEnemy(e);
     if(e.type===4){

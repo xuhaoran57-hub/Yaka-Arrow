@@ -39,6 +39,41 @@ document.addEventListener('keydown',event=>{
   else if (phase==='hub' || phase==='play' || phase==='paused') instruments.pause.click();
 });
 
+const moduleGlyphs={
+  0:['0011100','0000110','0001100','0011000','0111100','0001100','0011000'],
+  3:['0011100','0110110','1100011','1001001','1100011','0110110','0011100'],
+  6:['1100011','1000001','1011101','0011100','1011101','1000001','1100011'],
+  other:['0011100','0111110','1100011','1001001','1100011','0111110','0011100']
+};
+const legendGlyphs={
+  25:['0000111','0000011','0001101','1111000','0001101','0000011','0000111'],
+  26:['1001001','0100010','0011100','1010101','0011100','0100010','1001001'],
+  27:['1000001','1011101','0110010','0101010','0100110','1011101','1000001']
+};
+function renderModuleCard(button,card){
+  const label=document.createElement('small');
+  const bandNames=card.roots.map(id=>moduleCatalog[id].name);
+  label.textContent=qualityNames[card.quality]+' · '+(bandNames.join('＋')||(card.kind==='distortion'?'失真':'通用'));
+  const icon=document.createElement('canvas');
+  const symbols=card.roots.length?card.roots:['other'];
+  icon.width=symbols.length*9-2;icon.height=7;icon.setAttribute('aria-hidden','true');
+  const g=icon.getContext('2d');
+  symbols.forEach((root,index)=>{
+    g.fillStyle=bands.find(b=>b.root===root)?.color||'#b9d9da';
+    (legendGlyphs[card.id]||moduleGlyphs[root]).forEach((row,y)=>{
+      for(let x=0;x<row.length;x++)if(row[x]==='1')g.fillRect(index*9+x,y,1,1);
+    });
+  });
+  const title=document.createElement('strong'),description=document.createElement('span');
+  title.textContent=card.name+(card.kind==='basic' && has(card.id)?' · '+(level(card.id)+1)+' 级':'');
+  description.textContent=card.description;
+  button.dataset.module=card.id;button.dataset.quality=card.quality;
+  button.classList.add('module-card');button.append(label,icon,title,description);
+  const [pair]=combosWith(card.id,owned);
+  if(pair){
+    const combo=document.createElement('small');combo.className='combo';combo.textContent=pair[2];button.append(combo);
+  }
+}
 function panel(message,actions=[]) {
   document.body.dataset.phase=phase;
   doorLayer.inert=phase!=='hub';
@@ -47,12 +82,14 @@ function panel(message,actions=[]) {
   pause.title=phase==='paused'?'继续':'暂停'; pause.setAttribute('aria-label',pause.title);
   const copy=document.createElement('p');
   copy.className='panel-copy'; copy.textContent=message; instruments.panel.replaceChildren(copy);
+  instruments.panel.classList.toggle('module-choice',actions.some(([, ,options])=>options?.card));
   if (!actions.length) {setBookOpen(false);return;}
   const group=document.createElement('div'); group.className='panel-actions';
   for (const [label,action,options={}] of actions) {
     const button=document.createElement('button'); button.className='action'; button.type='button';
     const split=label.indexOf('　');
-    if (split<0) button.textContent=label;
+    if(options.card)renderModuleCard(button,options.card);
+    else if (split<0) button.textContent=label;
     else {
       const description=document.createElement('span'); description.textContent=label.slice(split+1);
       button.append(label.slice(0,split)+'　',description);
@@ -69,11 +106,12 @@ function updateRoomHud() {
   doorLayer.hidden=!inHall;
   playCanvas.setAttribute('aria-label',inHall?'舱门已开启，使用方向键或摇杆走进舱门，也可以选中舱门前往':'使用 WASD 或方向键移动，按住空格发箭，松开召回');
   if(arenaElement)arenaElement.setAttribute('aria-label',inHall?(doorway.kind==='base'?'中转舱':'舱室出口'):'战场');
-  pixelLabel('room',training?'训练舱':n>=0?names[n]:node?nodeTitle(node):'中转舱');
+  const title=n>=0?names[n]:node?nodeTitle(node):'中转舱';
+  pixelLabel('room',training?'训练舱':sector===2?'内核·'+title:sector===1?'船坞·'+title:title);
   pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:node?node.layer+'/'+chart.steps:'');
   instruments.cast.setAttribute('aria-label',inHall?'进入附近舱门':'按住发箭，松开召回');
   pixelLabel('life-caption','体力');
-  const modules=[...new Set(owned)].map(i=>cards[i][0]+(level(i)>1?' ×'+level(i):''));
+  const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
   hudText('build','调音模块　'+(modules.join(' / ')||'基础哨箭'));
 }
 const arrowCues={hand:'按住发箭',out:'松开召回',wait:'悬停收箭',back:'哨箭返航'};
@@ -109,8 +147,10 @@ function updateBattleHud() {
   hudText('cast',inCatchWindow()?'共鸣':a.state==='back'?'返航':a.state==='hand'?'发箭':'松手');
   if(training){updateTrainingHud();return;}
   // Bosses, elites and elite variants take over the meter while they stand.
-  const lead=es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8)));
-  const label=lead?(lead.elite?lead.elite+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+waves[n].length;
+  const chargingFurnace=n===18 && es.find(e=>e.type===7 && e.hp>0 && e.charge);
+  const lead=chargingFurnace || es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8)));
+  let label=lead?(lead.elite?lead.elite+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+waves[n].length;
+  if(n===18 && lead?.type===7)label=(lead.x<8?'左炉':'右炉')+(lead.charge?' · '+lead.action:'装配台');
   const value=lead?Math.max(0,lead.hp):es.reduce((count,e)=>count+Number(e.hp>0),waiting);
   const total=lead?lead.maxHp:es.length+waiting;
   instruments.encounter.dataset.phases=lead?.boss?'2':'';
