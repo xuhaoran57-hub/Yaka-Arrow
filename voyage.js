@@ -2,7 +2,7 @@
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,voyageTunings=[];
-let voyageArrow='标准';
+let voyageArrow='标准',standardExclusives=true;
 let runEchoes=0, revealed=false, encounter=null, bossPhase=0;
 function newRewardHistory(){return {screens:0,seenLegendary:false,prepClaimed:false,activated:[]};}
 let rewardHistory=newRewardHistory();
@@ -17,20 +17,18 @@ function readMeta(){
   return null;
 }
 const meta=readMeta()??{echoes:0,lastPaid:null,unlocked:[]};
-// This permanent milestone is independent of the spendable echo balance.
-const heavyArrowKey='whistle-arrow.carrier-victory.1';
-let carrierVictory=false;
-function knowsHeavyArrow(){
-  if(!carrierVictory){
-    try{carrierVictory=localStorage.getItem(heavyArrowKey)==='1';}catch{}
-  }
-  return carrierVictory;
-}
+// These milestones have independent keys so wallet writes or another tab cannot undo a victory.
+const heavyArrowKey='whistle-arrow.carrier-victory.1',twinArrowKey='whistle-arrow.outer-victory.1';
+let carrierVictory=false,outerVictory=false;
+function savedVictory(key){try{return localStorage.getItem(key)==='1';}catch{return false;}}
+function saveVictory(key){try{localStorage.setItem(key,'1');}catch{}}
+function knowsHeavyArrow(){return carrierVictory ||= savedVictory(heavyArrowKey);}
+function knowsTwinArrow(){return outerVictory ||= savedVictory(twinArrowKey) || knowsHeavyArrow();}
 function rememberCarrierVictory(){
-  const first=!knowsHeavyArrow();
-  carrierVictory=true;
-  try{localStorage.setItem(heavyArrowKey,'1');}catch{}
-  return first;
+  const first=!knowsHeavyArrow();carrierVictory=true;saveVictory(heavyArrowKey);return first;
+}
+function rememberOuterVictory(){
+  const first=!knowsTwinArrow();outerVictory=true;saveVictory(twinArrowKey);return first;
 }
 const loreLines=[
   '日志：静默来临前，外环的每一扇门开启时都会先响一声哨。',
@@ -48,7 +46,7 @@ function heal(amount){setHealth(Math.min(capacity(),health+amount));}
 function startVoyage(){
   sector=0;dockLayout=2;coreLayout=2;chart=generateChart(seed,sector);nodeId=null;route=[];completedRoutes=[];
   voyageId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-  rewardHistory=newRewardHistory();voyageTunings=[];voyageArrow='标准';
+  rewardHistory=newRewardHistory();voyageTunings=[];voyageArrow='标准';standardExclusives=true;
   crystals=0;echoCharges=0;exitsEcho=false;runEchoes=0;revealed=false;encounter=null;bossPhase=0;
   enterBase();
 }
@@ -74,10 +72,10 @@ function closeBaseFacility(){
   activateScene();draw();button.focus({preventScroll:true});
 }
 function showSmith(){
-  const unlocked=knowsHeavyArrow();
+  const requirement={双生:knowsTwinArrow()?'':'击破裂刃守卫解锁',重鸣:knowsHeavyArrow()?'':'击破蜂群母舰解锁'};
   const actions=Object.entries(arrowTypes).map(([type,arrow])=>{
-    const equipped=voyageArrow===type,locked=type==='重鸣' && !unlocked;
-    return [type+'箭'+(equipped?' · 已装备':locked?' · 击破蜂群母舰解锁':' · 装备')+'　'+arrow.description,()=>{
+    const equipped=voyageArrow===type,locked=requirement[type];
+    return [type+'箭 · '+(equipped?'已装备':locked||'装备')+'　'+arrow.description,()=>{
       voyageArrow=type;updateRoomHud();writeVoyage();closeBaseFacility();
     },{disabled:equipped || locked}];
   });
@@ -149,7 +147,9 @@ function prepareSceneDeck(node){
   else prepareRoomDeck(-2,nodeDecks[node.type]||['observation',1]);
 }
 function passDoor(door){
-  if(door.key==='launch')voyageTunings=[...(readMeta()??meta).unlocked];
+  if(door.key==='launch'){
+    voyageTunings=[...(readMeta()??meta).unlocked];standardExclusives=true;
+  }
   if(door.key==='warp'){
     completedRoutes.push(route);
     sector++;chart=generateChart(seed,sector,dockLayout,coreLayout);route=[];
@@ -205,7 +205,8 @@ function fightHere(type){
 }
 
 // Rewards ------------------------------------------------------------------------------
-function voyagePool(){return sectorCards(sector,voyageTunings,voyageArrow);}
+function poolArrow(){return voyageArrow==='标准' && !standardExclusives?null:voyageArrow;}
+function voyagePool(){return sectorCards(sector,voyageTunings,poolArrow());}
 function offerModules(tier,band){
   const options=drawModules(voyagePool(),owned,tier,random,rewardHistory,band,voyageArrow);
   if(tier!=='roots' && tier!=='prep')rewardHistory.screens++;
@@ -227,10 +228,12 @@ function encounterReward(){
   }
   if(kind==='boss'){
     gainCrystals(5);runEchoes+=35;heal(2);
-    const unlocked=sector===1 && n===carrierRoom && rememberCarrierVictory();
-    if(sector>0 || rewardHistory.prepClaimed)return {kind:'notice',text:sectorPlans[sector].bossName+'已击破 · 频晶 +5 · 回复 2 体力。'+(unlocked?'重鸣箭已解锁。':'')};
+    let unlock='';
+    if(sector===0 && n===sectorPlans[0].bossRoom && rememberOuterVictory())unlock='双生箭已解锁。';
+    if(sector===1 && n===carrierRoom && rememberCarrierVictory())unlock='重鸣箭已解锁。';
+    if(sector>0 || rewardHistory.prepClaimed)return {kind:'notice',text:sectorPlans[sector].bossName+'已击破 · 频晶 +5 · 回复 2 体力。'+unlock};
     // Older v2 voyages already past prep still receive their outstanding card.
-    return {kind:'module',options:offerModules('boss'),note:'首领击破 · 回复 2 体力。'};
+    return {kind:'module',options:offerModules('boss'),note:'首领击破 · 回复 2 体力。'+unlock};
   }
   gainCrystals(2);
   if(kind==='distress')return {kind:'module',options:offerModules('rescue'),note:'救援成功 · 频晶 +2。'};

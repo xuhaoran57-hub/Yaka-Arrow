@@ -1,13 +1,14 @@
 const arrowTypes={
-  标准:{speedScale:1,recallRadius:.6,recallDamage:2,description:'均衡弹速与回程宽度。'},
-  重鸣:{speedScale:.7,recallRadius:1.2,recallDamage:4,description:'去程和回程慢 30%，基础回程宽度翻倍，回程直接伤害 +2。'}
+  标准:{jumpRadius:4,outDamage:2,speedScale:1,recallRadius:.6,recallDamage:2,description:'均衡弹速与回程宽度。'},
+  双生:{jumpRadius:3,outDamage:1,speedScale:1,recallRadius:.6,recallDamage:1,description:'同时发出两支箭，优先分头索敌。连跳半径 3 格，每支箭的基础直击伤害减 1。'},
+  重鸣:{jumpRadius:4,outDamage:2,speedScale:.7,recallRadius:1.2,recallDamage:4,description:'去程和回程慢 30%，基础回程宽度翻倍，回程直接伤害 +2。'}
 };
 function recallRadius(modules=owned,type=voyageArrow){
   return arrowTypes[type].recallRadius+(modules.includes(5)?.5:0);
 }
-function recallSpeed(){
-  const quick=a.state==='back'?a.quick:has(8)&&fast>t;
-  const ballast=a.state==='back'?a.ballast:has(moduleEffects.ballast);
+function recallSpeed(arrow=a){
+  const quick=arrow.state==='back'?arrow.quick:has(8)&&fast>t;
+  const ballast=arrow.state==='back'?arrow.ballast:has(moduleEffects.ballast);
   return (quick?24:12)*arrowTypes[voyageArrow].speedScale*(1+.25*level(14))*(ballast?1.25:1);
 }
 
@@ -61,11 +62,11 @@ function measuredBend(arrow,target,near,far){
   return bend
 }
 
-function flyArrow(target,distance,dt,wall=null) {
-  const x=a.x, y=a.y;
-  let bend=a.bend;
+function flyArrow(target,distance,dt,wall=null,arrow=a) {
+  const x=arrow.x, y=arrow.y;
+  let bend=arrow.bend;
   // Large jumps include the boss changing stations. Reacquire from the current tangent.
-  if(bend&&dist(target,bend.end)>1.5)bend=a.bend=makeArrowBend(a,target);
+  if(bend&&dist(target,bend.end)>1.5)bend=arrow.bend=makeArrowBend(arrow,target);
   let arrived;
   if(bend){
     const lengths=bend.lengths, last=lengths.length-1;
@@ -75,83 +76,86 @@ function flyArrow(target,distance,dt,wall=null) {
     const frac=(bend.traveled-lengths[i-1])/Math.max(.000001,lengths[i]-lengths[i-1]);
     arrived=bend.traveled>=lengths[last];
     const point=arrived?target:cubicPoint(bend,(i-1+frac)/last,target);
-    a.x=point.x;a.y=point.y
+    arrow.x=point.x;arrow.y=point.y
   }else{
-    arrived=move(a,target,distance)
+    arrived=move(arrow,target,distance)
   }
   if(wall){
-    const entry=wallEntry({x,y},a,wall);
+    const entry=wallEntry({x,y},arrow,wall);
     if(entry!==null){
-      a.x=x+(a.x-x)*entry;a.y=y+(a.y-y)*entry;
-      a.goal=null;a.bend=null;a.state='wait';a.waitSince=t;arrived=false;
-      arrowImpact(a,'echo');
+      arrow.x=x+(arrow.x-x)*entry;arrow.y=y+(arrow.y-y)*entry;
+      arrow.goal=null;arrow.bend=null;arrow.state='wait';arrow.waitSince=t;arrived=false;
+      arrowImpact(arrow,'echo',arrow);
     }
   }
-  if(isFinalCore(boss) && boss.phase===3)chargeFromPillars({x,y},a);
-  if(Math.hypot(a.x-x,a.y-y)>.00001){
-    a.heading=Math.atan2(a.y-y,a.x-x);
-    recordArrowWake(x,y,dt,arrived)
+  if(isFinalCore(boss) && boss.phase===3)chargeFromPillars({x,y},arrow,arrow);
+  if(Math.hypot(arrow.x-x,arrow.y-y)>.00001){
+    arrow.heading=Math.atan2(arrow.y-y,arrow.x-x);
+    recordArrowWake(x,y,dt,arrived,arrow)
   }
   return arrived
 }
-function chargeFromPillars(from,to){
+function chargeFromPillars(from,to,arrow=a){
   for(const e of es){
     if(!e.pillar)continue;
     const bit=1<<(e.pillar-1);
     if((a.pillarMask & bit) || segmentDistance(e,from,to)>pillarRadius)continue;
     a.pillarMask=(a.pillarMask??0)|bit;
-    a.energy=Math.min(maxEnergy,(a.energy??0)+2);
+    arrow.energy=Math.min(maxEnergy,(arrow.energy??0)+2);
     m.pillarCrossings=(m.pillarCrossings??0)+1;e.rangAt=t;sound.play('pillar');
   }
 }
 
 const wakeLifetime=.5, burstLifetime=.32;
-const arrowWake=[], arrowBursts=[];
-function resetArrowEffects(){arrowWake.length=0;arrowBursts.length=0}
+const arrowWake=[],twinWake=[],arrowBursts=[];
+function resetArrowEffects(){arrowWake.length=twinWake.length=0;arrowBursts.length=0}
 
-function recordArrowWake(x,y,dt,arrived){
-  let last=arrowWake[arrowWake.length-1];
-  const power=a.state==='out'&&outboundPowered();
-  if(a.newTrace||!last||t-last.at>wakeLifetime){
-    last={x,y,at:t-dt,start:true,power,energy:a.energy??0,returning:a.state==='back'};
-    arrowWake.push(last);a.newTrace=false
+function recordArrowWake(x,y,dt,arrived,arrow=a){
+  const wake=arrow===twinArrow?twinWake:arrowWake;
+  let last=wake[wake.length-1];
+  const power=arrow.state==='out'&&outboundPowered(arrow);
+  if(arrow.newTrace||!last||t-last.at>wakeLifetime){
+    last={x,y,at:t-dt,start:true,power,energy:arrow.energy??0,returning:arrow.state==='back'};
+    wake.push(last);arrow.newTrace=false
   }
   // Sample travel, not frames. The tail has the same lifetime on a phone and a fast display.
-  if(arrived||dist(a,last)>=.09||t-last.at>=.02){
-    arrowWake.push({x:a.x,y:a.y,at:t,power,energy:a.energy??0,returning:a.state==='back'})
+  if(arrived||dist(arrow,last)>=.09||t-last.at>=.02){
+    wake.push({x:arrow.x,y:arrow.y,at:t,power,energy:arrow.energy??0,returning:arrow.state==='back'})
   }
 }
 
+const twinWakeColors=['#335971','#41969e','#69c5c1','#92ead7'];
 const wakeColors=[
   ['#883050','#bb355e','#ee4165','#ff5268'],
   ['#9f4055','#de555e','#ff785e','#ff9e68'],
   ['#b05b55','#ed875d','#ffb66d','#ffde86']
 ];
-function drawWakeStrip(begin,end,now){
+function drawWakeStrip(begin,end,now,wake){
   for(let i=begin+1;i<end;i++){
-    const last=arrowWake[i-1],point=arrowWake[i];
+    const last=wake[i-1],point=wake[i];
     const life=Math.max(0,1-(now-point.at)/wakeLifetime);
     const tone=Math.min(3,Math.floor(life*4));
     const heat=Math.min(2,Math.floor((point.energy??0)/3));
+    const color=wake===twinWake?twinWakeColors[tone]:wakeColors[heat][tone];
     const width=point.power?4:heat===2&&life>.44?3:2;
-    pixelLine(last.x,last.y,point.x,point.y,wakeColors[heat][tone],width);
+    pixelLine(last.x,last.y,point.x,point.y,color,width);
     if(point.power || (point.returning && life>.63 && i%4<2)){
-      pixelLine(last.x,last.y,point.x,point.y,point.power?'#ffd366':'#ffa592');
+      pixelLine(last.x,last.y,point.x,point.y,point.power?'#ffd366':wake===twinWake?'#bcfbeb':'#ffa592');
     }
   }
 }
-function drawArrowWake(now){
-  while(arrowWake.length&&now-arrowWake[0].at>=wakeLifetime)arrowWake.shift();
+function drawArrowWake(now,wake=arrowWake){
+  while(wake.length&&now-wake[0].at>=wakeLifetime)wake.shift();
   let begin=0;
-  for(let i=1;i<arrowWake.length;i++){
-    if(arrowWake[i].start){drawWakeStrip(begin,i,now);begin=i}
+  for(let i=1;i<wake.length;i++){
+    if(wake[i].start){drawWakeStrip(begin,i,now,wake);begin=i}
   }
-  drawWakeStrip(begin,arrowWake.length,now)
+  drawWakeStrip(begin,wake.length,now,wake)
 }
 
-function arrowImpact(enemy,kind){
+function arrowImpact(enemy,kind,arrow=a){
   if(arrowBursts.length>=24)arrowBursts.shift();
-  const heading=Number.isFinite(a.heading)?a.heading:0;
+  const heading=Number.isFinite(arrow.heading)?arrow.heading:0;
   const dx=Math.cos(heading),dy=Math.sin(heading),size=enemySize(enemy);
   const rx=size*.41,ry=size*(enemy.type===6?.21:.33);
   const contact=kind==='hit'||kind==='boost'||kind==='return';

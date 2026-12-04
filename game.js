@@ -5,9 +5,10 @@ const holdRooms=new Set([3,7,9,10,11,12,13,14,15,17,18]);
 const hints=['先击破近处的侦察蜂，再收箭换攻远端炮台。','金环标出离你最近的首击目标。','让哨箭借蜂跃向后排，侧翼追兵靠拢时收箭穿回。','裂刃守卫先呼叫增援；侧移可让箭从后排穿回本体。','从中央缺口切换两条运输轨。','金环蓄力可被截频；引力碟会吸拢附近敌人。','远端射手与近侧蜂群之间隔着断层。','船坞后的侦察蜂成对出现；打断金环装配能阻止下一批。','连续三波，优先处理逼近的射手。','本体前置，双中继在后。半血换位召援；重炮蓄力可打断。','精英盾甲机正面减伤；绕到侧后，让回程从背后穿过它。','精英突袭机冲刺更频繁；侧移躲开冲刺再收箭。','精英铁卫压在中央；先借护卫蜂连锁，再收箭打本体。'];
 const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8];
 const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','静默信标'];
-let n=0,owned=[],keys=new Set(),phase,p,a,es,shots,t,m,logs=[],prev=0,inv,fast,fx,endEffectTime;
+let n=0,owned=[],keys=new Set(),phase,p,a,twinArrow=null,es,shots,t,m,logs=[],prev=0,inv,fast,fx,endEffectTime;
 const simulationStep = 1 / 240;
 const maxEnergy = 8, perfectCatchWindow = .15, clearSlowMotion = .4;
+const swapCooldown=4,swapProtection=.2;
 let frameRemainder = 0;
 let catchStreak=0, resonanceUntil=0, hitstopRemaining=0, clearTimeLeft=0;
 const has=i=>owned.includes(i),dist=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y),nearest=(u,ls)=>ls.slice().sort((l,r)=>dist(u,l)-dist(u,r))[0];
@@ -84,7 +85,7 @@ function activateScene() {
 function resetSceneState(){
  keys.clear();t=inv=fast=wave=0;waveReserve=[];boss=null;pendingReward=null;pilotFacingLeft=false;
  catchStreak=resonanceUntil=hitstopRemaining=clearTimeLeft=0;
- shots=[];resetArrowEffects();endEffectTime=0;fx=[];es=[];m={hurt:0,fire:0,active:0,back:0,passive:0,returnActive:0,boosts:0,breaks:0,damage5:0,firstUse:{}};
+ twinArrow=null;shots=[];resetArrowEffects();endEffectTime=0;fx=[];es=[];m={hurt:0,fire:0,active:0,back:0,passive:0,returnActive:0,boosts:0,breaks:0,damage5:0,firstUse:{}};
 }
 // Start a fight in one of the room layouts. The spec comes from the chart node (or an event).
 function startEncounter(room,spec){
@@ -95,6 +96,7 @@ function startEncounter(room,spec){
   density:spec.density??cleared,hpScale:spec.hpScale??Math.min(1.2,1+.05*cleared)};
  mirror=n>0&&n!==2&&((Math.imul(seed^(n*2654435761),1597334677)>>>0)%65536)<32768;
  p={x:n===6?(mirror?14:2):8,y:9,hp:health};a={...p,state:'hand'};
+ if(voyageArrow==='双生')twinArrow={...a};
  prepareRoomDeck(n);updateRoomHud();activateScene();resizeArcadeSurface();sendWave();
  navigationHint.textContent=encounterHint();
  draw();writeVoyage();
@@ -107,7 +109,7 @@ function encounterHint(){
  return hint;
 }
 function eligible(i,upgrade=false){
- return playableModuleIds.has(i) && (!tuningIds.includes(i) || voyageTunings.includes(i)) && canTakeModule(moduleCatalog[i],owned,voyageArrow,upgrade);
+ return playableModuleIds.has(i) && (!tuningIds.includes(i) || voyageTunings.includes(i)) && canTakeModule(moduleCatalog[i],owned,poolArrow(),upgrade);
 }
 function setHealth(value){health=value;if(p)p.hp=value}
 function grant(i){
@@ -128,6 +130,11 @@ function finish(){
  const won=health>0;
  sound.play(!won?'loss':encounter.type==='boss'?'victory':'clear');
  let report=names[n]+' · '+t.toFixed(1)+' 秒 · 受伤 '+m.hurt+' · 回程命中 '+m.back+' · 主动收箭 '+m.active+'（命中 '+m.returnActive+'） · 悬停收箭 '+m.passive+' · 强化跳 '+m.boosts+' · 截频 '+m.breaks;
+ if(has(moduleEffects.momentum))report+=' · 借势跨距 '+(m.momentumLinks??0);
+ if(has(moduleEffects.swap))report+=' · 换位 '+(m.swaps??0);
+ if(twinArrow)report+=' · 分头首发 '+(m.dividedCasts??0)+'/'+(m.twinCasts??0);
+ if(has(moduleEffects.cross))report+=' · 交错 '+(m.crossHits??0);
+ if(has(moduleEffects.merge))report+=' · 合流 '+(m.mergeHits??0);
  if(n===regentRoom)report+=' · 背核去程 '+(m.coreShots??0)+' · 背核回程 '+(m.coreReturns??0);
  if(isFinalCore(boss))report+=' · 阶段 '+boss.phase+'/3 · 共鸣柱 '+(m.pillarCrossings??0)+' 次';
  if(has(moduleEffects.rest))report+=' · 休止符打断兑现 '+(m.restBreaks??0)+' 枚 / 自然到期 '+(m.restExpired??0)+' 枚';
@@ -145,32 +152,57 @@ function finish(){
  }else showReward();
  writeVoyage();
 }
-function firstTarget(){
+function firstTarget(exclude=null){
  const targets=live(true).filter(e=>!e.prism && (n!==carrierRoom || e.type!==carrierType));
  const wall=mirrorWallAt(t,wallArrowMargin);
  const visible=wall && targets.filter(e=>wallEntry(p,outboundAim(e,p),wall)===null);
- return nearest(p,visible?.length?visible:targets);
+ const choices=visible?.length?visible:targets;
+ return nearest(p,exclude && choices.length>1?choices.filter(e=>e!==exclude):choices);
+}
+function arrowsHome(){return a.state==='hand' && (!twinArrow || twinArrow.state==='hand');}
+function volleyState(){
+ if(!twinArrow || a.state===twinArrow.state)return a.state;
+ for(const state of ['out','wait','back'])if(a.state===state || twinArrow.state===state)return state;
+ return 'hand';
+}
+function launchedArrow(goal,resonant,boost){
+ return {x:p.x,y:p.y,state:'out',goal,first:true,visited:new Set(),chain:new Set(),power:boost,storedCutBoost:boost,
+   energy:0,hops:0,resonant,heading:Math.atan2(goal.y-p.y,goal.x-p.x),bend:null,newTrace:true};
 }
 function launch(){
+ if(phase!=='play' || !arrowsHome())return;
  const goal=firstTarget();
- if(phase!=='play'||a.state!=='hand'||!goal)return;
- // The previous arrow's target sets can now be discarded along with spent assembly bees.
+ if(!goal)return;
  if(n===carrierRoom)es=es.filter(e=>!e.bay || e.hp>0);
+ const other=twinArrow && firstTarget(goal),resonant=!!a.resonant;
+ a=launchedArrow(goal,resonant,!!a.storedCutBoost);
+ if(other){
+  a.power=false; // A stored boost belongs to whichever arrow lands the next main hit.
+  twinArrow=launchedArrow(other,resonant,false);
+  m.twinCasts=(m.twinCasts??0)+1;
+  if(other!==goal && !goal.pillar && !other.pillar)m.dividedCasts=(m.dividedCasts??0)+1;
+  if(other===goal && !mirrorWallAt(t,wallArrowMargin)){
+   const aim=outboundAim(goal,p),dx=aim.x-p.x,dy=aim.y-p.y,offset=.36/Math.max(1,Math.hypot(dx,dy));
+   for(const [arrow,side] of [[a,-1],[twinArrow,1]]){
+    const bendPoint=f=>deckPoint(p.x+dx*f-side*dy*offset,p.y+dy*f+side*dx*offset);
+    arrow.bend=measuredBend(arrow,aim,bendPoint(.3),bendPoint(.7));
+   }
+  }
+ }
  sound.play('launch');
-  a={x:p.x,y:p.y,state:'out',goal,first:true,visited:new Set(),chain:new Set(),power:!!a.storedCutBoost,storedCutBoost:!!a.storedCutBoost,
-    energy:0,hops:0,resonant:!!a.resonant,
-    heading:Math.atan2(goal.y-p.y,goal.x-p.x),bend:null,newTrace:true}
 }
-function catchArrow(){
- a.state='hand';a.energy=0;a.hops=0;a.resonant=false;
+function catchArrow(arrow=a){
+ arrow.state='hand';arrow.energy=0;arrow.hops=0;arrow.resonant=false;
+ if(!arrowsHome())return;
  sound.play('catch');
  if(keys.has(' ')){catchStreak=0;return;}
  a.catchRemaining=perfectCatchWindow;
 }
 function inCatchWindow(){
- return a.state==='hand' && a.catchRemaining!==undefined && frameRemainder<=a.catchRemaining+1e-9;
+ return arrowsHome() && a.catchRemaining!==undefined && frameRemainder<=a.catchRemaining+1e-9;
 }
 function pressCast(){
+ if(!arrowsHome())return;
  if(inCatchWindow()){
   a.resonant=true;catchStreak++;
   const third=catchStreak===3;
@@ -182,54 +214,69 @@ function pressCast(){
  delete a.catchRemaining;
  launch();
 }
-function seekNextTarget(){
- a.goal=next();
- if(a.goal)delete a.waitSince;
- else if(a.waitSince===undefined)a.waitSince=t;
- if(a.goal && a.goal===a.last){
-  a.reboundUsed=true;a.bend=makeReboundBend(a,outboundAim(a.goal,a));
- }else a.bend=a.goal&&!a.first && n!==galleryRoom && n!==regentRoom?makeArrowBend(a,a.goal):null;
- a.state=a.goal?'out':'wait'
+function seekNextTarget(arrow=a){
+ arrow.goal=next(arrow);
+ if(arrow.goal && arrow.momentum){
+  if(dist(arrow,arrow.goal)>jumpReach(outboundPowered(arrow))){
+   m.momentumLinks=(m.momentumLinks??0)+1;recordModuleUse(moduleEffects.momentum);
+  }
+  delete arrow.momentum;
+ }
+ if(arrow.goal)delete arrow.waitSince;
+ else if(arrow.waitSince===undefined)arrow.waitSince=t;
+ if(arrow.goal && arrow.goal===arrow.last){
+  a.reboundUsed=true;arrow.bend=makeReboundBend(arrow,outboundAim(arrow.goal,arrow));
+ }else arrow.bend=arrow.goal&&!arrow.first && n!==galleryRoom && n!==regentRoom?makeArrowBend(arrow,outboundAim(arrow.goal,arrow)):null;
+ arrow.state=arrow.goal?'out':'wait';
 }
 function jumpReach(powered){
- return (powered&&has(1)?8:4)+(has(18)?2:0)+(resonanceUntil>t?1:0);
+ return (powered&&has(1)?8:arrowTypes[voyageArrow].jumpRadius)+(has(18)?2:0)+(resonanceUntil>t?1:0);
 }
-function outboundPowered(){
- return a.power || (has(moduleEffects.everring) && m.ringBeat===2);
+function outboundPowered(arrow=a){
+ return arrow.power || (twinArrow && a.storedCutBoost) || (has(moduleEffects.everring) && m.ringBeat===2);
 }
 function inSilenceField(point){
  if(isFinalCore(boss) && boss.hp>0)return boss.phase===3 || (boss.phase===2 && dist(boss,point)<=beaconRadius);
  return (n===beaconRoom || n===lockdownRoom) && es.some(e=>e.type===beaconType && e.hp>0 && e.spawn<=t && dist(e,point)<=beaconRadius);
 }
-function next(){
- const reach=jumpReach(outboundPowered());
- if(inSilenceField(a))return a.last?.pillar && dist(a,boss)<=reach?boss:undefined;
+function next(arrow=a){
+ const reach=jumpReach(outboundPowered(arrow))+(arrow.momentum?2:0);
+ if(inSilenceField(arrow))return arrow.last?.pillar && dist(arrow,boss)<=reach?boss:undefined;
  const wall=mirrorWallAt(t,wallArrowMargin);
- const targets=live().filter(e=>e!==a.last && dist(a,e)<=reach && (e.type!==carrierType || a.last?.bay) &&
-  (!e.prism || !a.visited.has(e)) && (!a.last?.prism || (!e.boss && !a.visited.has(e))) &&
-  (!wall || wallEntry(a,outboundAim(e,a),wall)===null));
- const fresh=targets.filter(e=>!a.visited.has(e));
- const result=nearest(a,has(2)&&fresh.length?fresh:targets);
+ const targets=live().filter(e=>e!==arrow.last && dist(arrow,e)<=reach && (e.type!==carrierType || arrow.last?.bay) &&
+  (!e.prism || !arrow.visited.has(e)) && (!arrow.last?.prism || (!e.boss && !arrow.visited.has(e))) &&
+  (!wall || wallEntry(arrow,outboundAim(e,arrow),wall)===null));
+ const fresh=targets.filter(e=>!arrow.visited.has(e));
+ const choices=has(2)&&fresh.length?fresh:targets;
+ const other=twinArrow && (arrow===a?twinArrow:a);
+ const result=nearest(arrow,other?.goal && choices.length>1?choices.filter(e=>e!==other.goal):choices);
  if(result)return result;
- const last=a.last;
+ const last=arrow.last;
  if(has(moduleEffects.rebound) && !a.reboundUsed && last?.hp>0 && !last.prism && last.type!==carrierType &&
-   dist(a,last)<=reach && (!wall || wallEntry(a,outboundAim(last,a),wall)===null))return last;
+   dist(arrow,last)<=reach && (!wall || wallEntry(arrow,outboundAim(last,arrow),wall)===null))return last;
 }
-function hoverBoostReady(){
- return a.state==='wait' && has(moduleEffects.hoverBoost) && t-a.waitSince>=.4-1e-9;
+function hoverBoostReady(arrow=a){
+ return arrow.state==='wait' && has(moduleEffects.hoverBoost) && t-arrow.waitSince>=.4-1e-9;
 }
-function recall(manual=true){
- if(phase!=='play'||!['out','wait'].includes(a.state))return;
- if(manual && hoverBoostReady()){
-  a.storedCutBoost=true;recordModuleUse(moduleEffects.hoverBoost);
-  fx.push({x:a.x,y:a.y,msg:'蓄鸣',end:t+.5});
+function recall(manual=true,only=null){
+ if(phase!=='play')return;
+ const flights=(only?[only]:twinArrow?[a,twinArrow]:[a]).filter(arrow=>arrow.state==='out' || arrow.state==='wait');
+ if(!flights.length)return;
+ sound.play('recall');
+ const firstRecall=!twinArrow || a.knots===undefined;
+ if(firstRecall)a.knots=0;
+ for(const arrow of flights){
+  if(manual && hoverBoostReady(arrow)){
+   a.storedCutBoost=true;recordModuleUse(moduleEffects.hoverBoost);
+   fx.push({x:arrow.x,y:arrow.y,msg:'蓄鸣',end:t+.5});
+  }
+  delete arrow.waitSince;
+  arrow.deliberate=!!(arrow.goal||next(arrow));delete arrow.momentum;arrow.state='back';arrow.bend=null;arrow.quick=has(8)&&fast>t;arrow.hit=new Set();
+  if(manual && has(moduleEffects.ballast)){arrow.ballast=true;recordModuleUse(moduleEffects.ballast);}
+  arrow.returnRadius=recallRadius();
+  arrow.block=new Set(live().filter(enemy=>dist(enemy.type===regentType?regentCore(enemy):enemy,arrow)<arrow.returnRadius));
  }
- delete a.waitSince;
- sound.play('recall');a.deliberate=!!(a.goal||next());if(a.deliberate)m.active++;else m.passive++;
- a.knots=0;a.state='back';a.bend=null;a.quick=has(8)&&fast>t;a.hit=new Set();
- if(manual && has(moduleEffects.ballast)){a.ballast=true;recordModuleUse(moduleEffects.ballast);}
- a.returnRadius=recallRadius();
- a.block=new Set(live().filter(enemy=>dist(enemy.type===regentType?regentCore(enemy):enemy,a)<a.returnRadius));
+ if(firstRecall){if(flights.some(arrow=>arrow.deliberate))m.active++;else m.passive++;}
 }
 
 // Fraction of this segment at which the arrow first enters the open hit circle.
@@ -245,42 +292,42 @@ function returnEntryTime(enemy, fromX, fromY, dx, dy, radius) {
  const entry = outside / (toward + Math.sqrt(discriminant));
  return entry < 1 ? entry : null;
 }
-function hitReturningEnemies(fromX, fromY) {
+function hitReturningEnemies(fromX, fromY, arrow=a) {
  const longLine=has(18);
  if(longLine && (!has(moduleEffects.returnCut) || a.returnCutUsed))return;
- const from={x:fromX,y:fromY},radius = a.returnRadius;
+ const from={x:fromX,y:fromY},radius = arrow.returnRadius;
  const contacts = [];
  for (const enemy of live()) {
-  if (enemy.type===carrierType && !a.visited?.has(enemy)) continue;
-  if (a.hit.has(enemy)) continue;
-  if (a.block.has(enemy)) {
-   if (dist(enemy.type===regentType?regentCore(enemy):enemy,a) >= radius) a.block.delete(enemy);
+  if (enemy.type===carrierType && !arrow.visited?.has(enemy)) continue;
+  if (arrow.hit.has(enemy)) continue;
+  if (arrow.block.has(enemy)) {
+   if (dist(enemy.type===regentType?regentCore(enemy):enemy,arrow) >= radius) arrow.block.delete(enemy);
    continue;
   }
-  const entry = recallContact(enemy,from,a,radius);
+  const entry = recallContact(enemy,from,arrow,radius);
   if (entry !== null) contacts.push({enemy, entry});
  }
  contacts.sort((left, right) => left.entry - right.entry);
  for (const {enemy} of contacts) {
   // An earlier mark on this segment may already have killed this target.
   if (enemy.hp <= 0) continue;
-  a.hit.add(enemy);
+  arrow.hit.add(enemy);
   if(enemy.type===regentType && enemy.shieldUntil>t){arrowImpact(enemy,'echo');continue;}
   if(!longLine){
    const canCrush=has(moduleEffects.crush),crush=canCrush && a.crushHits>0;
-   const amount=(arrowTypes[voyageArrow].recallDamage+level(15)+Math.floor((a.energy??0)/2)+(crush?2:0))*(has(20)?2:1);
+   const amount=(arrowTypes[voyageArrow].recallDamage+level(15)+Math.floor((arrow.energy??0)/2)+(crush?2:0))*(has(20)?2:1);
    const before=enemy.hp;
-   damage(enemy, amount, fromX, fromY, 'return');
+   damage(enemy, amount, fromX, fromY, 'return',arrow);
    if(enemy.hp<before){
-    m.back++;if(a.deliberate)m.returnActive++;
+    m.back++;if(arrow.deliberate)m.returnActive++;
     if(canCrush)a.crushHits=(a.crushHits??0)+1;
     if(crush)recordModuleUse(moduleEffects.crush);
    }
-   detonateMark(enemy,true);
+   detonateMark(enemy,true,arrow);
   }
   if(enemy.hp>0 && !a.returnCutUsed && has(moduleEffects.returnCut)){
    const cut=interruptTarget(enemy);
-   if(cut){a.returnCutUsed=true;recordModuleUse(moduleEffects.returnCut);interruptCharge(cut,false,true);}
+   if(cut){a.returnCutUsed=true;recordModuleUse(moduleEffects.returnCut);interruptCharge(cut,false,true,arrow);}
   }
  }
 }
@@ -317,12 +364,12 @@ function pullEnemy(enemy,target,distance){
  move(to,target,distance);
  slideAlongWall(enemy,to.x-enemy.x,to.y-enemy.y,wall);
 }
-function interruptCharge(enemy,fromMark,fromReturn=false){
+function interruptCharge(enemy,fromMark,fromReturn=false,arrow=a){
  if(fromMark)recordModuleUse(moduleEffects.markCut);
  if(has(moduleEffects.cutJump))recordModuleUse(moduleEffects.cutJump);
  enemy.charge=false;enemy.immune=t+3;fast=t+1;m.breaks++;
  if(has(moduleEffects.releaseEnergy)){
-  a.energy=Math.min(maxEnergy,(a.energy??0)+2);recordModuleUse(moduleEffects.releaseEnergy);
+  arrow.energy=Math.min(maxEnergy,(arrow.energy??0)+2);recordModuleUse(moduleEffects.releaseEnergy);
  }
  if(has(moduleEffects.silence)){
   const cleared=shots.filter(shot=>dist(enemy,shot)<=2.5).sort((l,r)=>dist(enemy,l)-dist(enemy,r)).slice(0,4);
@@ -378,7 +425,7 @@ function consumeMark(enemy){
  enemy.knot=0;delete enemy.etch;delete enemy.avalancheAt;delete enemy.avalancheDamage;
  return etch;
 }
-function detonateMark(enemy,returning){
+function detonateMark(enemy,returning,arrow=a){
  if(!(enemy.knot>t) || enemy.shieldUntil>t)return;
  if(!returning)recordModuleUse(moduleEffects.jumpMark);
  const etch=consumeMark(enemy);
@@ -389,7 +436,7 @@ function detonateMark(enemy,returning){
   a.restUsed=true;(enemy.rests??=[]).push(t+2);playLegend(moduleEffects.rest,enemy);
  }
  const cut=enemy.hp>0 && has(moduleEffects.markCut) && interruptTarget(enemy);
- if(cut)interruptCharge(cut,true);
+ if(cut)interruptCharge(cut,true,false,arrow);
  if(enemy.hp>0)loseEnemyHealth(enemy,2+etch+(returning && has(10) && a.knots>1?2:0));
  fx.push({x:enemy.x,y:enemy.y,msg:'引爆标记',end:t+.55});
  if(has(4)){
@@ -458,7 +505,7 @@ function loseEnemyHealth(enemy,amount){
   }
  }
 }
-function damage(e,d,x,y,kind='hit'){
+function damage(e,d,x,y,kind='hit',arrow=null){
  if(e.prism || e.pillar){arrowImpact(e,'echo');return;}
  if(e.type===regentType && kind!=='return' && !behindRegent(e,{x,y})){
   e.shieldFlash=t+.23;arrowImpact({x:e.x,y:e.y+.67,type:regentType},'echo');return;
@@ -473,8 +520,25 @@ function damage(e,d,x,y,kind='hit'){
  if(e.type===4&&Math.cos(Math.atan2(y-e.y,x-e.x)-e.angle)>.25)d--;
  if(e.expose>t){d+=2;e.expose=0}
  if(e.breach>t)d+=1;
- arrowImpact(e,kind);
- loseEnemyHealth(e,Math.max(1,d));
+ const other=twinArrow && arrow && (arrow===a?twinArrow:a);
+ const cross=other && has(moduleEffects.cross);
+ const merge=other && kind==='return' && has(moduleEffects.merge);
+ const paired=cross && other.crossPending?.has(e);
+ const joined=merge && other.returnDamaged?.has(e) && !arrow.returnDamaged?.has(e);
+ const before=e.hp;
+ arrowImpact(e,kind,arrow??a);
+ loseEnemyHealth(e,Math.max(1,d)+(paired?1:0)+(joined?3:0));
+ if(other && e.hp<before){
+  if(cross){
+   if(paired){
+    other.crossPending.delete(e);m.crossHits=(m.crossHits??0)+1;recordModuleUse(moduleEffects.cross);
+   }else (arrow.crossPending??=new Set()).add(e);
+  }
+  if(merge){
+   (arrow.returnDamaged??=new Set()).add(e);
+   if(joined){m.mergeHits=(m.mergeHits??0)+1;recordModuleUse(moduleEffects.merge);fx.push({x:e.x,y:e.y,msg:'合流 +3',end:t+.45});}
+  }
+ }
  if(e.hp>0){
   const heading=Math.atan2(e.y-y,e.x-x);
   if(!e.bay && [0,1,3,4].includes(e.type)){
@@ -483,61 +547,66 @@ function damage(e,d,x,y,kind='hit'){
   }else e.recoilAngle=heading;
  }
 }
-function strikeOutbound(enemy,primary,impactFrom){
- const hop=(a.hops??0)+1;
- const boost=primary && a.power;
- const base=2+level(12)+(has(19)?2:0);
- const firstBonus=primary && a.first && a.resonant?2:0;
- const hullBonus=primary && enemy.type===carrierType && a.last?.bay?2:0;
- const pursuit=primary && !a.first && has(moduleEffects.pursuit) && Math.hypot(enemy.x-a.fromX,enemy.y-a.fromY)>=3-1e-9;
+function volleyFirst(arrow){return arrow.first && (!twinArrow || !a.firstStrikeUsed);}
+function strikeOutbound(enemy,primary,impactFrom,arrow=a){
+ const hop=(arrow.hops??0)+1;
+ const boost=primary && arrow.power;
+ const base=arrowTypes[voyageArrow].outDamage+level(12)+(has(19)?2:0);
+ const firstBonus=primary && volleyFirst(arrow) && arrow.resonant?2:0;
+ const hullBonus=primary && enemy.type===carrierType && arrow.last?.bay?2:0;
+ const pursuit=primary && !arrow.first && has(moduleEffects.pursuit) && Math.hypot(enemy.x-arrow.fromX,enemy.y-arrow.fromY)>=3-1e-9;
  if(pursuit)recordModuleUse(moduleEffects.pursuit);
  const amount=base*(boost?2:1)+firstBonus+hullBonus+Number(pursuit)-(hop>=5?1:0);
  const origin=enemy.type===regentType && impactFrom;
- damage(enemy,Math.max(1,amount),origin?origin.x:a.fromX??p.x,origin?origin.y:a.fromY??p.y,boost?'boost':'hit');
- a.energy=Math.min(maxEnergy,(a.energy??0)+1);
+ const wasAlive=enemy.hp>0;
+ damage(enemy,Math.max(1,amount),origin?origin.x:arrow.fromX??p.x,origin?origin.y:arrow.fromY??p.y,boost?'boost':'hit',arrow);
+ if(wasAlive && enemy.hp<=0 && has(moduleEffects.momentum))arrow.momentum=true;
+ arrow.energy=Math.min(maxEnergy,(arrow.energy??0)+1);
  if(primary){
-  a.hops=hop;
-  sound.hop(hop,a.energy);
+  arrow.hops=hop;
+  sound.hop(hop,arrow.energy);
   if(boost)hitstopRemaining=Math.max(hitstopRemaining,.05);
  }
 }
-function hit(impactFrom=a){
- const e=a.goal;
+function hit(impactFrom=a,arrow=a){
+ const e=arrow.goal;
  if(e.pillar){
-  a.last=e;a.fromX=a.x;a.fromY=a.y;a.visited.add(e);seekNextTarget();return;
+  arrow.last=e;arrow.fromX=arrow.x;arrow.fromY=arrow.y;arrow.visited.add(e);seekNextTarget(arrow);return;
  }
  const open=!e.prism && !(isFinalCore(e) && e.shieldUntil>t) && (e.type!==regentType || (behindRegent(e,impactFrom) && !(e.shieldUntil>t)));
- const cut=open && a.first && has(6) && interruptTarget(e);
+ const first=volleyFirst(arrow);
+ const cut=open && first && has(6) && interruptTarget(e);
  const ring=has(moduleEffects.everring) && m.ringBeat===2;
  if(has(moduleEffects.everring))m.ringBeat=((m.ringBeat??0)+1)%3;
- const chainBoost=!!(a.power || a.storedCutBoost || (cut && has(moduleEffects.cutJump)));
+ const chainBoost=!!(arrow.power || a.storedCutBoost || (cut && has(moduleEffects.cutJump)));
  const boost=chainBoost || ring;
- a.power=boost;a.storedCutBoost=false;
+ arrow.power=boost;a.storedCutBoost=false;
  if(open && !m.mainHit && !(e.shieldUntil>t)){m.mainHit=true;tuneEnemy(e);}
- strikeOutbound(e,true,impactFrom);
- if(open && a.first && has(moduleEffects.openingBeat)){
-  a.energy=Math.min(maxEnergy,a.energy+1);recordModuleUse(moduleEffects.openingBeat);
+ strikeOutbound(e,true,impactFrom,arrow);
+ if(twinArrow && open && first)a.firstStrikeUsed=true;
+ if(open && first && has(moduleEffects.openingBeat)){
+  arrow.energy=Math.min(maxEnergy,arrow.energy+1);recordModuleUse(moduleEffects.openingBeat);
  }
- if(ring){a.energy=Math.min(maxEnergy,a.energy+2);m.lastRing=t;playLegend(moduleEffects.everring,e);}
- if(e===a.last && a.reboundUsed)recordModuleUse(moduleEffects.rebound);
+ if(ring){arrow.energy=Math.min(maxEnergy,arrow.energy+2);m.lastRing=t;playLegend(moduleEffects.everring,e);}
+ if(e===arrow.last && a.reboundUsed)recordModuleUse(moduleEffects.rebound);
  if(open && has(3) && !((e.type===regentType || isFinalCore(e)) && e.shieldUntil>t)){
   markEnemy(e,true);
-  if(a.first && has(moduleEffects.sideMark) && !(e.shieldUntil>t)){
+  if(first && has(moduleEffects.sideMark) && !(e.shieldUntil>t)){
    const other=nearest(e,live().filter(enemy=>enemy!==e && !enemy.prism && !(enemy.shieldUntil>t) && dist(e,enemy)<=2 &&
     (enemy.type!==regentType || behindRegent(enemy,e))));
    if(other){markEnemy(other);recordModuleUse(moduleEffects.sideMark);}
   }
  }
- if(cut && !(isFinalCore(cut) && cut.shieldUntil>t))interruptCharge(cut,false);
- if(open && a.first && a.resonant)ringBell(e);
- if(open && boost && has(moduleEffects.jumpMark))detonateMark(e,false);
- if(open && has(moduleEffects.split) && (boost || (a.first && a.resonant)))splitArrow(e);
- a.pierce=boost&&e.hp<=0&&has(9);a.fromX=a.x;a.fromY=a.y;a.visited.add(e);
+ if(cut && !(isFinalCore(cut) && cut.shieldUntil>t))interruptCharge(cut,false,false,arrow);
+ if(open && first && arrow.resonant)ringBell(e);
+ if(open && boost && has(moduleEffects.jumpMark))detonateMark(e,false,arrow);
+ if(open && has(moduleEffects.split) && (boost || (first && arrow.resonant)))splitArrow(e);
+ arrow.pierce=boost&&e.hp<=0&&has(9);arrow.fromX=arrow.x;arrow.fromY=arrow.y;arrow.visited.add(e);
  if(boost)m.boosts++;
  // Everring counts all main hits. Its own pulse still counts towards three different targets.
- if(chainBoost)a.chain.clear();
- else if(has(0)){if(a.chain.has(e))a.chain.clear();a.chain.add(e)}
- a.power=!!a.storedCutBoost || (!chainBoost&&a.chain.size===3);a.first=false;a.last=e;seekNextTarget()
+ if(chainBoost)arrow.chain.clear();
+ else if(has(0)){if(arrow.chain.has(e))arrow.chain.clear();arrow.chain.add(e)}
+ arrow.power=(!twinArrow && !!a.storedCutBoost) || (!chainBoost&&arrow.chain.size===3);arrow.first=false;arrow.last=e;seekNextTarget(arrow)
 }
 function hurt(){if(!training && t>=inv){m.hurt++;sound.play('hurt');p.hp-=has(19)?2:1;p.hurtAt=t;inv=t+.85}}
 
@@ -639,11 +708,62 @@ function movePilot(dt,speed){
  const dx=x/norm*speed*dt,dy=y/norm*speed*dt,wall=!doorway && mirrorWallAt(t,wallPilotMargin);
  if(wall)slideAlongWall(p,dx,dy,wall);
  else{p.x+=dx;p.y+=dy;}
- p.x=Math.max(.45,Math.min(15.55,p.x));
- p.y=Math.max(.45,Math.min(9.55,p.y));
- if(!doorway && n===carrierRoom)p.y=Math.max(carrierDeckEdge,p.y);
- if(!doorway && n===4&&(p.y<4||p.y>6)&&Math.abs(p.x-8)<.55)p.x=x>0?7.44:x<0?8.56:(p.x<8?7.44:8.56);
+ constrainPilot(p,x);
  return x!==0 || y!==0;
+}
+function constrainPilot(point,directionX=0){
+ point.x=Math.max(.45,Math.min(15.55,point.x));
+ point.y=Math.max(.45,Math.min(9.55,point.y));
+ if(!doorway && n===carrierRoom)point.y=Math.max(carrierDeckEdge,point.y);
+ if(!doorway && n===4 && (point.y<4 || point.y>6) && Math.abs(point.x-8)<.55){
+  point.x=directionX>0?7.44:directionX<0?8.56:(point.x<8?7.44:8.56);
+ }
+}
+function swapTargetVisible(){
+ return phase==='play' && !training && voyageArrow==='标准' && has(moduleEffects.swap) && a.state==='wait';
+}
+function swapLandingClear(){
+ const spot={x:a.x,y:a.y};
+ constrainPilot(spot);
+ const wall=mirrorWallAt(t,wallPilotMargin);
+ if(wall)pushOutsideWall(spot,wall);
+ return dist(spot,a)<1e-8;
+}
+function swapWithArrow(){
+ if(!swapTargetVisible() || (m.swapReady??0)>t+1e-9 || !swapLandingClear())return;
+ const x=p.x,y=p.y;
+ p.x=a.x;p.y=a.y;a.x=x;a.y=y;
+ // The teleport has no flight segment. The next jump starts from the pilot's old position.
+ a.fromX=x;a.fromY=y;a.newTrace=true;
+ seekNextTarget(a);
+ inv=Math.max(inv,t+swapProtection);
+ m.swapReady=t+swapCooldown;m.swaps=(m.swaps??0)+1;recordModuleUse(moduleEffects.swap);
+ fx.push({x:p.x,y:p.y,msg:'换位',end:t+.4});sound.play('swap');
+ writeVoyage();
+}
+function stepArrow(arrow,dt,wall){
+ if(arrow.state==='hand'){arrow.x=p.x;arrow.y=p.y;}
+ else if(arrow.state==='back'){
+  const travel=recallSpeed(arrow)*dt,oldX=arrow.x,oldY=arrow.y;
+  const home=wall?stepMirrorRecall(arrow,p,wall,travel,(x,y)=>{
+   arrow.heading=Math.atan2(arrow.y-y,arrow.x-x);recordArrowWake(x,y,dt,false,arrow);hitReturningEnemies(x,y,arrow);
+  }):flyArrow(p,travel,dt,null,arrow);
+  if(!wall)hitReturningEnemies(oldX,oldY,arrow);
+  if(home)catchArrow(arrow);
+ }else{
+  if(wall)pushOutsideWall(arrow,wall);
+  if(!arrow.goal||arrow.goal.hp<=0)seekNextTarget(arrow);
+  if(arrow.goal){
+   const from={x:arrow.x,y:arrow.y},aim=outboundAim(arrow.goal,arrow);
+   const quickdraw=volleyFirst(arrow) && has(moduleEffects.quickdraw) && interruptTarget(arrow.goal);
+   if(quickdraw)recordModuleUse(moduleEffects.quickdraw);
+   const arrived=flyArrow(aim,(outboundPowered(arrow)?20:10)*arrowTypes[voyageArrow].speedScale*(1+.2*level(13))*(arrow.resonant?1.3:1)*(quickdraw?1.4:1)*dt,dt,wall,arrow);
+   if(arrow.goal && arrow.pierce){let victim=live().find(e=>e!==arrow.goal&&e!==arrow.last&&!e.prism&&dist(arrow,e)<.5 && (!wall||wallEntry(arrow,e,wall)===null));if(victim){strikeOutbound(victim,false,from,arrow);arrow.pierce=false}}
+   if(arrived)hit(from,arrow)
+  }else arrow.state='wait'
+  // 失真 · 静默: the arrow cannot hover, so an empty search sends it straight home.
+  if(arrow.state==='wait'&&has(20))recall(false,arrow);
+ }
 }
 function tick(dt){
  // Hitstop holds the battlefield still. The player's 150 ms input window keeps running.
@@ -698,27 +818,13 @@ shots=shots.filter(b=>{
  b.x=next.x;b.y=next.y;if(dist(b,p)<.42){hurt();return false}return b.x>0&&b.x<16&&b.y>0&&b.y<10;
 });
 
-if(a.state==='hand'){a.x=p.x;a.y=p.y;if(keys.has(' '))launch()}
-else if(a.state==='back'){
- const travel=recallSpeed()*dt,oldX=a.x,oldY=a.y;
- const home=wall?stepMirrorRecall(a,p,wall,travel,(x,y)=>{
-  a.heading=Math.atan2(a.y-y,a.x-x);recordArrowWake(x,y,dt,false);hitReturningEnemies(x,y);
- }):flyArrow(p,travel,dt);
- if(!wall)hitReturningEnemies(oldX,oldY);
- if(home)catchArrow();
+if(arrowsHome()){
+ a.x=p.x;a.y=p.y;
+ if(twinArrow){twinArrow.x=p.x;twinArrow.y=p.y;}
+ if(keys.has(' '))launch();
 }else{
- if(wall)pushOutsideWall(a,wall);
- if(!a.goal||a.goal.hp<=0)seekNextTarget();
- if(a.goal){
-  const from={x:a.x,y:a.y},aim=outboundAim(a.goal,a);
-  const quickdraw=a.first && has(moduleEffects.quickdraw) && interruptTarget(a.goal);
-  if(quickdraw)recordModuleUse(moduleEffects.quickdraw);
-  const arrived=flyArrow(aim,(outboundPowered()?20:10)*arrowTypes[voyageArrow].speedScale*(1+.2*level(13))*(a.resonant?1.3:1)*(quickdraw?1.4:1)*dt,dt,wall);
-  if(a.goal && a.pierce){let victim=live().find(e=>e!==a.goal&&e!==a.last&&!e.prism&&dist(a,e)<.5 && (!wall||wallEntry(a,e,wall)===null));if(victim){strikeOutbound(victim,false,from);a.pierce=false}}
-  if(arrived)hit(from)
- }else a.state='wait'
- // 失真 · 静默: the arrow cannot hover, so an empty search sends it straight home.
- if(a.state==='wait'&&has(20))recall(false);
+ stepArrow(a,dt,wall);
+ if(twinArrow)stepArrow(twinArrow,dt,wall);
 }
 fx=fx.filter(f=>f.end>t);
 if(training){tickTraining();return;}
@@ -740,7 +846,8 @@ function draw(effectTime=t) {
 }
 function input(k,on,eventTime,manual=true){
  // A press between two display frames belongs to its own simulation step.
- if(k===' ' && phase==='play' && eventTime>prev)advanceScene(eventTime);
+ if((k===' ' || (k==='e' && on)) && phase==='play' && eventTime>prev)advanceScene(eventTime);
+ if(k==='e'){if(on)swapWithArrow();return;}
  if(on){
   if(phase!=='play' && phase!=='hub')return;
   if(k===' ' && phase==='hub'){useNearbyDoor();return;}
@@ -750,7 +857,8 @@ function input(k,on,eventTime,manual=true){
 }
 onkeydown=e=>{
  const k=e.key.toLowerCase();
- if((phase!=='play' && phase!=='hub') || ![' ','w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k))return;
+ if((phase!=='play' && phase!=='hub') || ![' ','e','w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k))return;
+ if(k==='e' && (!has(moduleEffects.swap) || phase!=='play' || e.ctrlKey || e.metaKey || e.altKey))return;
  if(k===' ' && e.target.closest?.('button:not([data-k])'))return;
  e.preventDefault();
  if(!e.repeat)input(k,true,e.timeStamp);

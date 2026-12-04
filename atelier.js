@@ -124,11 +124,11 @@ function drawPilot(moving=keys.size>Number(keys.has(' '))) {
   if(inv>t)ctx.globalAlpha=Math.floor(t*12)%2?.58:.92;
   sprite(frame,p.x,p.y,1.53,0,pilotFacingLeft);ctx.restore();
 }
-function drawWhistleArrow() {
+function drawWhistleArrow(arrow=a) {
   const heavy=voyageArrow==='重鸣';
   if(has(moduleEffects.everring)){
-    const hand=a.state==='hand',x=hand?p.x:a.x,y=hand?p.y+.55:a.y;
-    const heading=hand?-Math.PI/2:a.heading,dx=Math.cos(heading),dy=Math.sin(heading);
+    const hand=arrow.state==='hand',x=hand?p.x:arrow.x,y=hand?p.y+.55:arrow.y;
+    const heading=hand?-Math.PI/2:arrow.heading,dx=Math.cos(heading),dy=Math.sin(heading);
     const beat=m.ringBeat??0,flashed=t-(m.lastRing??-1)<.23;
     for(let i=0;i<3;i++){
       const tail=hand?0:.27+i*.11,across=hand?(i-1)*.14:0;
@@ -137,20 +137,24 @@ function drawWhistleArrow() {
       ctx.fillRect(snap(lx-.045),snap(ly-.045),.09,.09);
     }
   }
-  if(a.state==='hand'){
-    if(inCatchWindow())dial(p.x,p.y,.43+.18*a.catchRemaining/perfectCatchWindow,'#ffe5a2');
+  if(arrow.state==='hand'){
+    if(arrow===a && inCatchWindow())dial(p.x,p.y,.43+.18*arrow.catchRemaining/perfectCatchWindow,'#ffe5a2');
     ctx.save();screenAxes();
-    sprite(11,p.x+(pilotFacingLeft?-.29:.29),p.y+.15,heavy?.45:.34,pilotFacingLeft?-2.56:-.58);
+    sprite(11,p.x+(pilotFacingLeft?-.29:.29)*(arrow===twinArrow?-1:1),p.y+.15,heavy?.45:.34,pilotFacingLeft?-2.56:-.58);
     ctx.restore();return;
   }
-  const angle=Math.round(a.heading*16/Math.PI)*Math.PI/16, powered=a.state==='out'&&outboundPowered();
-  sprite(11,a.x,a.y,(powered?.61:.48)*(heavy?1.3:1),angle);
+  const angle=Math.round(arrow.heading*16/Math.PI)*Math.PI/16, powered=arrow.state==='out'&&outboundPowered(arrow);
+  sprite(11,arrow.x,arrow.y,(powered?.61:.48)*(heavy?1.3:1),angle);
+  if(arrow===twinArrow){
+    const dx=Math.cos(angle),dy=Math.sin(angle);
+    pixelLine(arrow.x-.28*dx,arrow.y-.28*dy,arrow.x,arrow.y,'#9bffeb',2);
+  }
   if(heavy){
     const dx=Math.cos(angle),dy=Math.sin(angle);
-    pixelLine(a.x-.13*dx+.1*dy,a.y-.13*dy-.1*dx,a.x-.13*dx-.1*dy,a.y-.13*dy+.1*dx,'#ffe19b',2);
+    pixelLine(arrow.x-.13*dx+.1*dy,arrow.y-.13*dy-.1*dx,arrow.x-.13*dx-.1*dy,arrow.y-.13*dy+.1*dx,'#ffe19b',2);
   }
-  if(a.hops>=3){
-    caption('×'+a.hops,a.x,a.y-.39,.25,a.energy>=6?'#ffe79a':'#ffc4a0');
+  if(arrow.hops>=3){
+    caption('×'+arrow.hops,arrow.x,arrow.y-.39,.25,arrow.energy>=6?'#ffe79a':'#ffc4a0');
   }
 }
 function enemyBolt(b) {
@@ -223,7 +227,7 @@ function segmentDistance(point,from,to) {
   const u=length?Math.max(0,Math.min(1,((point.x-from.x)*dx+(point.y-from.y)*dy)/length)):0;
   return Math.hypot(point.x-from.x-u*dx,point.y-from.y-u*dy);
 }
-function drawChainGuides(target) {
+function drawChainGuides(target,arrow=a) {
   if(!preferences.hints)return;
   const reach=jumpReach(false),standing=live(true),wall=mirrorWallAt(t,wallArrowMargin);
   ctx.save();ctx.setLineDash([.12,.16]);ctx.lineWidth=1/pixelsPerUnit;
@@ -241,24 +245,24 @@ function drawChainGuides(target) {
       }
       frontier=reached;
     }
-  }else if(a.state==='out'||a.state==='wait'||((wall || voyageArrow==='重鸣') && a.state==='back')){
-    const points=wall?mirrorRecallPreview():[a,p];
-    const sweep=a.state==='back'?a.returnRadius:recallRadius();
-    ctx.beginPath();ctx.moveTo(a.x,a.y);for(const point of points.slice(1))ctx.lineTo(point.x,point.y);
+  }else if(arrow.state==='out'||arrow.state==='wait'||((wall || voyageArrow!=='标准') && arrow.state==='back')){
+    const points=wall?mirrorRecallPreview(arrow):[arrow,p];
+    const sweep=arrow.state==='back'?arrow.returnRadius:recallRadius();
+    ctx.beginPath();ctx.moveTo(arrow.x,arrow.y);for(const point of points.slice(1))ctx.lineTo(point.x,point.y);
     if(voyageArrow==='重鸣' && !has(18)){
       ctx.save();ctx.setLineDash([]);ctx.lineJoin='round';ctx.lineWidth=2*sweep;ctx.strokeStyle='#ffcf7c16';ctx.stroke();ctx.restore();
     }
-    ctx.strokeStyle='#ffa59270';ctx.stroke();
+    ctx.strokeStyle=arrow===twinArrow?'#91efdfad':'#ffa59288';ctx.stroke();
     for(const e of standing){
-      if(e.pillar || has(18) || (e.type===carrierType && !a.visited?.has(e)) || !mirrorGuideHits(e,points,sweep))continue;
+      if(e.pillar || has(18) || (e.type===carrierType && !arrow.visited?.has(e)) || !mirrorGuideHits(e,points,sweep,arrow))continue;
       const spot=e.type===regentType?regentCore(e):e;
-      dial(spot.x,spot.y,e.type===regentType?.41:enemySize(e)*.48+.14,'#ffa592');
+      dial(spot.x,spot.y,e.type===regentType?.41:enemySize(e)*.48+(arrow===twinArrow?.21:.14),arrow===twinArrow?'#91efdf':'#ffa592');
     }
   }
   ctx.restore();
-  if(a.state==='wait'){
-    dial(a.x,a.y,.3+.12*Math.sin(t*9),'#ffd366');
-    if(hoverBoostReady())dial(a.x,a.y,.5,'#fff3bf');
+  if(arrow.state==='wait'){
+    dial(arrow.x,arrow.y,.3+.12*Math.sin(t*9),'#ffd366');
+    if(hoverBoostReady(arrow))dial(arrow.x,arrow.y,.5,'#fff3bf');
   }
 }
 function paintCombat(effectTime) {
@@ -281,8 +285,10 @@ function paintCombat(effectTime) {
     ctx.restore();
   }
   if(training)drawTrainingPosition();
-  const target=a.state==='hand'?firstTarget():null;
+  const target=arrowsHome()?firstTarget():null;
+  const twinTarget=twinArrow && target?firstTarget(target):null;
   drawChainGuides(target);
+  if(twinArrow)drawChainGuides(twinTarget,twinArrow);
   if(boss?.type===carrierType && boss.charge && boss.action==='装配'){
     const color=canInterrupt(boss)?'#eabc72':'#789699';
     for(const bee of live().filter(e=>e.bay)){
@@ -301,6 +307,7 @@ function paintCombat(effectTime) {
     if(elite)dial(e.x,e.y,r,e.elite?'#d9a85c':'#6a9eac');
     if(e.shieldUntil>t)dial(e.x,e.y,r+.2,Math.floor(t*10)%2?'#fff2d6':'#8fd3ff');
     if(e.breach>t)dial(e.x,e.y,r+.16,'#ff7582');
+    if(e===twinTarget)dial(e.x,e.y,r+.19,'#91efdf');
     if(e===target)dial(e.x,e.y,r+.11,'#deb56d');
     if(e.knot>t)dial(e.x,e.y,r+.04,'#92ffe3');
     if(e.tunedUntil>t){
@@ -318,7 +325,10 @@ function paintCombat(effectTime) {
     }
     drawEnemyStatus(e,elite,r);
   }
-  drawPilot();drawArrowWake(effectTime);drawWhistleArrow();drawArrowImpacts(effectTime);
+  drawPilot();drawArrowWake(effectTime);
+  if(twinArrow)drawArrowWake(effectTime,twinWake);
+  drawWhistleArrow();if(twinArrow)drawWhistleArrow(twinArrow);
+  drawArrowImpacts(effectTime);
   for(const b of shots)enemyBolt(b);
   for(const f of fx){
     caption(f.msg,f.x,f.y-.62,Math.max(.27,12/arcadeView.cssUnit),'#ffdb8a');

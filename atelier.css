@@ -116,6 +116,18 @@ body[data-phase="paused"] #pause span { clip-path: polygon(0 0,100% 50%,0 100%);
   transform: scaleX(var(--deck-x,1));
 }
 #battlefield { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+#swap-arrow {
+  position: absolute; z-index: 1; transform: translate(-50%,-50%); width: 44px; height: 44px;
+  border: 0; padding: 0; background: transparent; color: var(--mint); touch-action: none;
+}
+#swap-arrow::before {
+  content: ""; position: absolute; inset: 9px; border: 2px dashed currentColor; border-radius: 50%;
+}
+#swap-arrow span {
+  position: absolute; top: 80%; left: 50%; transform: translateX(-50%); padding: 1px 4px;
+  white-space: nowrap; background: #171428ed; font: 700 12px var(--body-type);
+}
+#swap-arrow:disabled { color: #b4a8c4; }
 #room-doors { position: absolute; inset: 0; pointer-events: none; }
 .room-door {
   --signal: #8ff7d4;

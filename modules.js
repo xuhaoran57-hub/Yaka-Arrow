@@ -1,7 +1,7 @@
 // The row index is the permanent save ID. Draft pools contain only implemented cards.
 const moduleCatalog = [
   ['跃频','common','root',[0],'连续命中 3 个不同敌人，下一跳双速、双伤。'],
-  ['远渡','common','branch',[0],'强化跳搜索半径由 4 格增至 8 格。'],
+  ['远渡','common','branch',[0],'强化跳搜索半径增至 8 格。'],
   ['择新','common','branch',[0],'优先续跳到此次出手尚未命中的敌人。'],
   ['标频','common','root',[3],'去程标记 5 秒，回程引爆额外造成 2 点伤害。'],
   ['余震','rare','branch',[3],'引爆标记对 2 身宽内其他敌人造成 2 点伤害。'],
@@ -52,9 +52,9 @@ const moduleCatalog = [
   ['夺拍','legendary','dual',[6,0],'每舱带一次强化出发，成功打断即把强化储备补至三次。'],
   ['封签','rare','dual',[3,6],'打断时给目标与 2 格内最多两名其他敌人挂标。'],
   ['休止符','legendary','dual',[3,6],'每趟主箭首次引爆挂符 2 秒。期间打断该目标立即追加 8 点，自然到期追加 4 点。'],
-  ['借势','common','exclusive',[],'去程击破敌人后，紧接的一跳搜索半径 +2 格。','标准'],
-  ['换位','rare','exclusive',[],'点按悬停箭或按 E 与箭换位，无敌 0.2 秒，冷却 4 秒。','标准'],
-  ['交错','common','exclusive',[],'两支箭先后命中同一目标时，第二击 +1 伤害。','双生'],
+  ['借势','common','exclusive',[],'主箭去程直击击破敌人后，下一次续跳搜索半径 +2 格。','标准'],
+  ['换位','rare','exclusive',[],'悬停时按 E 或点箭与它换位，无敌 0.2 秒，冷却 4 秒。','标准'],
+  ['交错','common','exclusive',[],'同趟两箭各直击同一目标一次，配成一对时第二击伤害 +1。','双生'],
   ['合流','rare','exclusive',[],'两支箭的回程都扫中同一目标时追加 3 伤害，每目标每趟一次。','双生'],
   ['压舱','common','exclusive',[],'松手召回时，本趟回程弹速 +25%。悬停时松手也生效。','重鸣'],
   ['重碾','rare','exclusive',[],'同趟回程伤到的第二名及以后敌人，各多受 2 点直接伤害。','重鸣'],
@@ -65,17 +65,17 @@ const moduleCatalog = [
 const moduleEffects={jumpMark:22,cutJump:23,markCut:24,split:25,avalanche:26,tune:27,
   pursuit:29,hoverBoost:31,sideMark:36,rewrite:37,releaseEnergy:41,silence:42,
   rebound:30,everring:33,etch:35,aftermark:39,quickdraw:40,bell:45,
-  openingBeat:28,longMark:34,returnCut:43,seal:50,rest:51,ballast:56,crush:57};
+  openingBeat:28,longMark:34,returnCut:43,seal:50,rest:51,momentum:52,swap:53,cross:54,merge:55,ballast:56,crush:57};
 const tuningIds=[28,34,43,50,51];
 const tuningPrice={common:30,rare:60,legendary:120};
 const validTunings=ids=>Array.isArray(ids) && ids.length<=tuningIds.length &&
   new Set(ids).size===ids.length && ids.every(id=>tuningIds.includes(id));
 const cards=moduleCatalog.filter(card=>card.id<22 || Object.values(moduleEffects).includes(card.id));
 const dockUnlocks=new Set([30,33,35,39,40,45]);
-const standardCards=cards.filter(card=>!card.arrow && !tuningIds.includes(card.id));
-const outerCards=standardCards.filter(card=>!dockUnlocks.has(card.id));
+const sharedCards=cards.filter(card=>!card.arrow && !tuningIds.includes(card.id));
+const sharedOuterCards=sharedCards.filter(card=>!dockUnlocks.has(card.id));
 function sectorCards(sector,tunings=[],arrow='标准'){
-  if(!tunings.length && arrow==='标准')return sector===0?outerCards:standardCards;
+  if(!tunings.length && !arrow)return sector===0?sharedOuterCards:sharedCards;
   return cards.filter(card=>(!card.arrow || card.arrow===arrow) && (sector!==0 || !dockUnlocks.has(card.id)) &&
     (!tuningIds.includes(card.id) || tunings.includes(card.id)));
 }
@@ -92,7 +92,9 @@ const cardCombos=[...dualLegendCombos,[31,25,'悬停蓄鸣后召回，下一次�
   [30,33,'回旋的折返命中也计入永鸣，孤立目标可以连续积两拍。'],
   [37,39,'复写补上的标记可供终刻消耗，延迟伤害由 5 点提高到 8 点。'],
   [40,45,'抢拍缩短飞向蓄力目标的时间，首击打断即可敲响寂静钟。'],
-  [24,51,'引爆蓄力目标时，标截可立刻兑现休止符的 8 点追加伤害。']];
+  [24,51,'引爆蓄力目标时，标截可立刻兑现休止符的 8 点追加伤害。'],
+  [5,55,'扩幅同时加宽两条回程，让合流更容易扫中同一目标。'],
+  [29,52,'借势把续跳连到更远的敌人，达到 3 格时追击加 1 伤害。']];
 function combosWith(id,build){
   return cardCombos.filter(([left,right])=>(id===left && build.includes(right)) || (id===right && build.includes(left)));
 }
@@ -107,9 +109,9 @@ function canTakeModule(card,build,arrow='标准',upgrade=false){
   if(card.kind!=='root' && !card.roots.every(root=>build.includes(root)))return false;
   // Long Line disables recall detonations. Jump Mark can still start one outbound.
   const recallLegends=[26,39,51];
-  if(build.includes(18) && (card.id===20 || card.id===47 || card.id===moduleEffects.crush ||
+  if(build.includes(18) && (card.id===20 || card.id===47 || card.id===moduleEffects.merge || card.id===moduleEffects.crush ||
      (recallLegends.includes(card.id) && !build.includes(moduleEffects.jumpMark))))return false;
-  if(card.id===18 && (build.includes(20) || build.includes(47) || build.includes(moduleEffects.crush) ||
+  if(card.id===18 && (build.includes(20) || build.includes(47) || build.includes(moduleEffects.merge) || build.includes(moduleEffects.crush) ||
      (!build.includes(moduleEffects.jumpMark) && recallLegends.some(id=>build.includes(id)))))return false;
   if((card.id===20 && (build.includes(31)||build.includes(53))) ||
      (build.includes(20) && (card.id===31||card.id===53)))return false;

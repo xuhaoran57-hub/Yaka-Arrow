@@ -33,7 +33,7 @@ const slotMessages={
 };
 function refreshHome(){
   const slot=readVoyage(),ready=slot.state==='ready';
-  if(ready)recoverCarrierVictory(slot.data);
+  if(ready)recoverArrowUnlocks(slot.data);
   Object.assign(meta,readMeta()??meta);
   $('#menu-load').disabled=!ready;
   const echoes=meta.echoes || meta.unlocked.length?' · 可用残响 '+meta.echoes:'';
@@ -132,8 +132,9 @@ document.addEventListener('keydown',event=>{
 window.addEventListener('storage',event=>{
   if(event.key===heavyArrowKey || event.key===null){
     carrierVictory=event.key===heavyArrowKey && event.newValue==='1';
-    if(phase==='smith')showSmith();
   }
+  if(event.key===twinArrowKey || event.key===null)outerVictory=event.key===twinArrowKey && event.newValue==='1';
+  if(phase==='smith' && (event.key===heavyArrowKey || event.key===twinArrowKey || event.key===null))showSmith();
   if(event.key===metaKey || event.key===null){
     Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[]});
     if(phase==='tuning'){showTuning();draw();}

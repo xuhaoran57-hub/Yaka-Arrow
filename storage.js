@@ -20,12 +20,12 @@ function changePreferences(values) {
 
 // Enemies are shared by targeting, chaining and return-hit bookkeeping. Persist their
 // indices so all these references point to the same restored enemy objects.
-const arrowTargets=['goal','last'], arrowGroups=['visited','chain','hit','block'];
-function packArrow() {
-  const arrow={...a};
+const arrowTargets=['goal','last'], arrowGroups=['visited','chain','hit','block','crossPending','returnDamaged'];
+function packArrow(flight=a) {
+  const arrow={...flight};
   const ids=new Map(es.map((enemy,i)=>[enemy,i]));
-  for(const key of arrowTargets)if(a[key]!=null)arrow[key]=ids.get(a[key]);
-  for(const key of arrowGroups)if(a[key])arrow[key]=Array.from(a[key],enemy=>ids.get(enemy));
+  for(const key of arrowTargets)if(flight[key]!=null)arrow[key]=ids.get(flight[key]);
+  for(const key of arrowGroups)if(flight[key])arrow[key]=Array.from(flight[key],enemy=>ids.get(enemy));
   return arrow;
 }
 function unpackArrow(stored,enemies) {
@@ -37,7 +37,7 @@ function unpackArrow(stored,enemies) {
 function captureVoyage() {
   const stage=doorway?'hub':pendingReward?'reward':'battle';
   const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,
-    sector,dockLayout,coreLayout,voyageTunings,voyageArrow,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
+    sector,dockLayout,coreLayout,voyageTunings,voyageArrow,standardExclusives,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
   if(stage==='hub'){
     data.hall={target:hall.target?.key??null,entering:hall.entering?.key??null,entryTime:hall.entryTime};
   }else if(stage==='reward'){
@@ -47,6 +47,7 @@ function captureVoyage() {
     data.encounter=encounter;
     data.battle={wave,reserve:waveReserve,mirror,inv,fast,catchStreak,resonanceUntil,hitstopRemaining,enemies:es,shots,arrow:packArrow(),metrics:m,fx,
       wake:arrowWake,bursts:arrowBursts,remainder:frameRemainder,endEffectTime};
+    if(twinArrow){data.battle.twinArrow=packArrow(twinArrow);data.battle.twinWake=twinWake;}
   }
   return data;
 }
@@ -60,7 +61,10 @@ function savedCoreLayout(data){
   const inTrial=data.sector===2 || (data.stage==='hub' && data.sector===1 && data.room===carrierRoom);
   return data.coreLayout??(inTrial?1:2);
 }
-function recoverCarrierVictory(data){
+function recoverArrowUnlocks(data){
+  const outerReceipt=data.stage==='hub' || (data.stage==='reward' && ['module','notice'].includes(data.reward.kind));
+  const pastOuter=data.sector>0 || (outerReceipt && data.room===sectorPlans[0].bossRoom && data.node===generateChart(data.seed,0).boss);
+  if((pastOuter || data.voyageArrow==='双生') && !knowsTwinArrow())rememberOuterVictory();
   const pastCarrier=data.sector>=2 || (data.sector===1 && data.room===carrierRoom && data.stage!=='battle');
   if((pastCarrier || data.voyageArrow==='重鸣') && !knowsHeavyArrow())rememberCarrierVictory();
 }
@@ -73,9 +77,9 @@ function validVoyage(data) {
   const list=(v,limit,valid)=>Array.isArray(v)&&v.length<=limit&&v.every(valid);
   if(!data || !validTunings(data.voyageTunings??[]))return false;
   const {voyageArrow:type='标准'}=data;
-  if(!Object.keys(arrowTypes).includes(type))return false;
+  if(!Object.keys(arrowTypes).includes(type) || (data.standardExclusives!==undefined && typeof data.standardExclusives!=='boolean'))return false;
   const allowed=id=>playableModuleIds.has(id) && (!moduleCatalog[id].arrow || moduleCatalog[id].arrow===type) &&
-    (!tuningIds.includes(id) || data.voyageTunings?.includes(id));
+    (moduleCatalog[id].arrow!=='标准' || data.standardExclusives===true) && (!tuningIds.includes(id) || data.voyageTunings?.includes(id));
   if(data.version!==2 || !positive(data.savedAt) || data.savedAt>8.64e15 ||
     (data.voyageId!==undefined && (typeof data.voyageId!=='string' || !data.voyageId.length || data.voyageId.length>80)) ||
     !uint(data.seed) || !uint(data.rng) || !positive(data.time) || !positive(data.elapsed) ||
@@ -161,7 +165,10 @@ function validVoyage(data) {
     !['hurt','fire','active','back','passive','returnActive','boosts','breaks'].every(k=>uint(b.metrics[k])) ||
     (b.metrics.mainHit!==undefined && typeof b.metrics.mainHit!=='boolean') ||
     (b.metrics.damage5!==undefined && !positive(b.metrics.damage5)) ||
-    ['coreShots','coreReturns','bellClears','pillarCrossings','restBreaks','restExpired'].some(k=>b.metrics[k]!==undefined && !uint(b.metrics[k])) ||
+    ['coreShots','coreReturns','bellClears','pillarCrossings','restBreaks','restExpired','crossHits','mergeHits','twinCasts','dividedCasts'].some(k=>b.metrics[k]!==undefined && !uint(b.metrics[k])) ||
+    (b.metrics.momentumLinks!==undefined && (!data.owned.includes(moduleEffects.momentum) || !uint(b.metrics.momentumLinks))) ||
+    (b.metrics.swaps!==undefined && (!data.owned.includes(moduleEffects.swap) || !uint(b.metrics.swaps))) ||
+    (b.metrics.swapReady!==undefined && (!data.owned.includes(moduleEffects.swap) || !positive(b.metrics.swapReady) || b.metrics.swapReady>data.time+swapCooldown+1e-8)) ||
     (b.metrics.ringBeat!==undefined && !between(b.metrics.ringBeat,0,2)) ||
     (b.metrics.lastRing!==undefined && (!positive(b.metrics.lastRing) || b.metrics.lastRing>data.time+1e-9)) ||
     (b.metrics.bellReady!==undefined && (!positive(b.metrics.bellReady) || b.metrics.bellReady>data.time+3+1e-8)) ||
@@ -231,27 +238,40 @@ function validVoyage(data) {
     if(!list(b.reserve,4,member))return false;
     if(b.reserve.length && (data.encounter.density<6||!waves[data.room][b.wave-1].support))return false;
   }
-  const arrow=b.arrow, enemyId=id=>index(id,b.enemies.length);
-  if(!point(arrow) || !['hand','out','wait','back'].includes(arrow.state) ||
-    !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
-    !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
-  if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
-    (arrow.ballast!==undefined && (arrow.ballast!==true || type!=='重鸣' || !data.owned.includes(moduleEffects.ballast))) ||
-    (arrow.crushHits!==undefined && (type!=='重鸣' || !data.owned.includes(moduleEffects.crush) || !between(arrow.crushHits,1,arrow.hit?.length??0))) ||
-    (arrow.pillarMask!==undefined && (data.sector!==finaleSector || !between(arrow.pillarMask,1,3) || !b.enemies.some(e=>e.pillar))) ||
-    (arrow.hops!==undefined&&!uint(arrow.hops)) ||
-    ['resonant','storedCutBoost','avalancheUsed','rewriteUsed','reboundUsed','aftermarkUsed','restUsed','returnCutUsed'].some(k=>arrow[k]!==undefined && typeof arrow[k]!=='boolean') ||
-    (arrow.waitSince!==undefined && (arrow.state!=='wait' || !positive(arrow.waitSince) || arrow.waitSince>data.time)) ||
-    (arrow.catchRemaining!==undefined&&(arrow.state!=='hand'||!positive(arrow.catchRemaining)||arrow.catchRemaining>perfectCatchWindow+1e-9)) ||
-    (b.catchStreak!==undefined&&!between(b.catchStreak,0,2)) ||
-    (b.resonanceUntil!==undefined&&(!positive(b.resonanceUntil)||b.resonanceUntil>data.time+3+1e-9)) ||
-    (b.hitstopRemaining!==undefined&&(!positive(b.hitstopRemaining)||b.hitstopRemaining>.06)))return false;
-  if(['out','wait'].includes(arrow.state) && (!Array.isArray(arrow.visited)||!Array.isArray(arrow.chain)))return false;
-  if(arrow.state==='back' && (!Array.isArray(arrow.hit)||!Array.isArray(arrow.block)||!positive(arrow.returnRadius)))return false;
-  if(arrow.state==='back' && type==='重鸣' && arrow.returnRadius!==recallRadius(data.owned,type))return false;
-  const bend=arrow.bend;
-  return bend==null || ([bend.start,bend.near,bend.far,bend.end].every(point) && list(bend.lengths,21,positive) &&
-    bend.lengths.length===21 && between(bend.segment,1,20) && positive(bend.traveled));
+  const enemyId=id=>index(id,b.enemies.length);
+  if((b.catchStreak!==undefined&&!between(b.catchStreak,0,2)) ||
+     (b.resonanceUntil!==undefined&&(!positive(b.resonanceUntil)||b.resonanceUntil>data.time+3+1e-9)) ||
+     (b.hitstopRemaining!==undefined&&(!positive(b.hitstopRemaining)||b.hitstopRemaining>.06)))return false;
+  function validArrow(arrow){
+    if(!point(arrow) || !['hand','out','wait','back'].includes(arrow.state) ||
+      !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
+      !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
+    if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
+      (arrow.momentum!==undefined && (arrow.momentum!==true || !data.owned.includes(moduleEffects.momentum) || !['out','wait'].includes(arrow.state))) ||
+      (arrow.ballast!==undefined && (arrow.ballast!==true || type!=='重鸣' || !data.owned.includes(moduleEffects.ballast))) ||
+      (arrow.crushHits!==undefined && (type!=='重鸣' || !data.owned.includes(moduleEffects.crush) || !between(arrow.crushHits,1,arrow.hit?.length??0))) ||
+      (arrow.pillarMask!==undefined && (data.sector!==finaleSector || !between(arrow.pillarMask,1,3) || !b.enemies.some(e=>e.pillar))) ||
+      (arrow.hops!==undefined&&!uint(arrow.hops)) ||
+      ['resonant','storedCutBoost','avalancheUsed','rewriteUsed','reboundUsed','aftermarkUsed','restUsed','returnCutUsed'].some(k=>arrow[k]!==undefined && typeof arrow[k]!=='boolean') ||
+      (arrow.waitSince!==undefined && (arrow.state!=='wait' || !positive(arrow.waitSince) || arrow.waitSince>data.time)) ||
+      (arrow.catchRemaining!==undefined&&(arrow.state!=='hand'||!positive(arrow.catchRemaining)||arrow.catchRemaining>perfectCatchWindow+1e-9)) ||
+      (arrow.firstStrikeUsed!==undefined && (type!=='双生' || arrow.firstStrikeUsed!==true)) ||
+      (arrow.crossPending!==undefined && (type!=='双生' || !data.owned.includes(moduleEffects.cross) || !Array.isArray(arrow.crossPending))) ||
+      (arrow.returnDamaged!==undefined && (type!=='双生' || !data.owned.includes(moduleEffects.merge) || !Array.isArray(arrow.returnDamaged) ||
+        !arrow.returnDamaged.every(id=>arrow.hit?.includes(id)))))return false;
+    if(['out','wait'].includes(arrow.state) && (!Array.isArray(arrow.visited)||!Array.isArray(arrow.chain)))return false;
+    if(arrow.state==='back' && (!Array.isArray(arrow.hit)||!Array.isArray(arrow.block)||!positive(arrow.returnRadius)))return false;
+    if(arrow.state==='back' && type!=='标准' && arrow.returnRadius!==recallRadius(data.owned,type))return false;
+    const bend=arrow.bend;
+    return bend==null || ([bend.start,bend.near,bend.far,bend.end].every(point) && list(bend.lengths,21,positive) &&
+      bend.lengths.length===21 && between(bend.segment,1,20) && positive(bend.traveled));
+  }
+  if(!validArrow(b.arrow))return false;
+  if(type!=='双生')return b.twinArrow===undefined && b.twinWake===undefined;
+  if(!validArrow(b.twinArrow) || !list(b.twinWake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))))return false;
+  const other=b.twinArrow;
+  if(other.firstStrikeUsed!==undefined || other.catchRemaining!==undefined || (b.arrow.catchRemaining!==undefined && other.state!=='hand'))return false;
+  return !other.crossPending?.some(id=>b.arrow.crossPending?.includes(id));
 }
 
 let slotBaseline, saveIssue='', nextAutosave=0;
@@ -341,8 +361,8 @@ function restoreVoyage(slot) {
   completedRoutes=data.completedRoutes??[];
   rewardHistory=data.rewardHistory??newRewardHistory();
   voyageTunings=data.voyageTunings??[];
-  voyageArrow=data.voyageArrow??'标准';
-  recoverCarrierVictory(data);
+  voyageArrow=data.voyageArrow??'标准';standardExclusives=data.standardExclusives??false;
+  recoverArrowUnlocks(data);
   crystals=data.crystals;echoCharges=data.echoCharges;exitsEcho=data.exitsEcho;runEchoes=data.runEchoes;
   revealed=false;bossPhase=0;encounter=data.encounter??null;
   document.getElementById('records').textContent=logs.join('\n');
@@ -370,8 +390,8 @@ function restoreVoyage(slot) {
     t=data.time;p=data.pilot;pilotFacingLeft=data.facingLeft;
     wave=b.wave;waveReserve=b.reserve??[];mirror=b.mirror;inv=b.inv;fast=b.fast;es=b.enemies;shots=b.shots;
     catchStreak=b.catchStreak??0;resonanceUntil=b.resonanceUntil??0;hitstopRemaining=b.hitstopRemaining??0;
-    a=unpackArrow(b.arrow,es);m=b.metrics;fx=b.fx;boss=es.find(e=>e.type===8||e.boss)??null;
-    arrowWake.push(...b.wake);arrowBursts.push(...b.bursts);endEffectTime=b.endEffectTime;
+    a=unpackArrow(b.arrow,es);twinArrow=b.twinArrow?unpackArrow(b.twinArrow,es):null;m=b.metrics;fx=b.fx;boss=es.find(e=>e.type===8||e.boss)??null;
+    arrowWake.push(...b.wake);if(b.twinWake)twinWake.push(...b.twinWake);arrowBursts.push(...b.bursts);endEffectTime=b.endEffectTime;
     prepareRoomDeck(n);updateRoomHud();activateScene();resizeArcadeSurface();
     frameRemainder=b.remainder;
     navigationHint.textContent=encounterHint();

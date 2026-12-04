@@ -84,8 +84,8 @@ function stepMirrorRecall(point,home,wall,budget,visit){
   }
   return point.x===home.x && point.y===home.y;
 }
-function mirrorRecallPreview(){
-  const tip={x:a.x,y:a.y},home={x:p.x,y:p.y},points=[{...tip}];
+function mirrorRecallPreview(arrow=a){
+  const tip={x:arrow.x,y:arrow.y},home={x:p.x,y:p.y},points=[{...tip}];
   function append(point,shielded=false){
     const last=points.at(-1),before=points.at(-2);
     if(last.x===point.x && last.y===point.y)return;
@@ -96,7 +96,7 @@ function mirrorRecallPreview(){
     points.push({x:point.x,y:point.y,shielded});
   }
   let when=t;
-  const speed=recallSpeed();
+  const speed=recallSpeed(arrow);
   // Only the moving portion needs prediction. Use the same substeps and
   // wall displacement as live flight, assuming the pilot holds position.
   while(n===regentRoom && boss?.phase===2 && when<boss.shieldUntil){
@@ -123,10 +123,10 @@ function recallContact(e,from,to,radius){
   if(entry!==null && e.type===regentType && !behindRegent(e,{x:from.x+dx*entry,y:from.y+dy*entry}))return null;
   return entry;
 }
-function mirrorGuideHits(e,points,radius){
+function mirrorGuideHits(e,points,radius,arrow=a){
   const target=e.type===regentType?regentCore(e):e;
-  let blocked=a.state==='back'?a.block.has(e):dist(target,points[0])<radius;
-  if(e.prism || (a.state==='back' && a.hit.has(e)))return false;
+  let blocked=arrow.state==='back'?arrow.block.has(e):dist(target,points[0])<radius;
+  if(e.prism || (arrow.state==='back' && arrow.hit.has(e)))return false;
   for(let i=1;i<points.length;i++){
     if(!blocked && recallContact(e,points[i-1],points[i],radius)!==null)return !(e.type===regentType && points[i].shielded);
     if(dist(target,points[i])>=radius)blocked=false;

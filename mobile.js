@@ -38,6 +38,16 @@
   stick.addEventListener(type,e=>{if(e.pointerId===moveId)stopMove()});
   cast.addEventListener(type,e=>{if(e.pointerId===castId)stopCast(e.timeStamp,type!=='pointerup')})
  }
+ // A secondary touch can swap while the first finger still holds the cast button.
+ const swap=document.querySelector('#swap-arrow');
+ swap.onpointerdown=e=>{
+  if(e.button!==0)return;
+  e.preventDefault();swap.setPointerCapture(e.pointerId);
+ };
+ swap.onpointerup=e=>{
+  if(swap.hasPointerCapture(e.pointerId) && swap.contains(document.elementFromPoint(e.clientX,e.clientY)))input('e',true,e.timeStamp);
+ };
+ swap.onclick=e=>{if(e.detail===0)input('e',true,e.timeStamp);};
  function release(){stopMove();stopCast(undefined,true)}
  matchMedia('(orientation: portrait)').addEventListener('change',release);
  window.addEventListener('blur',release);

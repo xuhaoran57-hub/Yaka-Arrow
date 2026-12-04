@@ -8,14 +8,15 @@ function enterCarrierTrial(battleSeed,modules){
   owned=[...modules];enterNode(chart.boss);
 }
 
-function flyDockBattle(){
+function flyDockBattle(useSwap=false){
   for(let step=0;step<240*90 && phase==='play';step++){
     const stride=step%720;
     if(stride===180 || stride===540){
       input('d',stride===540);input('a',stride===180);
     }
-    if(a.state==='hand')input(' ',true);
-    if(a.state==='wait' || (a.state==='out' && a.hops>=4))input(' ',false);
+    if(arrowsHome())input(' ',true);
+    if(useSwap && a.state==='wait' && dist(p,a)>2)input('e',true);
+    if(volleyState()==='wait' || (volleyState()==='out' && Math.max(a.hops??0,twinArrow?.hops??0)>=4))input(' ',false);
     tick(simulationStep);
   }
 }
@@ -39,7 +40,7 @@ function flyMirrorBattle(){
   const longLine=has(18),side=x=>mirror?16-x:x;
   const guard=n===regentRoom && es.find(e=>e.type===2);
   for(let step=0;step<240*90 && phase==='play';step++){
-    let x,y,cast=true,release=a.state==='wait' || (a.state==='out' && a.hops>=4);
+    let x,y,cast=true,release=volleyState()==='wait' || (volleyState()==='out' && Math.max(a.hops??0,twinArrow?.hops??0)>=4);
     if(n===galleryRoom){x=step%840<420?3.15:12.85;y=8.55;}
     else if(longLine){
       x=side(10.15);y=Math.abs(p.x-x)>.2?8.9:3.05;
@@ -56,24 +57,34 @@ function flyMirrorBattle(){
     }
     input('a',p.x>x+.035);input('d',p.x<x-.035);
     input('w',p.y>y+.035);input('s',p.y<y-.035);
-    if(a.state==='hand' && cast)input(' ',true);
+    if(arrowsHome() && cast)input(' ',true);
     if(release)input(' ',false);
     tick(simulationStep);
   }
 }
 
 // Alternate sides of the formation; recall after the chosen hop or when two targets
-// are inside the visible return path. Use the same rule for either arrow.
-function flySweepBattle(hops=1){
+// are inside the visible return path. The convergence policy waits for overlapping guides.
+function flySweepBattle(hops=1,observe=null,aimTogether=false){
   let far=true,castAt=0;
   for(let step=0;step<240*90 && phase==='play';step++){
     const side=far?12.4:3.6,x=mirror?16-side:side,y=far?3.5:8.4;
     input('a',p.x>x+.08);input('d',p.x<x-.08);
     input('w',p.y>y+.08);input('s',p.y<y-.08);
     if(Math.hypot(p.x-x,p.y-y)<.16)far=!far;
-    if(a.state==='hand'){input(' ',true);castAt=t;}
-    const linedUp=a.state==='out' && t-castAt>.45 && live().filter(e=>!e.pillar && mirrorGuideHits(e,[a,p],recallRadius())).length>=2;
-    if(a.state==='wait' || (a.state==='out' && a.hops>=hops) || linedUp)input(' ',false);
+    if(arrowsHome()){input(' ',true);castAt=t;}
+    const state=volleyState();
+    const flights=twinArrow?[a,twinArrow]:[a];
+    if(aimTogether && (state==='wait' || state==='out')){
+      const shared=live().some(e=>flights.every(f=>(f.state==='out' || f.state==='wait') && mirrorGuideHits(e,[f,p],recallRadius(),f)));
+      const parked=flights.every(f=>f.state==='wait') && t-castAt>1.25;
+      if(shared || parked || t-castAt>3 || flights.every(f=>(f.hops??0)>=hops))input(' ',false);
+    }else{
+      const linedUp=state==='out' && t-castAt>.45 && flights.some(f=>f.state==='out' &&
+        live().filter(e=>mirrorGuideHits(e,[f,p],recallRadius(),f)).length>=2);
+      if(state==='wait' || (state==='out' && flights.some(f=>(f.hops??0)>=hops)) || linedUp)input(' ',false);
+    }
+    if(observe)observe();
     tick(simulationStep);
   }
 }
@@ -180,6 +191,7 @@ function runDockBalance(){
     output.push(['蜂群母舰',label,times.length+'/'+seeds.length,display(median(hits)),display(median(times))].join(' / '));
     if(times.length!==seeds.length)failures.push(label+' 有未击破母舰的回放');
   }
+  const standardRows=['','标准箭专属 / 舱室 / 配置 / 通关 / 清舱秒数 / 受伤 / 借势跨距 / 换位（中位）'];
   output.push('','船坞中段 / 构筑 / 通关 / 受伤次数 / 清舱秒数（中位）');
   for(const [room,builds] of [[17,[[],[0,29,31],[3,36,37],[0,3,22,26]]],[18,[[],[6,41,42],[6,0,23,25]]]]){
     const trials=[];
@@ -187,18 +199,36 @@ function runDockBalance(){
       const map=generateChart(s,1),node=map.nodes.find(n=>n.room===room && n.type==='battle');
       if(node)trials.push({s,id:node.id,path:chartRoutes(map).find(trail=>trail.includes(node.id))});
     }
+    function startTrial({s,id,path},build){
+      newRun(s);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(s,1);
+      owned=[...build];setHealth(capacity());route=path.slice(0,path.indexOf(id));enterNode(id);
+    }
     for(const build of builds){
       const times=[],hits=[];
-      for(const {s,id,path} of trials){
-        newRun(s);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(s,1);
-        owned=[...build];route=path.slice(0,path.indexOf(id));enterNode(id);flyDockBattle();
+      for(const trial of trials){
+        startTrial(trial,build);flyDockBattle();
         if(phase==='end' && p.hp>0){times.push(t);hits.push(m.hurt);}
       }
       const label=build.length?build.map(id=>moduleCatalog[id].name).join('＋'):'基础哨箭';
       output.push([names[room],label,times.length+'/'+trials.length,display(median(hits)),display(median(times))].join(' / '));
       if(times.length!==trials.length)failures.push(names[room]+' · '+label+' 有未通关的回放');
     }
+    for(const extra of [[],[52],[53],[52,53]]){
+      const times=[],hurt=[],links=[],swaps=[];
+      for(const trial of trials){
+        startTrial(trial,[0,29,17,...extra]);flyDockBattle(true);
+        if(phase==='end' && p.hp>0)times.push(t);
+        hurt.push(m.hurt);links.push(m.momentumLinks??0);swaps.push(m.swaps??0);
+      }
+      const label=extra.map(id=>moduleCatalog[id].name).join('＋')||'无专属';
+      standardRows.push(['标准箭专属',names[room],label,times.length+'/'+trials.length,
+        ...[times,hurt,links,swaps].map(values=>display(median(values)))].join(' / '));
+      if(times.length!==trials.length || (extra.includes(52) && !links.some(Boolean)) || (extra.includes(53) && !swaps.some(Boolean))){
+        failures.push(names[room]+' · '+label+' 未全部通关或未触发对应专属');
+      }
+    }
   }
+  output.push(...standardRows);
   output.push('','镜轨回廊与镜面议厅 / 构筑 / 通关 / 清舱秒数 / 背核去程 / 背核回程（中位）/ 双频与传说均触发');
   for(const room of [galleryRoom,regentRoom]){
     for(const build of [[],[18],...dualLegendCombos.map(([rare,legend])=>[...moduleCatalog[rare].roots,rare,legend])]){
@@ -306,6 +336,31 @@ function runDockBalance(){
       output.push(['箭型对照',names[room],buildName,times.length+'/'+seeds.length,display(median(hits)),display(median(times)),display(median(hurt)),extra.length?triggered+'/'+seeds.length:'—'].join(' / '));
       if(times.length!==seeds.length)failures.push(names[room]+' · '+buildName+' 有未通关的回放');
       if(room===13 && extra.length && !triggered)failures.push('蜂群卸载桥未触发重碾');
+    }
+  }
+  output.push('','双生对照 / 场景 / 构筑 / 通关 / 秒 / 受伤 / 有效回程命中 / 分头首发 / 交错 / 合流（中位）');
+  for(const [room,aimTogether] of [[13,false],[9,false],[13,true]]){
+    const hive=room===13,place=hive?'蜂群卸载桥':'静默核心·单体第三阶段';
+    for(const [type,extra] of [['标准',[]],['双生',[]],['双生',[54]],['双生',[55]],['双生',[54,55]]]){
+      const fights=[];
+      for(const s of seeds){
+        const build=[3,5,17,...extra];
+        if(hive){
+          newRun(s);voyageArrow=type;owned=build;setHealth(capacity());
+          completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(s,sector);enterNode(chart.start);
+        }else enterFinaleBattle(s,build,type);
+        const readings=()=>[t,m.hurt,m.back,m.dividedCasts??0,m.crossHits??0,m.mergeHits??0];
+        let start=hive?readings():null;
+        flySweepBattle(aimTogether?3:1,()=>{if(!start && boss.phase===3)start=readings();},aimTogether);
+        if(start && phase==='end' && p.hp>0)fights.push(readings().map((v,i)=>v-start[i]));
+      }
+      const buildName=[type+'箭',...extra.map(id=>moduleCatalog[id].name)].join('＋');
+      output.push(['双生对照',place+(aimTogether?'·对齐回程':'·首跳收箭'),buildName,fights.length+'/'+seeds.length,
+        ...Array.from({length:6},(_,i)=>display(median(fights.map(f=>f[i]))))].join(' / '));
+      if(fights.length!==seeds.length)failures.push(place+' · '+buildName+' 有未通关的回放');
+      if(hive && type==='双生' && !fights.some(f=>f[3]>0))failures.push('蜂群没有分头索敌');
+      if(!hive && extra.includes(54) && !fights.some(f=>f[4]>0))failures.push('单体阶段没有触发交错');
+      if(aimTogether && extra.includes(55) && fights.some(f=>!f[5]))failures.push('对齐回程后仍有蜂群回放没有触发合流');
     }
   }
   return {text:[...output,...failures].join('\n'),failures};
