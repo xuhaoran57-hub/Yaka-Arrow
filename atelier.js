@@ -1,4 +1,4 @@
-const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8];
+const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8,1.65,1.7];
 const shadowOffsets=[.30,.41,.34,.19,.40,.27,.18,.32,.31,.43];
 const pilotStride=[0,13,14,13];
 let pilotFacingLeft=false;
@@ -37,9 +37,41 @@ function drawMirrorWall(wall){
   ctx.restore();
 }
 function drawEnemy(e) {
+  if(e.pillar){
+    const {x,y}=e,age=t-(e.rangAt??-1),ring=age>=0 && age<.4;
+    ctx.save();screenAxes();groundShadow(x,y+.48,.44,.05);
+    for(const side of [-1,1]){
+      pixelLine(x+side*.34,y+.42,x+side*.29,y-.32,'#443955',5);
+      pixelLine(x+side*.30,y+.34,x+side*.30,y-.36,'#e0b778',2);
+      pixelLine(x+side*.30,y-.36,x+side*.18,y-.54,'#ffe4a2',2);
+    }
+    mirrorGem(x,y,.30,ring?'#fffbd0':'#6effdf');
+    if(ring)dial(x,y,.4+age*2.1,'#f8e298');
+    ctx.restore();return;
+  }
   if(e.prism){
     ctx.save();screenAxes();groundShadow(e.x,e.y+.22,.3,.05);
     mirrorGem(e.x,e.y,.35+.025*Math.sin(t*4),'#c7a9ff');ctx.restore();return;
+  }
+  if(e.type===hiveType || e.type===beaconType){
+    const {x,y}=e,flash=e.flashUntil>t;
+    ctx.save();screenAxes();groundShadow(x,y+.53,.47,.06);
+    if(e.type===hiveType){
+      sprite(5,x,y,1.52,0,false,flash?spriteFlash:actors);
+      for(const [dx,dy] of [[-.27,.08],[.27,.08],[0,-.22]]){
+        mirrorGem(x+dx,y+dy,.21,flash?'#fff4d5':'#ffba69');
+        pixelLine(x+dx-.16,y+dy+.17,x+dx+.16,y+dy+.17,'#ad754f',2);
+      }
+    }else{
+      for(const sign of [-1,1]){
+        pixelLine(x,y+.37,x+sign*.38,y+.52,'#8895b8',4);
+        pixelLine(x+sign*.34,y-.44,x+sign*.34,y-.10,'#bc9ff2',3);
+        pixelLine(x+sign*.34,y-.10,x,y+.12,'#dec9ff',2);
+      }
+      pixelLine(x,y+.4,x,y-.43,'#757490',5);
+      mirrorGem(x,y-.39,.26,flash?'#fff4d5':'#a5f7e0');
+    }
+    ctx.restore();return;
   }
   if(e.type===regentType){
     ctx.save();screenAxes();groundShadow(e.x,e.y+.59,.95,.1);
@@ -93,13 +125,24 @@ function drawPilot(moving=keys.size>Number(keys.has(' '))) {
   sprite(frame,p.x,p.y,1.53,0,pilotFacingLeft);ctx.restore();
 }
 function drawWhistleArrow() {
+  if(has(moduleEffects.everring)){
+    const hand=a.state==='hand',x=hand?p.x:a.x,y=hand?p.y+.55:a.y;
+    const heading=hand?-Math.PI/2:a.heading,dx=Math.cos(heading),dy=Math.sin(heading);
+    const beat=m.ringBeat??0,flashed=t-(m.lastRing??-1)<.23;
+    for(let i=0;i<3;i++){
+      const tail=hand?0:.27+i*.11,across=hand?(i-1)*.14:0;
+      const lx=x-tail*dx-across*dy,ly=y-tail*dy+across*dx;
+      ctx.fillStyle=flashed || i<beat?'#ffe091':'#63556d';
+      ctx.fillRect(snap(lx-.045),snap(ly-.045),.09,.09);
+    }
+  }
   if(a.state==='hand'){
     if(inCatchWindow())dial(p.x,p.y,.43+.18*a.catchRemaining/perfectCatchWindow,'#ffe5a2');
     ctx.save();screenAxes();
     sprite(11,p.x+(pilotFacingLeft?-.29:.29),p.y+.15,.34,pilotFacingLeft?-2.56:-.58);
     ctx.restore();return;
   }
-  const angle=Math.round(a.heading*16/Math.PI)*Math.PI/16, powered=a.state==='out'&&a.power;
+  const angle=Math.round(a.heading*16/Math.PI)*Math.PI/16, powered=a.state==='out'&&outboundPowered();
   sprite(11,a.x,a.y,powered?.61:.48,angle);
   if(a.hops>=3){
     caption('×'+a.hops,a.x,a.y-.39,.25,a.energy>=6?'#ffe79a':'#ffc4a0');
@@ -146,6 +189,10 @@ function drawWarnings(e,r) {
 }
 function drawEnemyStatus(e,elite,r) {
   const size=enemySize(e);
+  if(e.knot>t && e.etch){
+    for(let i=0;i<e.etch;i++)pixelLine(e.x-.16+i*.19,e.y-r-.20,e.x-.08+i*.19,e.y-r-.32,'#baffdf',2);
+  }
+  if(e.aftermarks?.length)dial(e.x,e.y,.24+Math.max(0,e.aftermarks[0]-t)*.86,'#fff2ad');
   if(!elite && e.hp<e.maxHp){
     ctx.save();screenAxes();
     const x=snap(e.x-.32),y=snap(e.y-size*.49-.07);
@@ -167,7 +214,7 @@ function segmentDistance(point,from,to) {
 }
 function drawChainGuides(target) {
   if(!preferences.hints)return;
-  const reach=jumpReach(false),standing=live(),wall=mirrorWallAt(t,wallArrowMargin);
+  const reach=jumpReach(false),standing=live(true),wall=mirrorWallAt(t,wallArrowMargin);
   ctx.save();ctx.setLineDash([.12,.16]);ctx.lineWidth=1/pixelsPerUnit;
   if(target){
     let frontier=[target];
@@ -175,6 +222,7 @@ function drawChainGuides(target) {
     for(let hop=0;hop<2&&frontier.length;hop++){
       const reached=[];
       for(const from of frontier)for(const to of standing){
+        if(inSilenceField(from) && !(from.pillar && to===boss))continue;
         if((from.prism && to.boss) || seen.has(to)||dist(from,to)>reach || (wall && wallEntry(from,outboundAim(to,from),wall)!==null))continue;
         seen.add(to);reached.push(to);
         ctx.strokeStyle=hop?'#deb56d38':'#deb56d70';
@@ -188,7 +236,7 @@ function drawChainGuides(target) {
     ctx.beginPath();ctx.moveTo(a.x,a.y);for(const point of points.slice(1))ctx.lineTo(point.x,point.y);ctx.stroke();
     const sweep=has(5)?1.1:.6;
     for(const e of standing){
-      if(wall?has(18) || !mirrorGuideHits(e,points,sweep):segmentDistance(e,a,p)>sweep)continue;
+      if(e.pillar || has(18) || (wall?!mirrorGuideHits(e,points,sweep):segmentDistance(e,a,p)>sweep))continue;
       const spot=e.type===regentType?regentCore(e):e;
       dial(spot.x,spot.y,e.type===regentType?.41:enemySize(e)*.48+.14,'#ffa592');
     }
@@ -203,6 +251,21 @@ function paintCombat(effectTime) {
   beginArcadeFrame();
   const wall=mirrorWallAt(t);
   if(wall)drawMirrorWall(wall);
+  if(isFinalCore(boss) && boss.phase===3){
+    ctx.save();ctx.fillStyle='#7662a72b';ctx.fillRect(0,0,16,10);
+    ctx.strokeStyle='#d6aaf0a8';ctx.lineWidth=1/pixelsPerUnit;
+    ctx.setLineDash([.32,.16]);ctx.strokeRect(.12,.12,15.76,9.76);
+    for(const pillar of es)if(pillar.pillar){
+      line(pillar.x,pillar.y,boss.x,boss.y,'#a6f3cf80',1/pixelsPerUnit);
+    }
+    ctx.restore();
+  }
+  for(const e of es)if((e.type===beaconType || (isFinalCore(e) && e.phase===2)) && e.hp>0 && e.spawn<=t){
+    ctx.save();ctx.fillStyle='#aa93df15';ctx.strokeStyle='#d9b4ff9c';
+    ctx.lineWidth=1/pixelsPerUnit;ctx.setLineDash([.20,.14]);ctx.lineDashOffset=-t*.24;
+    ctx.beginPath();ctx.arc(e.x,e.y,beaconRadius,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.restore();
+  }
   if(training)drawTrainingPosition();
   const target=a.state==='hand'?firstTarget():null;
   drawChainGuides(target);

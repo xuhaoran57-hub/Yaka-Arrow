@@ -37,7 +37,7 @@ function unpackArrow(stored,enemies) {
 function captureVoyage() {
   const stage=doorway?'hub':pendingReward?'reward':'battle';
   const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,
-    sector,dockLayout,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
+    sector,dockLayout,coreLayout,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
   if(stage==='hub'){
     data.hall={target:hall.target?.key??null,entering:hall.entering?.key??null,entryTime:hall.entryTime};
   }else if(stage==='reward'){
@@ -56,6 +56,10 @@ function legacyBerthNotice(data,node){
 function savedDockLayout(data){
   return data.dockLayout??(data.sector===1?1:2);
 }
+function savedCoreLayout(data){
+  const inTrial=data.sector===2 || (data.stage==='hub' && data.sector===1 && data.room===carrierRoom);
+  return data.coreLayout??(inTrial?1:2);
+}
 function validVoyage(data) {
   const uint=v=>Number.isInteger(v)&&v>=0&&v<=0xffffffff;
   const between=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
@@ -73,22 +77,25 @@ function validVoyage(data) {
   const maxHp=capacity(data.owned);
   const history=data.rewardHistory;
   if(history!==undefined && (!history || !uint(history.screens) || typeof history.seenLegendary!=='boolean' ||
-    typeof history.prepClaimed!=='boolean' || !list(history.activated,3,id=>playableModuleIds.has(id) && moduleCatalog[id].quality==='legendary')))return false;
+    typeof history.prepClaimed!=='boolean' || !list(history.activated,cards.filter(c=>c.quality==='legendary').length,id=>playableModuleIds.has(id) && moduleCatalog[id].quality==='legendary') ||
+    new Set(history.activated).size!==history.activated.length))return false;
   if(!between(data.health,1,maxHp) || !between(data.pilot.hp,1,maxHp))return false;
-  if((data.room===galleryRoom || data.room===regentRoom) && data.sector!==2)return false;
+  if(data.room>=galleryRoom && data.sector!==2)return false;
   // The route has to follow the hidden chart, door by door, from the sector entrance.
   if(data.dockLayout!==undefined && ![1,2].includes(data.dockLayout))return false;
-  const chart=generateChart(data.seed,data.sector,savedDockLayout(data));
+  if(data.coreLayout!==undefined && ![1,2].includes(data.coreLayout))return false;
+  const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data));
   const validRoute=(map,trail)=>list(trail,map.steps,(id,i)=>index(id,map.nodes.length) &&
     (i===0?id===map.start:map.nodes[trail[i-1]].exits.includes(id)));
   if(!validRoute(chart,data.route))return false;
   const prior=data.completedRoutes===undefined?[]:data.completedRoutes;
   if(!Array.isArray(prior) || prior.length!==data.sector || !prior.every((trail,i)=>{
-    const previous=generateChart(data.seed,i,savedDockLayout(data));
+    const previous=generateChart(data.seed,i,savedDockLayout(data),savedCoreLayout(data));
     return validRoute(previous,trail) && previous.boss!==null && trail.at(-1)===previous.boss;
   }))return false;
   const node=data.route.length?chart.nodes[data.route.at(-1)]:null;
-  if(data.sector===2 && savedDockLayout(data)!==2)return false;
+  if(data.sector>=2 && savedDockLayout(data)!==2)return false;
+  if(data.sector===finaleSector && savedCoreLayout(data)!==2)return false;
   if(data.node!==(node?node.id:null) || (data.sector>0 && !node))return false;
   if(data.sector>0){
     if(combatKinds.has(node.type)){
@@ -135,6 +142,7 @@ function validVoyage(data) {
     const kind=data.reward.kind;
     if(data.encounter)return node.type==='boss'?kind==='notice':kind==='module' || (kind==='notice' && (node.type==='challenge' || legacyBerthNotice(data,node)));
     if(node.type==='event')return kind==='notice' || kind===({story:'story',merchant:'shop',crate:'crate',ambush:'ambush'}[node.event.kind]);
+    if(kind==='module')return data.sector===finaleSector && node.type==='prep' && data.reward.next==='prep';
     return ['shop','repair','prep','upgrade','retune'].includes(kind);
   }
   if(data.stage!=='battle' || !validEncounter(data.encounter) || !index(data.room,names.length))return false;
@@ -144,13 +152,22 @@ function validVoyage(data) {
     !['hurt','fire','active','back','passive','returnActive','boosts','breaks'].every(k=>uint(b.metrics[k])) ||
     (b.metrics.mainHit!==undefined && typeof b.metrics.mainHit!=='boolean') ||
     (b.metrics.damage5!==undefined && !positive(b.metrics.damage5)) ||
-    ['coreShots','coreReturns'].some(k=>b.metrics[k]!==undefined && !uint(b.metrics[k])) ||
+    ['coreShots','coreReturns','bellClears','pillarCrossings'].some(k=>b.metrics[k]!==undefined && !uint(b.metrics[k])) ||
+    (b.metrics.ringBeat!==undefined && !between(b.metrics.ringBeat,0,2)) ||
+    (b.metrics.lastRing!==undefined && (!positive(b.metrics.lastRing) || b.metrics.lastRing>data.time+1e-9)) ||
+    (b.metrics.bellReady!==undefined && (!positive(b.metrics.bellReady) || b.metrics.bellReady>data.time+3+1e-8)) ||
     (b.metrics.firstUse!==undefined && (!b.metrics.firstUse || typeof b.metrics.firstUse!=='object' || Array.isArray(b.metrics.firstUse) ||
       Object.entries(b.metrics.firstUse).some(([id,time])=>!Object.values(moduleEffects).includes(Number(id)) || !positive(time) || time>data.time+1e-9))) ||
     !Array.isArray(b.enemies) || !b.enemies.every(e=>point(e)&&index(e.type,hpTable.length)&&Number.isFinite(e.hp)&&positive(e.maxHp)&&positive(e.spawn)&&positive(e.next)&&Number.isFinite(e.angle) &&
       (e.avalancheAt===undefined||positive(e.avalancheAt)) &&
       (e.avalancheDamage===undefined||(e.avalancheAt!==undefined && e.avalancheDamage===7)) &&
       (e.tunedUntil===undefined||positive(e.tunedUntil)) &&
+      (e.etch===undefined||between(e.etch,1,2)) &&
+      (e.aftermarks===undefined||list(e.aftermarks,128,(at,i)=>positive(at) && at>=data.time-1e-8 && at<=data.time+.4+1e-8 && (!i || at>=e.aftermarks[i-1]))) &&
+      (e.type!==hiveType || data.room===hatcheryRoom || data.room===lockdownRoom) &&
+      (e.type!==beaconType || data.room===beaconRoom || data.room===lockdownRoom) &&
+      (e.pillar===undefined || (data.sector===finaleSector && between(e.pillar,1,2))) &&
+      (e.rangAt===undefined || (e.pillar && positive(e.rangAt) && e.rangAt>=e.spawn && e.rangAt<=data.time)) &&
       ((e.type!==regentType && e.prism===undefined) || data.room===regentRoom) &&
       ((e.type!==carrierType && e.bay===undefined) || data.room===carrierRoom)) ||
     !list(b.shots,256,e=>point(e)&&Number.isFinite(e.angle)&&positive(e.speed)) ||
@@ -180,6 +197,23 @@ function validVoyage(data) {
        (ruler.shieldFlash!==undefined && !positive(ruler.shieldFlash)) ||
        (ruler.charge && (!['点射','扇射','重炮'].includes(ruler.action) || !positive(ruler.until))))return false;
   }
+  if(data.sector===finaleSector){
+    const cores=b.enemies.filter(e=>e.type===8),core=cores[0];
+    if(node.type!=='boss' || cores.length!==1 || !isFinalCore(core) || core.maxHp!==finalCoreHealth ||
+      core.hp<=0 || core.hp>core.maxHp || core.phase!==(core.hp>core.maxHp/2?1:core.hp>core.maxHp*.3?2:3) ||
+      core.x!==(core.phase===1?8:coreStationX(b.mirror)) || core.y!==(core.phase===1?5:3.2) ||
+      typeof core.charge!=='boolean' || !uint(core.turn) || !positive(core.immune) ||
+      (core.phase===1?core.shieldUntil!==undefined:!positive(core.shieldUntil) || core.shieldUntil>data.time+1.5+1e-8) ||
+      (core.charge && (!['重炮','扫射'].includes(core.action) || core.interruptible!==(core.action==='重炮') || !positive(core.until))))return false;
+    const pillars=b.enemies.filter(e=>e.pillar),others=b.enemies.filter(e=>e!==core && !e.pillar);
+    if(core.pillar!==undefined || others.some(e=>e.boss || (e.type!==0 && !(e.type===9 && coreRelays.some(slot=>slot[3]===e.relaySlot)))) ||
+      pillars.length!==(core.phase===3?2:0) || new Set(pillars.map(e=>e.pillar)).size!==pillars.length ||
+      (core.phase===3 && others.some(e=>e.hp>0)) ||
+      pillars.some(e=>{
+        const spot=pillarPosition(e.pillar,b.mirror);
+        return e.boss || e.type!==9 || e.hp!==1 || e.maxHp!==1 || e.x!==spot.x || e.y!==spot.y || e.spawn>data.time;
+      }))return false;
+  }
   if(b.reserve!==undefined){
     const member=v=>Array.isArray(v)&&v.length===3&&index(v[0],6)&&
       Number.isFinite(v[1])&&v[1]>=0&&v[1]<=16&&Number.isFinite(v[2])&&v[2]>=0&&v[2]<=10;
@@ -191,8 +225,9 @@ function validVoyage(data) {
     !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
     !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
   if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
+    (arrow.pillarMask!==undefined && (data.sector!==finaleSector || !between(arrow.pillarMask,1,3) || !b.enemies.some(e=>e.pillar))) ||
     (arrow.hops!==undefined&&!uint(arrow.hops)) ||
-    ['resonant','storedCutBoost','avalancheUsed','rewriteUsed'].some(k=>arrow[k]!==undefined && typeof arrow[k]!=='boolean') ||
+    ['resonant','storedCutBoost','avalancheUsed','rewriteUsed','reboundUsed','aftermarkUsed'].some(k=>arrow[k]!==undefined && typeof arrow[k]!=='boolean') ||
     (arrow.waitSince!==undefined && (arrow.state!=='wait' || !positive(arrow.waitSince) || arrow.waitSince>data.time)) ||
     (arrow.catchRemaining!==undefined&&(arrow.state!=='hand'||!positive(arrow.catchRemaining)||arrow.catchRemaining>perfectCatchWindow+1e-9)) ||
     (b.catchStreak!==undefined&&!between(b.catchStreak,0,2)) ||
@@ -264,7 +299,8 @@ function restoreVoyage(slot) {
   slotBaseline=slot.raw;saveIssue='';
   seed=data.seed;rng=data.rng;elapsed=data.elapsed;health=data.health;owned=data.owned;logs=data.logs;
   voyageId=data.voyageId??('v2-'+data.seed+'-'+data.savedAt);
-  sector=data.sector;dockLayout=savedDockLayout(data);chart=generateChart(seed,sector,dockLayout);route=data.route;nodeId=data.node;
+  sector=data.sector;dockLayout=savedDockLayout(data);coreLayout=savedCoreLayout(data);
+  chart=generateChart(seed,sector,dockLayout,coreLayout);route=data.route;nodeId=data.node;
   completedRoutes=data.completedRoutes??[];
   rewardHistory=data.rewardHistory??newRewardHistory();
   crystals=data.crystals;echoCharges=data.echoCharges;exitsEcho=data.exitsEcho;runEchoes=data.runEchoes;

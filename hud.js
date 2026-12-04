@@ -48,7 +48,10 @@ const moduleGlyphs={
 const legendGlyphs={
   25:['0000111','0000011','0001101','1111000','0001101','0000011','0000111'],
   26:['1001001','0100010','0011100','1010101','0011100','0100010','1001001'],
-  27:['1000001','1011101','0110010','0101010','0100110','1011101','1000001']
+  27:['1000001','1011101','0110010','0101010','0100110','1011101','1000001'],
+  33:['0011100','0001110','1010011','0100001','1010011','0001110','0011100'],
+  39:['1111111','0100010','0010100','0001000','0011100','0111110','1111111'],
+  45:['0001000','0011100','0110110','0100010','1100011','1111111','0001000']
 };
 function renderModuleCard(button,card){
   const label=document.createElement('small');
@@ -107,8 +110,9 @@ function updateRoomHud() {
   playCanvas.setAttribute('aria-label',inHall?'舱门已开启，使用方向键或摇杆走进舱门，也可以选中舱门前往':'使用 WASD 或方向键移动，按住空格发箭，松开召回');
   if(arenaElement)arenaElement.setAttribute('aria-label',inHall?(doorway.kind==='base'?'中转舱':'舱室出口'):'战场');
   const title=n>=0?names[n]:node?nodeTitle(node):'中转舱';
-  pixelLabel('room',training?'训练舱':sector===2?'内核·'+title:sector===1?'船坞·'+title:title);
-  pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:node?node.layer+'/'+chart.steps:'');
+  pixelLabel('room',training?'训练舱':sector===2?'内核·'+title:sector===1?'船坞·'+title:sector===finaleSector && n>=0?'终局·'+title:title);
+  const progress=node && chartProgress(chart,node);
+  pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:progress?progress.step+'/'+progress.total:'');
   instruments.cast.setAttribute('aria-label',inHall?'进入附近舱门':'按住发箭，松开召回');
   pixelLabel('life-caption','体力');
   const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
@@ -134,8 +138,8 @@ function updateBattleHud() {
     hudText('cast','进舱');
     if(phase!=='hub')instruments.cast.disabled=true;
     instruments.encounter.dataset.phases='';
-    const node=currentNode(), steps=chart?chart.steps:1, step=node?node.layer:0;
-    updateTargetMeter(node?'航程 '+step+'/'+steps:'外环 · 待出航',step,steps,false,'本星区航程');
+    const node=currentNode(),{step,total}=chart?chartProgress(chart,node):{step:0,total:1};
+    updateTargetMeter(node?'航程 '+step+'/'+total:'外环 · 待出航',step,total,false,'航程');
     return;
   }
   instruments.cast.disabled=phase!=='play';
@@ -146,9 +150,16 @@ function updateBattleHud() {
   pixelLabel('cast-tip',cue);
   hudText('cast',inCatchWindow()?'共鸣':a.state==='back'?'返航':a.state==='hand'?'发箭':'松手');
   if(training){updateTrainingHud();return;}
+  if(sector===finaleSector && n===sectorPlans[sector].bossRoom && encounter?.type==='boss'){
+    const stage=boss?.phase??3;
+    instruments.encounter.dataset.phases='3';
+    updateTargetMeter('核心 '+stage+'/3',Math.max(0,boss?.hp??0),finalCoreHealth,true,'静默核心体力');
+    return;
+  }
   // Bosses, elites and elite variants take over the meter while they stand.
   const chargingFurnace=n===18 && es.find(e=>e.type===7 && e.hp>0 && e.charge);
-  const lead=chargingFurnace || es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8)));
+  const lead=chargingFurnace || es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8))) ||
+    es.find(e=>e.hp>0 && e.spawn<=t && (e.type===beaconType || e.type===hiveType));
   let label=lead?(lead.elite?lead.elite+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+waves[n].length;
   if(n===18 && lead?.type===7)label=(lead.x<8?'左炉':'右炉')+(lead.charge?' · '+lead.action:'装配台');
   const value=lead?Math.max(0,lead.hp):es.reduce((count,e)=>count+Number(e.hp>0),waiting);

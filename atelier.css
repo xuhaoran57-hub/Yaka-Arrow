@@ -88,9 +88,12 @@ body[data-training] .utility { display: none; }
 #target-meter i { display: block; width: 100%; height: 100%; transform-origin: left; background: #74d6c0; border-top: 2px solid #b7ffdc; }
 .encounter[data-elite="true"] #target-meter i { background: #f03751; border-top-color: #ff8391; }
 /* Sector bosses mark the half-health phase change on their meter. */
-.encounter[data-phases="2"] #target-meter::after {
+.encounter[data-phases="2"] #target-meter::after,
+.encounter[data-phases="3"] #target-meter::after,
+.encounter[data-phases="3"] #target-meter::before {
   content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: #fff0ca; box-shadow: 1px 0 #090817;
 }
+.encounter[data-phases="3"] #target-meter::before { left: 30%; z-index: 1; }
 .vitals { gap: clamp(4px,.9cqw,15px); }
 #life-caption, #life-value { flex: none; }
 #life-pips { flex: 1; display: flex; align-items: center; gap: clamp(1px,.3cqw,6px); min-width: 0; }
@@ -228,6 +231,8 @@ body[data-phase="play"] .utility, body[data-phase="hub"] .utility, body[data-pha
 #records:empty::before { content: "清场后在此记录战斗结果。"; color: #c9bfd6; }
 .route-map { margin: 10px 0 2px; display: flex; justify-content: center; align-items: flex-start; gap: 12px; }
 .route-map figure { margin: 0; min-width: 0; }
+.route-map:has(.final-route) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.route-map .final-route svg { width: 36px; }
 .route-map figcaption { text-align: center; color: #c9bfd6; font-size: 13px; }
 .route-map svg { display: block; margin: 0 auto; width: min(210px,100%); height: auto; font-family: var(--body-type); font-weight: 700; }
 .route-caption { margin: 0 0 6px; color: #c9bfd6; font-size: 13px; text-align: center; }

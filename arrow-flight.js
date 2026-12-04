@@ -29,10 +29,15 @@ function makeArrowBend(arrow,target) {
     side=-side;
     far=deckPoint(midX+nx*side*bow,midY+ny*side*bow)
   }
-  const bend={
-    start:{x:arrow.x,y:arrow.y}, near:deckPoint(arrow.x+hx*lead,arrow.y+hy*lead),
-    far,end:{x:target.x,y:target.y}, lengths:[0], segment:1, traveled:0
-  };
+  return measuredBend(arrow,target,deckPoint(arrow.x+hx*lead,arrow.y+hy*lead),far);
+}
+function makeReboundBend(arrow,target){
+  const dx=Math.cos(arrow.heading),dy=Math.sin(arrow.heading);
+  return measuredBend(arrow,target,deckPoint(arrow.x+dx*.8-dy*.75,arrow.y+dy*.8+dx*.75),
+    deckPoint(target.x-dx*.65-dy*.75,target.y-dy*.65+dx*.75));
+}
+function measuredBend(arrow,target,near,far){
+  const bend={start:{x:arrow.x,y:arrow.y},near,far,end:{x:target.x,y:target.y},lengths:[0],segment:1,traveled:0};
   // Travel by arc length so the arrow runs through a reversal without stopping at its apex.
   let prev=bend.start;
   for(let i=1;i<=20;i++){
@@ -69,11 +74,22 @@ function flyArrow(target,distance,dt,wall=null) {
       arrowImpact(a,'echo');
     }
   }
+  if(isFinalCore(boss) && boss.phase===3)chargeFromPillars({x,y},a);
   if(Math.hypot(a.x-x,a.y-y)>.00001){
     a.heading=Math.atan2(a.y-y,a.x-x);
     recordArrowWake(x,y,dt,arrived)
   }
   return arrived
+}
+function chargeFromPillars(from,to){
+  for(const e of es){
+    if(!e.pillar)continue;
+    const bit=1<<(e.pillar-1);
+    if((a.pillarMask & bit) || segmentDistance(e,from,to)>pillarRadius)continue;
+    a.pillarMask=(a.pillarMask??0)|bit;
+    a.energy=Math.min(maxEnergy,(a.energy??0)+2);
+    m.pillarCrossings=(m.pillarCrossings??0)+1;e.rangAt=t;sound.play('pillar');
+  }
 }
 
 const wakeLifetime=.5, burstLifetime=.32;
@@ -82,7 +98,7 @@ function resetArrowEffects(){arrowWake.length=0;arrowBursts.length=0}
 
 function recordArrowWake(x,y,dt,arrived){
   let last=arrowWake[arrowWake.length-1];
-  const power=a.state==='out'&&a.power;
+  const power=a.state==='out'&&outboundPowered();
   if(a.newTrace||!last||t-last.at>wakeLifetime){
     last={x,y,at:t-dt,start:true,power,energy:a.energy??0,returning:a.state==='back'};
     arrowWake.push(last);a.newTrace=false
@@ -145,6 +161,14 @@ function drawArrowImpacts(now){
       pixelLine(burst.fromX,burst.fromY,x,y,u<.55?'#ffd269':'#b78356',u<.5?3:1);
       pixelLine(x-.12*Math.cos(burst.heading),y-.12*Math.sin(burst.heading),x,y,'#fff4bd',3);
       continue;
+    }
+    if(burst.kind==='bell'){
+      dial(burst.x,burst.y,3*(1-fade*fade),'#aaffdf');
+      dial(burst.x,burst.y,Math.max(.05,3*(1-fade*fade)-.17),'#b99af3');continue;
+    }
+    if(burst.kind==='aftermark'){
+      dial(burst.x,burst.y,.14+.83*fade,'#ffdc8c');
+      pixelLine(burst.x-.35*fade,burst.y,burst.x+.35*fade,burst.y,'#fff7ce',2);continue;
     }
     if(burst.kind==='avalanche'){
       dial(burst.x,burst.y,.2+1.8*u,u<.5?'#f1ffff':'#83d9ed');

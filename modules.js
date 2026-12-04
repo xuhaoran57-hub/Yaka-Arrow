@@ -63,8 +63,12 @@ const moduleCatalog = [
 ].map(([name,quality,kind,roots,description,arrow],id)=>({id,name,quality,kind,roots,description,arrow}));
 
 const moduleEffects={jumpMark:22,cutJump:23,markCut:24,split:25,avalanche:26,tune:27,
-  pursuit:29,hoverBoost:31,sideMark:36,rewrite:37,releaseEnergy:41,silence:42};
+  pursuit:29,hoverBoost:31,sideMark:36,rewrite:37,releaseEnergy:41,silence:42,
+  rebound:30,everring:33,etch:35,aftermark:39,quickdraw:40,bell:45};
 const cards=moduleCatalog.filter(card=>card.id<22 || Object.values(moduleEffects).includes(card.id));
+const dockUnlocks=new Set([30,33,35,39,40,45]);
+const outerCards=cards.filter(card=>!dockUnlocks.has(card.id));
+const sectorCards=sector=>sector===0?outerCards:cards;
 const playableModuleIds=new Set(cards.map(card=>card.id));
 const moduleRoots=[0,3,6];
 const qualityNames={common:'普通',rare:'稀有',legendary:'传说'};
@@ -74,7 +78,10 @@ const dualLegendCombos=[
   [23,25,'首击打断可触发超频，分裂两枚副箭。'],
   [24,27,'回程引爆打断时，定频开启两秒易伤。']
 ];
-const cardCombos=[...dualLegendCombos,[31,25,'悬停蓄鸣后召回，下一次普通首击也能分裂两枚副箭。']];
+const cardCombos=[...dualLegendCombos,[31,25,'悬停蓄鸣后召回，下一次普通首击也能分裂两枚副箭。'],
+  [30,33,'回旋的折返命中也计入永鸣，孤立目标可以连续积两拍。'],
+  [37,39,'复写补上的标记可供终刻消耗，延迟伤害由 5 点提高到 8 点。'],
+  [40,45,'抢拍缩短飞向蓄力目标的时间，首击打断即可敲响寂静钟。']];
 function combosWith(id,build){
   return cardCombos.filter(([left,right])=>(id===left && build.includes(right)) || (id===right && build.includes(left)));
 }

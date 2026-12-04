@@ -8,7 +8,7 @@ const roomDecks = [
   ['reactor',-1], ['gantry',-1], ['hive',1], ['reactor',1], ['reactor',1],
   ['drydock',1], ['hive',-1], ['observation',-1],
   ['drydock',-1], ['hive',1], ['hive',-1], ['hive',1], ['drydock',1], ['reactor',-1],
-  ['gantry',-1], ['observation',1]
+  ['gantry',-1], ['observation',1], ['hive',-1], ['observation',-1], ['reactor',1]
 ];
 const actors = new Image();
 const spriteShadow=document.createElement('canvas');
@@ -114,6 +114,15 @@ function prepareRoomDeck(room,deck) {
       for(const x of [5,11]){
         for(const r of [1.12,1.32])arc(x,3.65,r,.12,6.15);
         trace([[x,5],[x,5.6],[8,6.3]]);chevrons(x-.45,3.9,4);
+      }break;
+    case hatcheryRoom:
+      for(const [x,y] of [[4,3],[10.8,4.8],[6.7,7]])for(const r of [.55,.69]){
+        trace(Array.from({length:7},(_,i)=>[x+r*Math.cos(i*Math.PI/3),y+r*Math.sin(i*Math.PI/3)]));
+      }break;
+    case beaconRoom:case lockdownRoom:
+      for(const x of [3,13]){
+        trace([[x,1.4],[x,3.5],[8,5],[16-x,6.5],[16-x,8.6]]);
+        for(const r of [.25,.44])arc(x,3.5,r,0,2*Math.PI);
       }break;
     case galleryRoom:case regentRoom:{
       const x=room===galleryRoom?8:mirror?9.1:6.9;

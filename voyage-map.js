@@ -29,6 +29,7 @@ const bands=[
   {name:'标频',root:3,color:'#7ff9e0'},
   {name:'截频',root:6,color:'#ffb057'}
 ];
+const finaleSector=3;
 const sectorPlans=[{
   name:'外环',randomLayers:4,width:3,doubleChance:.65,minChoices:2,eliteFrom:3,
   weights:[['battle',55],['elite',10],['event',15],['shop',8],['repair',7],['challenge',5]],
@@ -36,7 +37,10 @@ const sectorPlans=[{
 },{name:'船坞',randomLayers:5,width:4,doubleChance:.60,minChoices:3,eliteFrom:2,fixedBerths:true,
   weights:[['battle',45],['elite',15],['event',15],['shop',10],['repair',8],['challenge',7]],
   openingRoom:13,battleRooms:[17,18,14,17,18,13],eliteRooms:[15,10,11,12],bossRoom:16,bossName:'蜂群母舰'
-},{name:'内核试航',trial:true,width:3,openingRoom:19,bossRoom:20,bossName:'镜面执政官'}];
+},{name:'内核',randomLayers:5,width:4,doubleChance:.60,minChoices:3,eliteFrom:2,
+  weights:[['battle',40],['elite',18],['event',15],['shop',10],['repair',9],['challenge',8]],
+  openingRoom:19,openingBand:1,battleRooms:[21,22,19],eliteRooms:[23],bossRoom:20,bossName:'镜面执政官'
+},{name:'终局',width:1,bossRoom:9,bossName:'静默核心'}];
 const eliteAffixes=['加固','迅捷','召集'];
 const eventStories=['失真回波','求救信号','沉默的乘客','截获航标'];
 const challengeRules=['限时','无伤'];
@@ -58,9 +62,10 @@ function shuffledBy(rand,items){
   for(let i=items.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[items[i],items[j]]=[items[j],items[i]]}
   return items;
 }
-function generateChart(seed,sector=0,dockLayout=2){
+function generateChart(seed,sector=0,dockLayout=2,coreLayout=2){
   const plan=sectorPlans[sector];
-  if(plan.trial)return coreTrialChart(sector);
+  if(sector===finaleSector)return finaleChart();
+  if(sector===2 && coreLayout===1)return coreTrialChart(sector);
   const berths=plan.fixedBerths?shipyardBerths(seed,sector):null;
   if(berths && dockLayout===1)return legacyDock(berths,sector);
   for(let attempt=0;attempt<200;attempt++){
@@ -92,7 +97,17 @@ function coreTrialChart(sector){
   ]};
 }
 function warpFrom(map,node){
-  return node?.type==='boss' && map.sector+1<sectorPlans.length && !(map.sector===1 && map.prep===null);
+  return node?.type==='boss' && map.sector+1<sectorPlans.length && (map.sector===0 || map.prep!==null);
+}
+function finaleChart(){
+  return {sector:finaleSector,start:0,prep:0,boss:1,steps:2,nodes:[
+    {id:0,layer:1,col:0,type:'prep',title:'终局整备',parents:[],exits:[1]},
+    {id:1,layer:2,col:0,type:'boss',room:sectorPlans[finaleSector].bossRoom,parents:[0],exits:[]}
+  ]};
+}
+function chartProgress(map,node){
+  const offset=map.sector===finaleSector?23:0;
+  return {step:offset+(node?.layer??0),total:offset+map.steps};
 }
 function finishChart(nodes,sector){
   const prep=nodes.find(node=>node.type==='prep'),boss=nodes.find(node=>node.type==='boss');
@@ -132,6 +147,7 @@ function buildChart(plan,rand,sector,berths){
   for(const node of layer)link(node,prep);
   link(prep,boss);
   start.type='battle';start.room=plan.openingRoom;
+  if(plan.openingBand!==undefined)start.band=plan.openingBand;
   prep.type='prep';boss.type='boss';boss.room=plan.bossRoom;
   for(let depth=2;depth<=lastRandom;depth++){
     for(const node of nodes.filter(item=>item.layer===depth)){
@@ -223,7 +239,13 @@ function chartRoutes(chart){
 function chartProblems(chart){
   const plan=sectorPlans[chart.sector],nodes=chart.nodes,byId=id=>nodes[id],problems=[];
   const start=byId(chart.start);
-  if(plan.trial){
+  if(chart.sector===finaleSector){
+    const last=byId(chart.boss);
+    return nodes.length===2 && chart.steps===2 && chart.prep===chart.start && start?.type==='prep' && start.layer===1 &&
+      !start.parents.length && start.exits.length===1 && start.exits[0]===last?.id && last?.type==='boss' &&
+      last.layer===2 && last.room===plan.bossRoom && last.parents.length===1 && last.parents[0]===start.id && !last.exits.length?[]:['终局航线无效'];
+  }
+  if(chart.sector===2 && chart.steps===2){
     const boss=byId(chart.boss);
     return chart.steps===2 && nodes.length===2 && start.room===plan.openingRoom && start.exits.length===1 &&
       start.exits[0]===boss.id && boss.type==='boss' && boss.room===plan.bossRoom && !boss.exits.length?[]:['内核试航路线无效'];
@@ -279,7 +301,18 @@ function chartProblems(chart){
 // The sector 1 example from the design document; also the fallback if generation fails.
 function exampleChart(sector=0,seed=0){
   const plan=sectorPlans[sector];
-  if(plan.trial)return coreTrialChart(sector);
+  if(sector===finaleSector)return finaleChart();
+  if(sector===2){
+    // The eight-layer fallback shares the dock's tested door topology.
+    const map=exampleChart(1,seed),rooms={13:19,14:21,15:23,16:20,17:21,18:22};
+    map.sector=sector;
+    for(const node of map.nodes){
+      if(node.room!==undefined)node.room=rooms[node.room];
+      if(node.event?.room!==undefined)node.event.room=rooms[node.event.room];
+    }
+    map.nodes[map.start].band=plan.openingBand;
+    return map;
+  }
   const berths=plan.fixedBerths?shipyardBerths(seed,sector):null;
   const rows=berths?[
     [1,1,'battle',[1,2],{room:13}],
@@ -307,7 +340,7 @@ function nodeTitle(node){
     case 'event':return '信号异常';
     case 'shop':return '流动商人';
     case 'repair':return '维修站';
-    case 'prep':return '整备舱';
+    case 'prep':return node.title??'整备舱';
     default:return names[node.room];
   }
 }

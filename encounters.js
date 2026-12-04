@@ -1,7 +1,12 @@
 // Coordinates are authored before mirroring. Relay slots stay attached to their
 // formation members even when the pilot is standing on a spawn point.
 const coreRelays=[[9,7.25,2.9,'left'],[9,8.75,2.9,'right']];
+const finalCoreHealth=100,pillarRadius=.48;
+const isFinalCore=enemy=>enemy?.type===8 && enemy.boss===true;
+const coreStationX=mirrored=>mirrored?4:12;
+const pillarPosition=(id,mirrored)=>({x:coreStationX(mirrored)+(id===1?-1.8:1.8),y:5.65});
 const carrierRoom=16,carrierType=10,carrierHealth=64,carrierDeckEdge=4.85;
+const hatcheryRoom=21,beaconRoom=22,lockdownRoom=23,hiveType=12,beaconType=13,beaconRadius=3;
 const carrierBees=[[0,8.85,6.6,'outer'],[0,8,4.1,'inner']];
 const waves=[
   [ // 登舰舱
@@ -91,6 +96,17 @@ const waves=[
   ],
   [ // 镜面议厅：背后的驻箭棱镜承接续跳，给主箭留下回切核心的路径。
     {opening:[[regentType,8,5.05],[9,8.55,2.72,'prism'],[2,11.15,4.1,'flank']]}
+  ],
+  [ // 裂巢孵化舱：前巢碎开后，新生蜂接通后排炮位。
+    {opening:[[hiveType,7.5,6.15],[2,5.15,3.35],[2,10.55,3.4],[0,9.25,5.45]]},
+    {opening:[[hiveType,5.1,4.55],[hiveType,10.85,4.25],[2,7.9,2.65],[0,8,6.3]]}
+  ],
+  [ // 静默阵列：圈内命中后无法续跳，仍可直接发箭、召回或拆掉信标。
+    {opening:[[beaconType,6.2,4.7],[2,8.2,5.95],[2,11.9,4.4],[0,9.35,7]]},
+    {opening:[[beaconType,10.1,4.15],[2,9.45,5.65],[2,5.1,4],[1,6.2,6.4]]}
+  ],
+  [ // 封锁枢纽：带门牌词缀的炮台受静默场保护，蜂巢可从另一翼切入。
+    {opening:[[2,8.3,4.2,'elite'],[beaconType,10.25,3.65],[hiveType,5.1,5.25],[0,7.3,6.5]]}
   ]
 ];
 

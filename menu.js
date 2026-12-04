@@ -8,7 +8,7 @@ function displayMenu(view){
   for(const page of [homeView,slotView,optionsView])page.hidden=page!==view;
 }
 function savedPlace(data){
-  const chart=generateChart(data.seed,data.sector,savedDockLayout(data)),node=data.node===null?null:chart.nodes[data.node];
+  const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data)),node=data.node===null?null:chart.nodes[data.node];
   return {chart,node,title:data.room>=0?names[data.room]:node?nodeTitle(node):'中转舱'};
 }
 function placeName(data){
@@ -17,11 +17,13 @@ function placeName(data){
   if(data.stage==='reward')return title+' · 待选择';
   if(data.room===carrierRoom)return title+' · 母舰第 '+data.battle.enemies.find(e=>e.type===carrierType).phase+' 阶段';
   if(data.room===regentRoom)return title+' · 执政官第 '+data.battle.enemies.find(e=>e.type===regentType).phase+' 阶段';
+  if(data.sector===finaleSector)return title+' · 第 '+data.battle.enemies.find(e=>e.boss).phase+' 阶段';
   return title+' · 第 '+data.battle.wave+' 波';
 }
 function voyageProgress(data){
   const {chart,node}=savedPlace(data);
-  return sectorPlans[data.sector].name+' · 航程 '+(node?node.layer:0)+'/'+chart.steps;
+  const {step,total}=chartProgress(chart,node);
+  return sectorPlans[data.sector].name+' · 航程 '+step+'/'+total;
 }
 const slotMessages={
   empty:'本机暂无存档，开始航次后会自动保存。',
