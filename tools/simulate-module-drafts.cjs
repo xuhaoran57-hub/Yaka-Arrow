@@ -7,9 +7,9 @@ function loadRules(){
   for(const file of ['modules.js','voyage-map.js']){
     vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),env,{filename:file});
   }
-  return vm.runInContext('({moduleCatalog,cards,outerCards,sectorCards,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart,sectorPlans})',env);
+  return vm.runInContext('({moduleCatalog,cards,standardCards,outerCards,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart,sectorPlans})',env);
 }
-const {moduleCatalog:fullPool,outerCards:livePool,cards:expandedPool,sectorCards,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart}=loadRules();
+const {moduleCatalog:fullPool,outerCards:livePool,standardCards:expandedPool,cards:tunedPool,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart}=loadRules();
 const planned=loadRules(),sectorPlans=planned.sectorPlans,baselinePool=fullPool.slice(0,28);
 const pairs=dualLegendCombos.map(([rare,legend])=>[rare,legend]);
 const arrows=['标准','双生','重鸣','共振','静默'];
@@ -45,7 +45,7 @@ function runVoyage(route,seed,arrow,policy,finalPool){
   const draw=randomStream(seed),picks=randomStream(seed^0x173896b7);
   const build=[],history={screens:0,seenLegendary:false};
   const playable=finalPool!==fullPool, normal=playable?'normal':'fullNormal',elite=playable?'elite':'fullElite';
-  let pool=finalPool,firstDockGold=0;
+  let pool=finalPool,firstDockGold=0,firstRest=0,restCombo=0;
   const firstPairs=pairs.map(()=>0);
   const root=moduleRoots[seed%3];
   let crystals=0,health=6,firstGold=0,firstDual=0,firstGoldTaken=0,freeDraws=0,purchases=0;
@@ -71,6 +71,8 @@ function runVoyage(route,seed,arrow,policy,finalPool){
     if(!firstDual && fullPool[id].kind==='dual')firstDual=step;
     if(!firstGoldTaken && fullPool[id].quality==='legendary')firstGoldTaken=step;
     if(!firstDockGold && dockUnlocks.has(id) && fullPool[id].quality==='legendary')firstDockGold=step;
+    if(id===51)firstRest=step;
+    if(!restCombo && build.includes(51) && build.includes(24))restCombo=step;
     pairs.forEach((pair,i)=>{if(!firstPairs[i] && pair.every(card=>build.includes(card)))firstPairs[i]=step;});
   }
   function deal(source,node,step){
@@ -92,7 +94,7 @@ function runVoyage(route,seed,arrow,policy,finalPool){
     acquire(id,step);
   }
   for(const {node,sector,step} of route){
-    if(finalPool===expandedPool)pool=sectorCards(sector);
+    if(finalPool===expandedPool || finalPool===tunedPool)pool=sectorCards(sector,finalPool===tunedPool?tuningIds:[]);
     switch(node.type){
       case 'battle': crystals+=2;deal(build.length?normal:'roots',node,step);break;
       case 'elite': crystals+=node.layer<4?5:4;deal(elite,node,step);break;
@@ -127,7 +129,8 @@ function runVoyage(route,seed,arrow,policy,finalPool){
   const battlesAfter=when=>when?route.filter(({step,node})=>step>when && (['battle','elite','challenge','boss','finalBoss'].includes(node.type) ||
     (node.type==='event' && (node.event.kind==='ambush' || node.event.story===1)))).length:0;
   return {firstGold,firstGoldTaken,firstDual,firstPair:formed,firstPairs,battlesLeft:battlesAfter(formed),
-    dockGoldBattles:battlesAfter(firstDockGold),maxBand,completeBand,freeDraws,purchases,steps:route.length};
+    dockGoldBattles:battlesAfter(firstDockGold),firstRest,restCombo,anyPair:formed && restCombo?Math.min(formed,restCombo):formed||restCombo,
+    restBattles:battlesAfter(firstRest),maxBand,completeBand,freeDraws,purchases,steps:route.length};
 }
 function percentile(nums,p){
   if(!nums.length)return null;
@@ -146,11 +149,15 @@ function results(samples){
   }
   function percent(n){return Number((100*n/samples.length).toFixed(2));}
   const mean=key=>Number((samples.reduce((sum,s)=>sum+s[key],0)/samples.length).toFixed(2));
+  const restBattles=samples.filter(s=>s.firstRest).map(s=>s.restBattles);
   return {航次数:samples.length,通关节点:samples[0].steps,平均免费选卡屏数:mean('freeDraws'),免费选卡屏数中位:percentile(samples.map(s=>s.freeDraws),.5),
     平均购卡张数:mean('purchases'),首次看到传说:first('firstGold'),首次拿到传说:first('firstGoldTaken'),
     首次取得双频模块:first('firstDual'),单系最多持有P90:percentile(samples.map(s=>s.maxBand),.9),
     首次凑齐稀有传说联动:first('firstPair'),成形后至少两场战斗百分比:percent(samples.filter(s=>s.battlesLeft>=2).length),
     取得船坞新传说后至少两场战斗百分比:percent(samples.filter(s=>s.dockGoldBattles>=2).length),
+    首次拿到休止符:first('firstRest'),标截休止符成形:first('restCombo'),四组联动至少一组:first('anyPair'),
+    取得休止符后剩余战斗中位:percentile(restBattles,.5),取得休止符航次数:restBattles.length,
+    其中剩余至少两战航次数:restBattles.filter(n=>n>=2).length,
     各组合成形航次:pairs.map((pair,i)=>[pair.map(id=>fullPool[id].name).join('＋'),samples.filter(s=>s.firstPairs[i]).length]),
     单系集齐航次数:samples.filter(s=>s.completeBand).length,单系集齐百分比:percent(samples.filter(s=>s.completeBand).length)};
 }
@@ -164,7 +171,7 @@ for(let sample=0;sample<count;sample++){
   outerSamples.push(runVoyage(current.slice(0,7),seed,'标准','均衡',baselinePool));
   outerDualPicks.push(runVoyage(current.slice(0,7),seed,'标准','双频优先',baselinePool));
   const trial=routeFor(seed,false,2,1),complete=routeFor(seed,false,2,2,true),core=complete.slice(0,23);
-  for(const [trail,pool] of [[short,baselinePool],[current,baselinePool],[current,livePool],[current,expandedPool],[trial,livePool],[core,livePool],[core,expandedPool],[complete,expandedPool]]){
+  for(const [trail,pool] of [[short,baselinePool],[current,baselinePool],[current,livePool],[current,expandedPool],[trial,livePool],[core,livePool],[core,expandedPool],[complete,expandedPool],[current,tunedPool],[core,tunedPool],[complete,tunedPool]]){
     for(const policy of policies){
       const key=trail.length+'舱'+pool.length+'张·'+policy;
       (playableSamples[key]??=[]).push(runVoyage(trail,seed,'标准',policy,pool));

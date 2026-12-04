@@ -1,7 +1,7 @@
 // One voyage: the base, then a hidden sector chart. Each finished chamber opens one or two
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
-let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2;
+let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,voyageTunings=[];
 let runEchoes=0, revealed=false, encounter=null, bossPhase=0;
 function newRewardHistory(){return {screens:0,seenLegendary:false,prepClaimed:false,activated:[]};}
 let rewardHistory=newRewardHistory();
@@ -9,11 +9,13 @@ const metaKey='whistle-arrow.meta.1';
 function readMeta(){
   try{
     const saved=JSON.parse(localStorage.getItem(metaKey));
-    if(Number.isSafeInteger(saved?.echoes) && saved.echoes>=0)return {echoes:saved.echoes,lastPaid:saved.lastPaid??null};
+    if(Number.isSafeInteger(saved?.echoes) && saved.echoes>=0 && validTunings(saved.unlocked??[])){
+      return {echoes:saved.echoes,lastPaid:saved.lastPaid??null,unlocked:saved.unlocked??[]};
+    }
   }catch{}
   return null;
 }
-const meta=readMeta()??{echoes:0,lastPaid:null};
+const meta=readMeta()??{echoes:0,lastPaid:null,unlocked:[]};
 const loreLines=[
   '日志：静默来临前，外环的每一扇门开启时都会先响一声哨。',
   '日志：领航员的红围巾，是用退役的信号旗改的。',
@@ -30,7 +32,7 @@ function heal(amount){setHealth(Math.min(capacity(),health+amount));}
 function startVoyage(){
   sector=0;dockLayout=2;coreLayout=2;chart=generateChart(seed,sector);nodeId=null;route=[];completedRoutes=[];
   voyageId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-  rewardHistory=newRewardHistory();
+  rewardHistory=newRewardHistory();voyageTunings=[];
   crystals=0;echoCharges=0;exitsEcho=false;runEchoes=0;revealed=false;encounter=null;bossPhase=0;
   enterBase();
 }
@@ -42,6 +44,36 @@ function enterBase(saved){
 function launchSpec(){
   return {key:'launch',kind:'launch',badge:'出航',title:'星区 '+(sector+1)+' · '+sectorPlans[sector].name,
     status:(chart.steps-1)+' 舱 + 首领',hint:'航图看不见：每完成一舱，才会打开通往下一步的一或两扇门。'};
+}
+instruments['tuning-open'].onclick=()=>{
+  if(phase!=='hub' || doorway?.kind!=='base' || hall.entering)return;
+  keys.clear();resetHallDoors();writeVoyage();
+  phase='tuning';showTuning();draw();
+  instruments.panel.querySelector('button:enabled')?.focus({preventScroll:true});
+};
+function closeTuning(){
+  if(phase!=='tuning')return;
+  activateScene();draw();instruments['tuning-open'].focus({preventScroll:true});
+}
+function showTuning(message=''){
+  const hadFocus=instruments.panel.contains(document.activeElement);
+  Object.assign(meta,readMeta()??meta);
+  const actions=tuningIds.map(id=>{
+    const card=moduleCatalog[id],cost=tuningPrice[card.quality],unlocked=meta.unlocked.includes(id);
+    const detail=unlocked?'已解锁':(meta.echoes<cost?'余额不足 · ':'解锁 · ')+cost+' 残响';
+    return [card.name,()=>withEchoLock(()=>{
+      if(phase!=='tuning')return;
+      const wallet=readMeta();
+      if(!wallet || wallet.unlocked.includes(id) || wallet.echoes<cost){showTuning();return;}
+      const next={...wallet,echoes:wallet.echoes-cost,unlocked:[...wallet.unlocked,id]};
+      try{localStorage.setItem(metaKey,JSON.stringify(next));}
+      catch{showTuning('本机未能保存解锁。');return;}
+      Object.assign(meta,next);sound.play(card.quality==='legendary'?'legend':'coin');showTuning('已解锁「'+card.name+'」。');draw();
+    }),{card,disabled:unlocked || meta.echoes<cost,detail}];
+  });
+  actions.push(['返回中转舱',closeTuning]);
+  panel('调音台 · 可用残响 '+meta.echoes+'　'+(message||'解锁后，持有所需频段即可在航次中抽取。'),actions);
+  if(hadFocus)instruments.panel.querySelector('button:enabled').focus({preventScroll:true});
 }
 function exitSpec(target,echo){
   const kind=nodeKinds[target.type];
@@ -88,6 +120,7 @@ function prepareSceneDeck(node){
   else prepareRoomDeck(-2,nodeDecks[node.type]||['observation',1]);
 }
 function passDoor(door){
+  if(door.key==='launch')voyageTunings=[...(readMeta()??meta).unlocked];
   if(door.key==='warp'){
     completedRoutes.push(route);
     sector++;chart=generateChart(seed,sector,dockLayout,coreLayout);route=[];
@@ -120,7 +153,7 @@ function nodeChoice(node){
   }
   const event=node.event;
   if(event.kind==='story')return event.story===0
-    ?{kind:'story',story:0,options:drawDistortions(sectorCards(sector),owned,random)}
+    ?{kind:'story',story:0,options:drawDistortions(sectorCards(sector,voyageTunings),owned,random)}
     :{kind:'story',story:event.story};
   if(event.kind==='ambush')return {kind:'ambush'};
   if(event.kind==='merchant')return {kind:'shop',stock:rollStock(),healed:false,merchant:true};
@@ -144,7 +177,7 @@ function fightHere(type){
 
 // Rewards ------------------------------------------------------------------------------
 function offerModules(tier,band){
-  const options=drawModules(sectorCards(sector),owned,tier,random,rewardHistory,band);
+  const options=drawModules(sectorCards(sector,voyageTunings),owned,tier,random,rewardHistory,band);
   if(tier!=='roots' && tier!=='prep')rewardHistory.screens++;
   if(options.some(id=>moduleCatalog[id].quality==='legendary'))rewardHistory.seenLegendary=true;
   return options;
@@ -173,7 +206,7 @@ function encounterReward(){
   return {kind:'module',options:offerModules(owned.length?'normal':'roots',encounter.band),note:'舱室已清 · 频晶 +2。'};
 }
 function rollStock(){
-  return drawStock(sectorCards(sector),owned,random,'标准',currentNode()?.layer===2);
+  return drawStock(sectorCards(sector,voyageTunings),owned,random,'标准',currentNode()?.layer===2);
 }
 const upgradeChoices=()=>cards.map(card=>card.id).filter(i=>cardKind(i)==='basic'&&eligible(i,true));
 const retuneTargets=oldId=>cards.map(card=>card.id).filter(i=>i!==oldId&&cardKind(i)==='basic'&&eligible(i));
@@ -287,7 +320,7 @@ function showStory(choice){
   switch(choice.story){
     case 0:{
       if(!choice.options){
-        choice.options=drawDistortions(sectorCards(sector),owned,random);
+        choice.options=drawDistortions(sectorCards(sector,voyageTunings),owned,random);
         writeVoyage();
       }
       const actions=choice.options.map(id=>[moduleCatalog[id].name,()=>{
@@ -323,7 +356,12 @@ function showStory(choice){
 
 // End of voyage ------------------------------------------------------------------------
 function endVoyage(won){
-  phase='end';pendingReward=null;revealed=true;
+  phase='settling';pendingReward=null;revealed=true;
+  panel('正在结算残响…');
+  withEchoLock(()=>showVoyageResult(won));
+}
+function showVoyageResult(won){
+  phase='end';
   const kept=settleVoyageEchoes(won?runEchoes:Math.floor(runEchoes/2));
   const node=currentNode();
   const plan=sectorPlans[sector];
@@ -334,7 +372,7 @@ function endVoyage(won){
     if(bossPhase)result+='倒在'+plan.bossName+'第 '+bossPhase+' 阶段。'+(sector===0?'提示：截频可以打断呼援，打断后有 2 秒破绽。':'');
   }
   renderRouteMap();
-  panel(result+' 用时 '+Math.round(elapsed)+' 秒 · 残响 +'+kept+'（累计 '+meta.echoes+'） · 种子 '+seed+(saveIssue?'　'+saveIssue:''),[
+  panel(result+' 用时 '+Math.round(elapsed)+' 秒 · 残响 +'+kept+'（余额 '+meta.echoes+'） · 种子 '+seed+(saveIssue?'　'+saveIssue:''),[
     ['查看航迹图',()=>setBookOpen(true)],
     ['相同种子重开',()=>requestNewVoyage(seed)],
     ['新航次',()=>requestNewVoyage()]

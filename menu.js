@@ -33,8 +33,9 @@ const slotMessages={
 };
 function refreshHome(){
   const slot=readVoyage(),ready=slot.state==='ready';
+  Object.assign(meta,readMeta()??meta);
   $('#menu-load').disabled=!ready;
-  const echoes=meta.echoes?' · 累计残响 '+meta.echoes:'';
+  const echoes=meta.echoes || meta.unlocked.length?' · 可用残响 '+meta.echoes:'';
   $('#slot-status').textContent=(ready?'本机存档 · '+placeName(slot.data)+' · '+voyageProgress(slot.data):slotMessages[slot.state])+echoes;
 }
 function showMainMenu(focusId='menu-start'){
@@ -128,7 +129,11 @@ document.addEventListener('keydown',event=>{
   event.preventDefault();
 },true);
 window.addEventListener('storage',event=>{
-  if(phase!=='menu'||(event.key!==voyageKey&&event.key!==null))return;
+  if(event.key===metaKey || event.key===null){
+    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[]});
+    if(phase==='tuning'){showTuning();draw();}
+  }
+  if(phase!=='menu'||(event.key!==voyageKey&&event.key!==metaKey&&event.key!==null))return;
   if(!homeView.hidden)refreshHome();
   else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed);
 });

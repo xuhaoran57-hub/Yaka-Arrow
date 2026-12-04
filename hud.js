@@ -1,6 +1,6 @@
 const instruments = Object.fromEntries([
   'room','room-number','target-name','target-meter','wave-reserve','encounter','life-caption','life-value',
-  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close','crystals','frequency'
+  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close','crystals','frequency','tuning-open'
 ].map(id => [id,document.getElementById(id)]));
 
 // Rasterize the short HUD legends at their original pixel size. The same words remain
@@ -36,6 +36,7 @@ instruments['log-close'].onclick=()=>{setBookOpen(false);instruments['log-toggle
 document.addEventListener('keydown',event=>{
   if (event.key!=='Escape' || event.repeat) return;
   if (!instruments.logbook.hidden) instruments['log-close'].click();
+  else if (phase==='tuning')closeTuning();
   else if (phase==='hub' || phase==='play' || phase==='paused') instruments.pause.click();
 });
 
@@ -51,14 +52,15 @@ const legendGlyphs={
   27:['1000001','1011101','0110010','0101010','0100110','1011101','1000001'],
   33:['0011100','0001110','1010011','0100001','1010011','0001110','0011100'],
   39:['1111111','0100010','0010100','0001000','0011100','0111110','1111111'],
-  45:['0001000','0011100','0110110','0100010','1100011','1111111','0001000']
+  45:['0001000','0011100','0110110','0100010','1100011','1111111','0001000'],
+  51:['0011000','0001100','0011000','0110000','0011100','0000110','0001100']
 };
 function renderModuleCard(button,card){
   const label=document.createElement('small');
   const bandNames=card.roots.map(id=>moduleCatalog[id].name);
   label.textContent=qualityNames[card.quality]+' · '+(bandNames.join('＋')||(card.kind==='distortion'?'失真':'通用'));
   const icon=document.createElement('canvas');
-  const symbols=card.roots.length?card.roots:['other'];
+  const symbols=legendGlyphs[card.id]?[card.roots[0]]:card.roots.length?card.roots:['other'];
   icon.width=symbols.length*9-2;icon.height=7;icon.setAttribute('aria-hidden','true');
   const g=icon.getContext('2d');
   symbols.forEach((root,index)=>{
@@ -97,6 +99,9 @@ function panel(message,actions=[]) {
       const description=document.createElement('span'); description.textContent=label.slice(split+1);
       button.append(label.slice(0,split)+'　',description);
     }
+    if(options.detail){
+      const detail=document.createElement('small');detail.className='tuning-price';detail.textContent=options.detail;button.append(detail);
+    }
     button.disabled=Boolean(options.disabled);
     button.onclick=()=>{if(instruments.panel.contains(button))action();}; group.append(button);
   }
@@ -131,8 +136,10 @@ function updateBattleHud() {
       const pip=document.createElement('i'); if(i<hp)pip.className='full'; return pip;
     }));
   }
-  hudText('crystals','频晶 '+crystals);
-  instruments.crystals.hidden=!!training;
+  const atBase=doorway?.kind==='base';
+  hudText('crystals',atBase?'残响 '+meta.echoes:'频晶 '+crystals);
+  instruments['tuning-open'].hidden=!atBase || phase!=='hub';
+  instruments.crystals.hidden=!!training || phase==='tuning';
   instruments.frequency.hidden=!!doorway || n<0 || phase==='end';
   if(doorway || n<0){
     hudText('cast','进舱');

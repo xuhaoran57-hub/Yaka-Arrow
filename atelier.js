@@ -193,6 +193,12 @@ function drawEnemyStatus(e,elite,r) {
     for(let i=0;i<e.etch;i++)pixelLine(e.x-.16+i*.19,e.y-r-.20,e.x-.08+i*.19,e.y-r-.32,'#baffdf',2);
   }
   if(e.aftermarks?.length)dial(e.x,e.y,.24+Math.max(0,e.aftermarks[0]-t)*.86,'#fff2ad');
+  if(e.rests?.length){
+    const x=e.x+.55,y=e.y-.64;
+    line(x-.09,y-.18,x+.07,y-.05,'#ffdf8d',.075);
+    line(x+.07,y-.05,x-.07,y+.08,'#ffdf8d',.075);
+    line(x-.07,y+.08,x+.08,y+.18,'#ffdf8d',.075);
+  }
   if(!elite && e.hp<e.maxHp){
     ctx.save();screenAxes();
     const x=snap(e.x-.32),y=snap(e.y-size*.49-.07);

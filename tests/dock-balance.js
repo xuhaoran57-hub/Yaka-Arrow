@@ -249,5 +249,23 @@ function runDockBalance(){
     output.push(['静默核心',label,times.length+'/'+seeds.length,display(median(times)),display(median(hurt)),display(median(crossings))].join(' / '));
     if(times.length!==seeds.length)failures.push(label+' 有未穿柱或未击破三阶段核心的回放');
   }
+  output.push('','裂刃守卫 / 标截与休止符 / 通关 / 前 5 秒伤害 / 清舱秒数 / 打断兑现 / 自然到期（中位）');
+  let markCutTime;
+  for(const extra of [[],[24],[51],[24,51]]){
+    const times=[],early=[],expired=[],opening=[];
+    for(const s of seeds){
+      newRun(s);voyageTunings=[51];owned=[3,6,...extra];
+      route=chartRoutes(chart)[0].slice(0,-1);enterNode(chart.boss);flyTwoHitBattle(403);
+      if(phase==='end' && p.hp>0)times.push(t);
+      if(extra.includes(51) && !(m.restBreaks || m.restExpired))failures.push('种子 '+s+' 的休止符未兑现');
+      early.push(m.restBreaks??0);expired.push(m.restExpired??0);opening.push(m.damage5);
+    }
+    const label=extra.map(id=>moduleCatalog[id].name).join('＋')||'前置根';
+    const time=median(times);
+    output.push(['裂刃守卫',label,times.length+'/'+seeds.length,display(median(opening)),display(time),display(median(early)),display(median(expired))].join(' / '));
+    if(times.length!==seeds.length)failures.push(label+' 有未通关的回放');
+    if(extra.length===1 && extra[0]===24)markCutTime=time;
+    if(extra.length===1 && extra[0]===51 && time>markCutTime*.8)failures.push('休止符未达到单卡首领用时目标');
+  }
   return {text:[...output,...failures].join('\n'),failures};
 }

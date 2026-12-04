@@ -37,7 +37,7 @@ function unpackArrow(stored,enemies) {
 function captureVoyage() {
   const stage=doorway?'hub':pendingReward?'reward':'battle';
   const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,
-    sector,dockLayout,coreLayout,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
+    sector,dockLayout,coreLayout,voyageTunings,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
   if(stage==='hub'){
     data.hall={target:hall.target?.key??null,entering:hall.entering?.key??null,entryTime:hall.entryTime};
   }else if(stage==='reward'){
@@ -67,10 +67,12 @@ function validVoyage(data) {
   const positive=v=>Number.isFinite(v)&&v>=0;
   const point=v=>v && Number.isFinite(v.x)&&Number.isFinite(v.y);
   const list=(v,limit,valid)=>Array.isArray(v)&&v.length<=limit&&v.every(valid);
-  if(!data || data.version!==2 || !positive(data.savedAt) || data.savedAt>8.64e15 ||
+  if(!data || !validTunings(data.voyageTunings??[]))return false;
+  const allowed=id=>playableModuleIds.has(id) && (!tuningIds.includes(id) || data.voyageTunings?.includes(id));
+  if(data.version!==2 || !positive(data.savedAt) || data.savedAt>8.64e15 ||
     (data.voyageId!==undefined && (typeof data.voyageId!=='string' || !data.voyageId.length || data.voyageId.length>80)) ||
     !uint(data.seed) || !uint(data.rng) || !positive(data.time) || !positive(data.elapsed) ||
-    !index(data.sector,sectorPlans.length) || !list(data.owned,60,id=>playableModuleIds.has(id)) ||
+    !index(data.sector,sectorPlans.length) || !list(data.owned,60,allowed) ||
     !list(data.logs,60,s=>typeof s==='string') || !uint(data.crystals) || !between(data.echoCharges,0,9) ||
     typeof data.exitsEcho!=='boolean' || !uint(data.runEchoes) || !between(data.room,-1,names.length-1) ||
     !point(data.pilot) || typeof data.facingLeft!=='boolean')return false;
@@ -114,12 +116,12 @@ function validVoyage(data) {
   const validChoice=c=>{
     if(!c || typeof c!=='object')return false;
     switch(c.kind){
-      case 'module':return list(c.options,3,id=>playableModuleIds.has(id)) && (c.note===undefined||typeof c.note==='string') &&
+      case 'module':return list(c.options,3,allowed) && (c.note===undefined||typeof c.note==='string') &&
         (c.final===undefined||(c.final===true&&node.type==='boss')) &&
         (c.next===undefined||(c.next==='prep'&&node.type==='prep'));
       case 'notice':return typeof c.text==='string' && (c.final===undefined||(c.final===true&&node.type==='boss'));
       case 'shop':return (node.type==='shop'||node.type==='event') && typeof c.healed==='boolean' && (c.merchant===undefined||c.merchant===true) &&
-        list(c.stock,3,item=>item && playableModuleIds.has(item.id) && between(item.price,1,20) && typeof item.sold==='boolean');
+        list(c.stock,3,item=>item && allowed(item.id) && between(item.price,1,20) && typeof item.sold==='boolean');
       case 'repair':case 'prep':return node.type===c.kind;
       case 'upgrade':return c.back===node.type && ['repair','prep'].includes(c.back);
       case 'retune':return c.back==='prep' && node.type==='prep' && (c.from===undefined||playableModuleIds.has(c.from));
@@ -152,7 +154,7 @@ function validVoyage(data) {
     !['hurt','fire','active','back','passive','returnActive','boosts','breaks'].every(k=>uint(b.metrics[k])) ||
     (b.metrics.mainHit!==undefined && typeof b.metrics.mainHit!=='boolean') ||
     (b.metrics.damage5!==undefined && !positive(b.metrics.damage5)) ||
-    ['coreShots','coreReturns','bellClears','pillarCrossings'].some(k=>b.metrics[k]!==undefined && !uint(b.metrics[k])) ||
+    ['coreShots','coreReturns','bellClears','pillarCrossings','restBreaks','restExpired'].some(k=>b.metrics[k]!==undefined && !uint(b.metrics[k])) ||
     (b.metrics.ringBeat!==undefined && !between(b.metrics.ringBeat,0,2)) ||
     (b.metrics.lastRing!==undefined && (!positive(b.metrics.lastRing) || b.metrics.lastRing>data.time+1e-9)) ||
     (b.metrics.bellReady!==undefined && (!positive(b.metrics.bellReady) || b.metrics.bellReady>data.time+3+1e-8)) ||
@@ -164,6 +166,8 @@ function validVoyage(data) {
       (e.tunedUntil===undefined||positive(e.tunedUntil)) &&
       (e.etch===undefined||between(e.etch,1,2)) &&
       (e.aftermarks===undefined||list(e.aftermarks,128,(at,i)=>positive(at) && at>=data.time-1e-8 && at<=data.time+.4+1e-8 && (!i || at>=e.aftermarks[i-1]))) &&
+      (e.rests===undefined||(data.owned.includes(moduleEffects.rest) && list(e.rests,512,(at,i)=>positive(at) &&
+        at>=data.time-1e-8 && at<=data.time+2+1e-8 && (!i || at>=e.rests[i-1])))) &&
       (e.type!==hiveType || data.room===hatcheryRoom || data.room===lockdownRoom) &&
       (e.type!==beaconType || data.room===beaconRoom || data.room===lockdownRoom) &&
       (e.pillar===undefined || (data.sector===finaleSector && between(e.pillar,1,2))) &&
@@ -227,7 +231,7 @@ function validVoyage(data) {
   if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
     (arrow.pillarMask!==undefined && (data.sector!==finaleSector || !between(arrow.pillarMask,1,3) || !b.enemies.some(e=>e.pillar))) ||
     (arrow.hops!==undefined&&!uint(arrow.hops)) ||
-    ['resonant','storedCutBoost','avalancheUsed','rewriteUsed','reboundUsed','aftermarkUsed'].some(k=>arrow[k]!==undefined && typeof arrow[k]!=='boolean') ||
+    ['resonant','storedCutBoost','avalancheUsed','rewriteUsed','reboundUsed','aftermarkUsed','restUsed','returnCutUsed'].some(k=>arrow[k]!==undefined && typeof arrow[k]!=='boolean') ||
     (arrow.waitSince!==undefined && (arrow.state!=='wait' || !positive(arrow.waitSince) || arrow.waitSince>data.time)) ||
     (arrow.catchRemaining!==undefined&&(arrow.state!=='hand'||!positive(arrow.catchRemaining)||arrow.catchRemaining>perfectCatchWindow+1e-9)) ||
     (b.catchStreak!==undefined&&!between(b.catchStreak,0,2)) ||
@@ -259,7 +263,7 @@ function claimVoyageSlot() {
 function writeVoyage(remove=false) {
   if(training)return false;
   nextAutosave=t+8;
-  if(!remove && (!p || !['hub','play','paused','end'].includes(phase) || (phase==='end'&&!pendingReward)))return false;
+  if(!remove && (!p || !['hub','play','paused','end','tuning'].includes(phase) || (phase==='end'&&!pendingReward)))return false;
   try {
     const current=localStorage.getItem(voyageKey);
     if(current!==(slotBaseline??null)){
@@ -271,6 +275,29 @@ function writeVoyage(remove=false) {
   }catch{
     saveIssue='本次进度未能保存，请检查浏览器的本地存储空间或权限。';return false;
   }
+}
+// Purchases and settlements share one wallet across tabs. On plain HTTP, an
+// IndexedDB readwrite transaction provides the same serialization as Web Locks.
+async function withEchoLock(action){
+  let started=false;
+  const run=()=>{if(!started){started=true;action();}};
+  if(navigator.locks){
+    try{await navigator.locks.request(metaKey,run);return;}
+    catch(error){if(started)throw error;}
+  }
+  let open;
+  try{open=indexedDB.open(metaKey,1);}catch{run();return;}
+  open.onupgradeneeded=()=>open.result.createObjectStore('wallet');
+  open.onerror=run;
+  open.onsuccess=()=>{
+    const db=open.result;
+    try{
+      const transaction=db.transaction('wallet','readwrite');
+      transaction.objectStore('wallet').get(0).onsuccess=run;
+      transaction.oncomplete=()=>db.close();
+      transaction.onabort=()=>{db.close();run();};
+    }catch{db.close();run();}
+  };
 }
 // Persist the receipt together with the balance before clearing the checkpoint.
 // A reload between those two writes can safely finish the same settlement again.
@@ -286,7 +313,7 @@ function settleVoyageEchoes(earned){
     Object.assign(meta,balance);saveIssue='另一页已更新航次。';return 0;
   }
   const paid=balance.lastPaid===voyageId?0:earned;
-  const receipt={echoes:balance.echoes+paid,lastPaid:voyageId};
+  const receipt={...balance,echoes:balance.echoes+paid,lastPaid:voyageId};
   Object.assign(meta,receipt);
   try{localStorage.setItem(metaKey,JSON.stringify(receipt));}
   catch{saveIssue='残响暂存于本页，航次存档已保留。';return paid;}
@@ -303,6 +330,7 @@ function restoreVoyage(slot) {
   chart=generateChart(seed,sector,dockLayout,coreLayout);route=data.route;nodeId=data.node;
   completedRoutes=data.completedRoutes??[];
   rewardHistory=data.rewardHistory??newRewardHistory();
+  voyageTunings=data.voyageTunings??[];
   crystals=data.crystals;echoCharges=data.echoCharges;exitsEcho=data.exitsEcho;runEchoes=data.runEchoes;
   revealed=false;bossPhase=0;encounter=data.encounter??null;
   document.getElementById('records').textContent=logs.join('\n');
