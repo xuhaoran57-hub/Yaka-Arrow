@@ -37,7 +37,7 @@ function unpackArrow(stored,enemies) {
 function captureVoyage() {
   const stage=doorway?'hub':pendingReward?'reward':'battle';
   const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,
-    sector,dockLayout,coreLayout,voyageTunings,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
+    sector,dockLayout,coreLayout,voyageTunings,voyageArrow,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
   if(stage==='hub'){
     data.hall={target:hall.target?.key??null,entering:hall.entering?.key??null,entryTime:hall.entryTime};
   }else if(stage==='reward'){
@@ -60,6 +60,10 @@ function savedCoreLayout(data){
   const inTrial=data.sector===2 || (data.stage==='hub' && data.sector===1 && data.room===carrierRoom);
   return data.coreLayout??(inTrial?1:2);
 }
+function recoverCarrierVictory(data){
+  const pastCarrier=data.sector>=2 || (data.sector===1 && data.room===carrierRoom && data.stage!=='battle');
+  if((pastCarrier || data.voyageArrow==='重鸣') && !knowsHeavyArrow())rememberCarrierVictory();
+}
 function validVoyage(data) {
   const uint=v=>Number.isInteger(v)&&v>=0&&v<=0xffffffff;
   const between=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
@@ -68,7 +72,10 @@ function validVoyage(data) {
   const point=v=>v && Number.isFinite(v.x)&&Number.isFinite(v.y);
   const list=(v,limit,valid)=>Array.isArray(v)&&v.length<=limit&&v.every(valid);
   if(!data || !validTunings(data.voyageTunings??[]))return false;
-  const allowed=id=>playableModuleIds.has(id) && (!tuningIds.includes(id) || data.voyageTunings?.includes(id));
+  const {voyageArrow:type='标准'}=data;
+  if(!Object.keys(arrowTypes).includes(type))return false;
+  const allowed=id=>playableModuleIds.has(id) && (!moduleCatalog[id].arrow || moduleCatalog[id].arrow===type) &&
+    (!tuningIds.includes(id) || data.voyageTunings?.includes(id));
   if(data.version!==2 || !positive(data.savedAt) || data.savedAt>8.64e15 ||
     (data.voyageId!==undefined && (typeof data.voyageId!=='string' || !data.voyageId.length || data.voyageId.length>80)) ||
     !uint(data.seed) || !uint(data.rng) || !positive(data.time) || !positive(data.elapsed) ||
@@ -229,6 +236,8 @@ function validVoyage(data) {
     !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
     !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
   if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
+    (arrow.ballast!==undefined && (arrow.ballast!==true || type!=='重鸣' || !data.owned.includes(moduleEffects.ballast))) ||
+    (arrow.crushHits!==undefined && (type!=='重鸣' || !data.owned.includes(moduleEffects.crush) || !between(arrow.crushHits,1,arrow.hit?.length??0))) ||
     (arrow.pillarMask!==undefined && (data.sector!==finaleSector || !between(arrow.pillarMask,1,3) || !b.enemies.some(e=>e.pillar))) ||
     (arrow.hops!==undefined&&!uint(arrow.hops)) ||
     ['resonant','storedCutBoost','avalancheUsed','rewriteUsed','reboundUsed','aftermarkUsed','restUsed','returnCutUsed'].some(k=>arrow[k]!==undefined && typeof arrow[k]!=='boolean') ||
@@ -239,6 +248,7 @@ function validVoyage(data) {
     (b.hitstopRemaining!==undefined&&(!positive(b.hitstopRemaining)||b.hitstopRemaining>.06)))return false;
   if(['out','wait'].includes(arrow.state) && (!Array.isArray(arrow.visited)||!Array.isArray(arrow.chain)))return false;
   if(arrow.state==='back' && (!Array.isArray(arrow.hit)||!Array.isArray(arrow.block)||!positive(arrow.returnRadius)))return false;
+  if(arrow.state==='back' && type==='重鸣' && arrow.returnRadius!==recallRadius(data.owned,type))return false;
   const bend=arrow.bend;
   return bend==null || ([bend.start,bend.near,bend.far,bend.end].every(point) && list(bend.lengths,21,positive) &&
     bend.lengths.length===21 && between(bend.segment,1,20) && positive(bend.traveled));
@@ -263,7 +273,7 @@ function claimVoyageSlot() {
 function writeVoyage(remove=false) {
   if(training)return false;
   nextAutosave=t+8;
-  if(!remove && (!p || !['hub','play','paused','end','tuning'].includes(phase) || (phase==='end'&&!pendingReward)))return false;
+  if(!remove && (!p || !['hub','play','paused','end','tuning','smith'].includes(phase) || (phase==='end'&&!pendingReward)))return false;
   try {
     const current=localStorage.getItem(voyageKey);
     if(current!==(slotBaseline??null)){
@@ -331,6 +341,8 @@ function restoreVoyage(slot) {
   completedRoutes=data.completedRoutes??[];
   rewardHistory=data.rewardHistory??newRewardHistory();
   voyageTunings=data.voyageTunings??[];
+  voyageArrow=data.voyageArrow??'标准';
+  recoverCarrierVictory(data);
   crystals=data.crystals;echoCharges=data.echoCharges;exitsEcho=data.exitsEcho;runEchoes=data.runEchoes;
   revealed=false;bossPhase=0;encounter=data.encounter??null;
   document.getElementById('records').textContent=logs.join('\n');

@@ -20,16 +20,18 @@ function flyDockBattle(){
   }
 }
 
-function enterMirrorTrial(battleSeed,build,room){
+function enterMirrorTrial(battleSeed,build,room,arrow='标准'){
   newRun(battleSeed);
+  voyageArrow=arrow;
   completedRoutes=[chartRoutes(chart)[0],chartRoutes(generateChart(seed,1))[0]];
   sector=2;chart=generateChart(seed,sector);owned=[...build];
   const node=room===regentRoom?chart.nodes[chart.boss]:chart.nodes.find(item=>item.room===room);
   const path=chartRoutes(chart).find(trail=>trail.includes(node.id));
   route=path.slice(0,path.indexOf(node.id));enterNode(node.id);
 }
-function enterFinaleBattle(battleSeed,build){
+function enterFinaleBattle(battleSeed,build,arrow='标准'){
   newRun(battleSeed);
+  voyageArrow=arrow;
   completedRoutes=[chartRoutes(chart)[0],chartRoutes(generateChart(seed,1))[0],chartRoutes(generateChart(seed,2))[0]];
   sector=finaleSector;chart=generateChart(seed,sector);route=[chart.start];owned=[...build];setHealth(capacity());enterNode(chart.boss);
 }
@@ -56,6 +58,22 @@ function flyMirrorBattle(){
     input('w',p.y>y+.035);input('s',p.y<y-.035);
     if(a.state==='hand' && cast)input(' ',true);
     if(release)input(' ',false);
+    tick(simulationStep);
+  }
+}
+
+// Alternate sides of the formation; recall after the chosen hop or when two targets
+// are inside the visible return path. Use the same rule for either arrow.
+function flySweepBattle(hops=1){
+  let far=true,castAt=0;
+  for(let step=0;step<240*90 && phase==='play';step++){
+    const side=far?12.4:3.6,x=mirror?16-side:side,y=far?3.5:8.4;
+    input('a',p.x>x+.08);input('d',p.x<x-.08);
+    input('w',p.y>y+.08);input('s',p.y<y-.08);
+    if(Math.hypot(p.x-x,p.y-y)<.16)far=!far;
+    if(a.state==='hand'){input(' ',true);castAt=t;}
+    const linedUp=a.state==='out' && t-castAt>.45 && live().filter(e=>!e.pillar && mirrorGuideHits(e,[a,p],recallRadius())).length>=2;
+    if(a.state==='wait' || (a.state==='out' && a.hops>=hops) || linedUp)input(' ',false);
     tick(simulationStep);
   }
 }
@@ -266,6 +284,29 @@ function runDockBalance(){
     if(times.length!==seeds.length)failures.push(label+' 有未通关的回放');
     if(extra.length===1 && extra[0]===24)markCutTime=time;
     if(extra.length===1 && extra[0]===51 && time>markCutTime*.8)failures.push('休止符未达到单卡首领用时目标');
+  }
+  output.push('','箭型对照 / 舱室 / 箭型与模块 / 通关 / 回程命中 / 清舱秒数 / 受伤 / 重碾触发场数');
+  for(const room of [13,regentRoom,sectorPlans[finaleSector].bossRoom]){
+    for(const [arrow,extra] of [['标准',[]],['重鸣',[]],['重鸣',[56,57]]]){
+      const build=[3,5,17,...extra],times=[],hits=[],hurt=[];
+      let triggered=0;
+      for(const s of seeds){
+        if(room===13){
+          newRun(s);voyageArrow=arrow;owned=[...build];
+          completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(seed,sector);enterNode(chart.start);
+        }else if(room===regentRoom)enterMirrorTrial(s,build,room,arrow);
+        else enterFinaleBattle(s,build,arrow);
+        setHealth(capacity());
+        if(room===regentRoom)flyMirrorBattle();else flySweepBattle();
+        if(phase==='end' && p.hp>0)times.push(t);
+        hits.push(m.back);hurt.push(m.hurt);
+        if(Number.isFinite(m.firstUse[57]))triggered++;
+      }
+      const buildName=arrow+'箭'+(extra.length?'＋压舱＋重碾':'');
+      output.push(['箭型对照',names[room],buildName,times.length+'/'+seeds.length,display(median(hits)),display(median(times)),display(median(hurt)),extra.length?triggered+'/'+seeds.length:'—'].join(' / '));
+      if(times.length!==seeds.length)failures.push(names[room]+' · '+buildName+' 有未通关的回放');
+      if(room===13 && extra.length && !triggered)failures.push('蜂群卸载桥未触发重碾');
+    }
   }
   return {text:[...output,...failures].join('\n'),failures};
 }

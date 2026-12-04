@@ -1,6 +1,6 @@
 const instruments = Object.fromEntries([
   'room','room-number','target-name','target-meter','wave-reserve','encounter','life-caption','life-value',
-  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close','crystals','frequency','tuning-open'
+  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close','crystals','frequency','tuning-open','smith-open'
 ].map(id => [id,document.getElementById(id)]));
 
 // Rasterize the short HUD legends at their original pixel size. The same words remain
@@ -36,7 +36,7 @@ instruments['log-close'].onclick=()=>{setBookOpen(false);instruments['log-toggle
 document.addEventListener('keydown',event=>{
   if (event.key!=='Escape' || event.repeat) return;
   if (!instruments.logbook.hidden) instruments['log-close'].click();
-  else if (phase==='tuning')closeTuning();
+  else if (phase==='tuning' || phase==='smith')closeBaseFacility();
   else if (phase==='hub' || phase==='play' || phase==='paused') instruments.pause.click();
 });
 
@@ -58,7 +58,7 @@ const legendGlyphs={
 function renderModuleCard(button,card){
   const label=document.createElement('small');
   const bandNames=card.roots.map(id=>moduleCatalog[id].name);
-  label.textContent=qualityNames[card.quality]+' · '+(bandNames.join('＋')||(card.kind==='distortion'?'失真':'通用'));
+  label.textContent=qualityNames[card.quality]+' · '+(card.arrow?card.arrow+'箭专属':bandNames.join('＋')||(card.kind==='distortion'?'失真':'通用'));
   const icon=document.createElement('canvas');
   const symbols=legendGlyphs[card.id]?[card.roots[0]]:card.roots.length?card.roots:['other'];
   icon.width=symbols.length*9-2;icon.height=7;icon.setAttribute('aria-hidden','true');
@@ -121,7 +121,7 @@ function updateRoomHud() {
   instruments.cast.setAttribute('aria-label',inHall?'进入附近舱门':'按住发箭，松开召回');
   pixelLabel('life-caption','体力');
   const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
-  hudText('build','调音模块　'+(modules.join(' / ')||'基础哨箭'));
+  hudText('build',(training?'标准':voyageArrow)+'箭 · 调音模块　'+(modules.join(' / ')||'无'));
 }
 const arrowCues={hand:'按住发箭',out:'松开召回',wait:'悬停收箭',back:'哨箭返航'};
 function updateBattleHud() {
@@ -139,7 +139,9 @@ function updateBattleHud() {
   const atBase=doorway?.kind==='base';
   hudText('crystals',atBase?'残响 '+meta.echoes:'频晶 '+crystals);
   instruments['tuning-open'].hidden=!atBase || phase!=='hub';
-  instruments.crystals.hidden=!!training || phase==='tuning';
+  instruments['smith-open'].hidden=instruments['tuning-open'].hidden;
+  if(atBase)hudText('smith-open',voyageArrow==='重鸣'?'箭匠 · 重鸣箭':'箭匠');
+  instruments.crystals.hidden=!!training || phase==='tuning' || phase==='smith';
   instruments.frequency.hidden=!!doorway || n<0 || phase==='end';
   if(doorway || n<0){
     hudText('cast','进舱');
@@ -152,7 +154,7 @@ function updateBattleHud() {
   instruments.cast.disabled=phase!=='play';
   const energy=a.energy??0, high=energy>=6;
   instruments.frequency.dataset.high=String(high);
-  hudText('frequency','频能 '+energy+'/'+maxEnergy+(resonanceUntil>t?' · 共振':''));
+  hudText('frequency',(voyageArrow==='重鸣'?'重鸣 · ':'')+'频能 '+energy+'/'+maxEnergy+(resonanceUntil>t?' · 共振':''));
   const cue=inCatchWindow()?'再按共鸣':high && a.state!=='back'?'高频 · 松开召回':arrowCues[a.state];
   pixelLabel('cast-tip',cue);
   hudText('cast',inCatchWindow()?'共鸣':a.state==='back'?'返航':a.state==='hand'?'发箭':'松手');

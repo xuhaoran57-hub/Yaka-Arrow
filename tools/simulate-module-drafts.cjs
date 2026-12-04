@@ -9,7 +9,8 @@ function loadRules(){
   }
   return vm.runInContext('({moduleCatalog,cards,standardCards,outerCards,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart,sectorPlans})',env);
 }
-const {moduleCatalog:fullPool,outerCards:livePool,standardCards:expandedPool,cards:tunedPool,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart}=loadRules();
+const {moduleCatalog:fullPool,outerCards:livePool,standardCards:expandedPool,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart}=loadRules();
+const tunedPool=sectorCards(1,tuningIds),heavyPool=sectorCards(1,tuningIds,'重鸣');
 const planned=loadRules(),sectorPlans=planned.sectorPlans,baselinePool=fullPool.slice(0,28);
 const pairs=dualLegendCombos.map(([rare,legend])=>[rare,legend]);
 const arrows=['标准','双生','重鸣','共振','静默'];
@@ -94,7 +95,7 @@ function runVoyage(route,seed,arrow,policy,finalPool){
     acquire(id,step);
   }
   for(const {node,sector,step} of route){
-    if(finalPool===expandedPool || finalPool===tunedPool)pool=sectorCards(sector,finalPool===tunedPool?tuningIds:[]);
+    if(finalPool===expandedPool || finalPool===tunedPool || finalPool===heavyPool)pool=sectorCards(sector,finalPool===expandedPool?[]:tuningIds,arrow);
     switch(node.type){
       case 'battle': crystals+=2;deal(build.length?normal:'roots',node,step);break;
       case 'elite': crystals+=node.layer<4?5:4;deal(elite,node,step);break;
@@ -130,7 +131,7 @@ function runVoyage(route,seed,arrow,policy,finalPool){
     (node.type==='event' && (node.event.kind==='ambush' || node.event.story===1)))).length:0;
   return {firstGold,firstGoldTaken,firstDual,firstPair:formed,firstPairs,battlesLeft:battlesAfter(formed),
     dockGoldBattles:battlesAfter(firstDockGold),firstRest,restCombo,anyPair:formed && restCombo?Math.min(formed,restCombo):formed||restCombo,
-    restBattles:battlesAfter(firstRest),maxBand,completeBand,freeDraws,purchases,steps:route.length};
+    restBattles:battlesAfter(firstRest),ballast:build.includes(56),crush:build.includes(57),maxBand,completeBand,freeDraws,purchases,steps:route.length};
 }
 function percentile(nums,p){
   if(!nums.length)return null;
@@ -159,6 +160,7 @@ function results(samples){
     取得休止符后剩余战斗中位:percentile(restBattles,.5),取得休止符航次数:restBattles.length,
     其中剩余至少两战航次数:restBattles.filter(n=>n>=2).length,
     各组合成形航次:pairs.map((pair,i)=>[pair.map(id=>fullPool[id].name).join('＋'),samples.filter(s=>s.firstPairs[i]).length]),
+    取得压舱百分比:percent(samples.filter(s=>s.ballast).length),取得重碾百分比:percent(samples.filter(s=>s.crush).length),
     单系集齐航次数:samples.filter(s=>s.completeBand).length,单系集齐百分比:percent(samples.filter(s=>s.completeBand).length)};
 }
 const samples=Object.fromEntries(policies.map(key=>[key,[]]));
@@ -171,10 +173,10 @@ for(let sample=0;sample<count;sample++){
   outerSamples.push(runVoyage(current.slice(0,7),seed,'标准','均衡',baselinePool));
   outerDualPicks.push(runVoyage(current.slice(0,7),seed,'标准','双频优先',baselinePool));
   const trial=routeFor(seed,false,2,1),complete=routeFor(seed,false,2,2,true),core=complete.slice(0,23);
-  for(const [trail,pool] of [[short,baselinePool],[current,baselinePool],[current,livePool],[current,expandedPool],[trial,livePool],[core,livePool],[core,expandedPool],[complete,expandedPool],[current,tunedPool],[core,tunedPool],[complete,tunedPool]]){
+  for(const [trail,pool] of [[short,baselinePool],[current,baselinePool],[current,livePool],[current,expandedPool],[trial,livePool],[core,livePool],[core,expandedPool],[complete,expandedPool],[current,tunedPool],[core,tunedPool],[complete,tunedPool],[current,heavyPool],[core,heavyPool],[complete,heavyPool]]){
     for(const policy of policies){
       const key=trail.length+'舱'+pool.length+'张·'+policy;
-      (playableSamples[key]??=[]).push(runVoyage(trail,seed,'标准',policy,pool));
+      (playableSamples[key]??=[]).push(runVoyage(trail,seed,pool===heavyPool?'重鸣':'标准',policy,pool));
     }
   }
 }

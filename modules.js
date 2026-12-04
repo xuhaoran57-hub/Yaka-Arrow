@@ -56,8 +56,8 @@ const moduleCatalog = [
   ['换位','rare','exclusive',[],'点按悬停箭或按 E 与箭换位，无敌 0.2 秒，冷却 4 秒。','标准'],
   ['交错','common','exclusive',[],'两支箭先后命中同一目标时，第二击 +1 伤害。','双生'],
   ['合流','rare','exclusive',[],'两支箭的回程都扫中同一目标时追加 3 伤害，每目标每趟一次。','双生'],
-  ['压舱','common','exclusive',[],'主动召回时，本趟重鸣箭回程弹速 +25%。','重鸣'],
-  ['重碾','rare','exclusive',[],'回程连续穿过两名不同敌人，第二名及以后的目标多受 2 伤害。','重鸣'],
+  ['压舱','common','exclusive',[],'松手召回时，本趟回程弹速 +25%。悬停时松手也生效。','重鸣'],
+  ['重碾','rare','exclusive',[],'同趟回程伤到的第二名及以后敌人，各多受 2 点直接伤害。','重鸣'],
   ['和音','rare','exclusive',[],'共鸣首击给目标和 3 格内最近的另一名敌人挂 5 秒标记，回程引爆每枚造成 2 点伤害。','共振'],
   ['无声折线','rare','exclusive',[],'去程穿透两名不同敌人后，本趟回程伤害 +3。','静默']
 ].map(([name,quality,kind,roots,description,arrow],id)=>({id,name,quality,kind,roots,description,arrow}));
@@ -65,18 +65,18 @@ const moduleCatalog = [
 const moduleEffects={jumpMark:22,cutJump:23,markCut:24,split:25,avalanche:26,tune:27,
   pursuit:29,hoverBoost:31,sideMark:36,rewrite:37,releaseEnergy:41,silence:42,
   rebound:30,everring:33,etch:35,aftermark:39,quickdraw:40,bell:45,
-  openingBeat:28,longMark:34,returnCut:43,seal:50,rest:51};
+  openingBeat:28,longMark:34,returnCut:43,seal:50,rest:51,ballast:56,crush:57};
 const tuningIds=[28,34,43,50,51];
 const tuningPrice={common:30,rare:60,legendary:120};
 const validTunings=ids=>Array.isArray(ids) && ids.length<=tuningIds.length &&
   new Set(ids).size===ids.length && ids.every(id=>tuningIds.includes(id));
 const cards=moduleCatalog.filter(card=>card.id<22 || Object.values(moduleEffects).includes(card.id));
 const dockUnlocks=new Set([30,33,35,39,40,45]);
-const standardCards=cards.filter(card=>!tuningIds.includes(card.id));
+const standardCards=cards.filter(card=>!card.arrow && !tuningIds.includes(card.id));
 const outerCards=standardCards.filter(card=>!dockUnlocks.has(card.id));
-function sectorCards(sector,tunings=[]){
-  if(!tunings.length)return sector===0?outerCards:standardCards;
-  return cards.filter(card=>(sector!==0 || !dockUnlocks.has(card.id)) &&
+function sectorCards(sector,tunings=[],arrow='标准'){
+  if(!tunings.length && arrow==='标准')return sector===0?outerCards:standardCards;
+  return cards.filter(card=>(!card.arrow || card.arrow===arrow) && (sector!==0 || !dockUnlocks.has(card.id)) &&
     (!tuningIds.includes(card.id) || tunings.includes(card.id)));
 }
 const playableModuleIds=new Set(cards.map(card=>card.id));
@@ -107,9 +107,9 @@ function canTakeModule(card,build,arrow='标准',upgrade=false){
   if(card.kind!=='root' && !card.roots.every(root=>build.includes(root)))return false;
   // Long Line disables recall detonations. Jump Mark can still start one outbound.
   const recallLegends=[26,39,51];
-  if(build.includes(18) && (card.id===20 || card.id===47 ||
+  if(build.includes(18) && (card.id===20 || card.id===47 || card.id===moduleEffects.crush ||
      (recallLegends.includes(card.id) && !build.includes(moduleEffects.jumpMark))))return false;
-  if(card.id===18 && (build.includes(20) || build.includes(47) ||
+  if(card.id===18 && (build.includes(20) || build.includes(47) || build.includes(moduleEffects.crush) ||
      (!build.includes(moduleEffects.jumpMark) && recallLegends.some(id=>build.includes(id)))))return false;
   if((card.id===20 && (build.includes(31)||build.includes(53))) ||
      (build.includes(20) && (card.id===31||card.id===53)))return false;

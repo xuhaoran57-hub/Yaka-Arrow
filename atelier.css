@@ -172,7 +172,7 @@ body[data-scene="battle"] #navigation-hint {
 .crystal-chip:empty { display: none; }
 #frequency { border-color: #677c89; color: #a5ded4; }
 #frequency[data-high="true"] { border-color: #ffd574; color: #ffe5a2; }
-#tuning-open { pointer-events: auto; background: #28213d; color: #ffe3a9; border: 1px solid #b69960; padding: 4px 12px; min-height: 34px; font: 700 14px var(--body-type); }
+#tuning-open, #smith-open { pointer-events: auto; background: #28213d; color: #ffe3a9; border: 1px solid #b69960; padding: 4px 12px; min-height: 34px; font: 700 14px var(--body-type); }
 .deck-readouts:has(#tuning-open:not([hidden])) { align-items: center; }
 body[data-phase="tuning"] #panel .panel-actions { grid-template-columns: repeat(3,minmax(0,1fr)); }
 body[data-phase="tuning"] #panel { max-height: calc(100% - 14px); }
@@ -183,9 +183,9 @@ body[data-phase="tuning"] #panel .module-card {
 body[data-phase="tuning"] .module-card small, body[data-phase="tuning"] .module-card span { grid-column: 1 / -1; }
 body[data-phase="tuning"] .module-card canvas { align-self: center; height: 14px; }
 body[data-phase="tuning"] #panel .action:not(.module-card) { grid-column: auto; align-self: end; text-align: center; }
-body[data-phase="tuning"] .module-card:disabled { opacity: .78; }
+body[data-phase="tuning"] .module-card:disabled, body[data-phase="smith"] .action:disabled { opacity: .78; }
 .tuning-price { margin-top: auto; color: #ffe2a0; }
-body[data-phase="tuning"] .utility, body[data-phase="settling"] .utility { display: none; }
+body[data-phase="tuning"] .utility, body[data-phase="smith"] .utility, body[data-phase="settling"] .utility { display: none; }
 .cast-key {
   position: absolute; right: 7.7%; bottom: 11.2%; display: flex; align-items: center; gap: .55em;
   background: #141224; border: 2px solid #ecdfbc; box-shadow: 2px 2px 0 #100b22, -2px -2px 0 #403650;

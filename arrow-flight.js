@@ -1,3 +1,16 @@
+const arrowTypes={
+  标准:{speedScale:1,recallRadius:.6,recallDamage:2,description:'均衡弹速与回程宽度。'},
+  重鸣:{speedScale:.7,recallRadius:1.2,recallDamage:4,description:'去程和回程慢 30%，基础回程宽度翻倍，回程直接伤害 +2。'}
+};
+function recallRadius(modules=owned,type=voyageArrow){
+  return arrowTypes[type].recallRadius+(modules.includes(5)?.5:0);
+}
+function recallSpeed(){
+  const quick=a.state==='back'?a.quick:has(8)&&fast>t;
+  const ballast=a.state==='back'?a.ballast:has(moduleEffects.ballast);
+  return (quick?24:12)*arrowTypes[voyageArrow].speedScale*(1+.25*level(14))*(ballast?1.25:1);
+}
+
 // Control points stay aboard the deck, even on a U-turn at the hull.
 function deckPoint(x,y) {
   return {x:Math.max(.08,Math.min(15.92,x)),y:Math.max(.08,Math.min(9.92,y))}

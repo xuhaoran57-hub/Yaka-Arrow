@@ -107,7 +107,7 @@ function encounterHint(){
  return hint;
 }
 function eligible(i,upgrade=false){
- return playableModuleIds.has(i) && (!tuningIds.includes(i) || voyageTunings.includes(i)) && canTakeModule(moduleCatalog[i],owned,'标准',upgrade);
+ return playableModuleIds.has(i) && (!tuningIds.includes(i) || voyageTunings.includes(i)) && canTakeModule(moduleCatalog[i],owned,voyageArrow,upgrade);
 }
 function setHealth(value){health=value;if(p)p.hp=value}
 function grant(i){
@@ -127,7 +127,7 @@ function finish(){
  keys.clear();
  const won=health>0;
  sound.play(!won?'loss':encounter.type==='boss'?'victory':'clear');
- let report=names[n]+' · '+t.toFixed(1)+' 秒 · 受伤 '+m.hurt+' · 主动收箭 '+m.active+'（命中 '+m.returnActive+'） · 悬停收箭 '+m.passive+' · 强化跳 '+m.boosts+' · 截频 '+m.breaks;
+ let report=names[n]+' · '+t.toFixed(1)+' 秒 · 受伤 '+m.hurt+' · 回程命中 '+m.back+' · 主动收箭 '+m.active+'（命中 '+m.returnActive+'） · 悬停收箭 '+m.passive+' · 强化跳 '+m.boosts+' · 截频 '+m.breaks;
  if(n===regentRoom)report+=' · 背核去程 '+(m.coreShots??0)+' · 背核回程 '+(m.coreReturns??0);
  if(isFinalCore(boss))report+=' · 阶段 '+boss.phase+'/3 · 共鸣柱 '+(m.pillarCrossings??0)+' 次';
  if(has(moduleEffects.rest))report+=' · 休止符打断兑现 '+(m.restBreaks??0)+' 枚 / 自然到期 '+(m.restExpired??0)+' 枚';
@@ -227,7 +227,8 @@ function recall(manual=true){
  delete a.waitSince;
  sound.play('recall');a.deliberate=!!(a.goal||next());if(a.deliberate)m.active++;else m.passive++;
  a.knots=0;a.state='back';a.bend=null;a.quick=has(8)&&fast>t;a.hit=new Set();
- a.returnRadius=has(5)?1.1:.6;
+ if(manual && has(moduleEffects.ballast)){a.ballast=true;recordModuleUse(moduleEffects.ballast);}
+ a.returnRadius=recallRadius();
  a.block=new Set(live().filter(enemy=>dist(enemy.type===regentType?regentCore(enemy):enemy,a)<a.returnRadius));
 }
 
@@ -266,10 +267,15 @@ function hitReturningEnemies(fromX, fromY) {
   a.hit.add(enemy);
   if(enemy.type===regentType && enemy.shieldUntil>t){arrowImpact(enemy,'echo');continue;}
   if(!longLine){
-   m.back++;
-   if (a.deliberate) m.returnActive++;
-   const amount=(2+level(15)+Math.floor((a.energy??0)/2))*(has(20)?2:1);
+   const canCrush=has(moduleEffects.crush),crush=canCrush && a.crushHits>0;
+   const amount=(arrowTypes[voyageArrow].recallDamage+level(15)+Math.floor((a.energy??0)/2)+(crush?2:0))*(has(20)?2:1);
+   const before=enemy.hp;
    damage(enemy, amount, fromX, fromY, 'return');
+   if(enemy.hp<before){
+    m.back++;if(a.deliberate)m.returnActive++;
+    if(canCrush)a.crushHits=(a.crushHits??0)+1;
+    if(crush)recordModuleUse(moduleEffects.crush);
+   }
    detonateMark(enemy,true);
   }
   if(enemy.hp>0 && !a.returnCutUsed && has(moduleEffects.returnCut)){
@@ -707,7 +713,7 @@ else if(a.state==='back'){
   const from={x:a.x,y:a.y},aim=outboundAim(a.goal,a);
   const quickdraw=a.first && has(moduleEffects.quickdraw) && interruptTarget(a.goal);
   if(quickdraw)recordModuleUse(moduleEffects.quickdraw);
-  const arrived=flyArrow(aim,(outboundPowered()?20:10)*(1+.2*level(13))*(a.resonant?1.3:1)*(quickdraw?1.4:1)*dt,dt,wall);
+  const arrived=flyArrow(aim,(outboundPowered()?20:10)*arrowTypes[voyageArrow].speedScale*(1+.2*level(13))*(a.resonant?1.3:1)*(quickdraw?1.4:1)*dt,dt,wall);
   if(a.goal && a.pierce){let victim=live().find(e=>e!==a.goal&&e!==a.last&&!e.prism&&dist(a,e)<.5 && (!wall||wallEntry(a,e,wall)===null));if(victim){strikeOutbound(victim,false,from);a.pierce=false}}
   if(arrived)hit(from)
  }else a.state='wait'
@@ -732,7 +738,7 @@ function draw(effectTime=t) {
  navigationHint.hidden=!!training || !(phase==='hub' || (phase==='play' && t<4.2 && navigationHint.textContent));
  updateBattleHud();
 }
-function input(k,on,eventTime){
+function input(k,on,eventTime,manual=true){
  // A press between two display frames belongs to its own simulation step.
  if(k===' ' && phase==='play' && eventTime>prev)advanceScene(eventTime);
  if(on){
@@ -740,7 +746,7 @@ function input(k,on,eventTime){
   if(k===' ' && phase==='hub'){useNearbyDoor();return;}
   if(keys.has(k))return;
   keys.add(k);if(k===' ')pressCast();
- }else{keys.delete(k);if(k===' ')recall();}
+ }else{keys.delete(k);if(k===' ' && (manual || !training))recall(manual);}
 }
 onkeydown=e=>{
  const k=e.key.toLowerCase();
@@ -769,7 +775,7 @@ function showPause(){
 for(const b of document.querySelectorAll('[data-k]')){
  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);input(b.dataset.k,true,e.timeStamp);};
  b.onpointerup=e=>input(b.dataset.k,false,e.timeStamp);
- b.onpointercancel=e=>{if(training)keys.delete(b.dataset.k);else input(b.dataset.k,false,e.timeStamp);};
+ b.onpointercancel=e=>input(b.dataset.k,false,e.timeStamp,false);
 }
 $('#pause').onclick=()=>{if(phase==='paused'){activateScene();draw();}else onblur();};
 function advanceScene(now){

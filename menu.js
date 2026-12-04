@@ -33,6 +33,7 @@ const slotMessages={
 };
 function refreshHome(){
   const slot=readVoyage(),ready=slot.state==='ready';
+  if(ready)recoverCarrierVictory(slot.data);
   Object.assign(meta,readMeta()??meta);
   $('#menu-load').disabled=!ready;
   const echoes=meta.echoes || meta.unlocked.length?' · 可用残响 '+meta.echoes:'';
@@ -56,7 +57,7 @@ function showSlot(action,slot,runSeed){
   if(ready){
     const d=slot.data;
     const rows=[['保存位置',placeName(d)],['航次进度',voyageProgress(d)+' · 体力 '+d.pilot.hp+'/'+capacity(d.owned)+' · 频晶 '+d.crystals],
-      ['调音模块',d.owned.length?d.owned.length+' 件':'基础哨箭'],['保存时间',new Date(d.savedAt).toLocaleString('zh-CN',{hour12:false})]];
+      ['箭型',(d.voyageArrow??'标准')+'箭'],['调音模块',d.owned.length?d.owned.length+' 件':'无'],['保存时间',new Date(d.savedAt).toLocaleString('zh-CN',{hour12:false})]];
     for(const [label,value] of rows){
       const dt=document.createElement('dt'),dd=document.createElement('dd');
       dt.textContent=label;dd.textContent=value;summary.append(dt,dd);
@@ -129,6 +130,10 @@ document.addEventListener('keydown',event=>{
   event.preventDefault();
 },true);
 window.addEventListener('storage',event=>{
+  if(event.key===heavyArrowKey || event.key===null){
+    carrierVictory=event.key===heavyArrowKey && event.newValue==='1';
+    if(phase==='smith')showSmith();
+  }
   if(event.key===metaKey || event.key===null){
     Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[]});
     if(phase==='tuning'){showTuning();draw();}

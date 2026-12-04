@@ -84,10 +84,6 @@ function stepMirrorRecall(point,home,wall,budget,visit){
   }
   return point.x===home.x && point.y===home.y;
 }
-function recallSpeed(){
-  const quick=a.state==='back'?a.quick:has(8)&&fast>t;
-  return (quick?24:12)*(1+.25*level(14));
-}
 function mirrorRecallPreview(){
   const tip={x:a.x,y:a.y},home={x:p.x,y:p.y},points=[{...tip}];
   function append(point,shielded=false){
@@ -120,7 +116,7 @@ function outboundAim(e,from){
   return e.type!==regentType?e:behindRegent(e,from)?regentCore(e):{x:e.x,y:e.y+.67};
 }
 function recallContact(e,from,to,radius){
-  if(e.prism || (e.type===regentType && to.y-from.y<=.12*dist(from,to)))return null;
+  if(e.prism || e.pillar || (e.type===regentType && to.y-from.y<=.12*dist(from,to)))return null;
   const target=e.type===regentType?regentCore(e):e;
   const dx=to.x-from.x,dy=to.y-from.y;
   const entry=returnEntryTime(target,from.x,from.y,dx,dy,radius);

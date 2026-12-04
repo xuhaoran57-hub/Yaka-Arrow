@@ -19,10 +19,7 @@
  }
  function stopMove(){for(const k of active)input(k,false);active.clear();moveId=null;knob.style.transform=''}
  function stopCast(eventTime,cancelled){
-  if(castId!==null){
-   if(training && cancelled)keys.delete(' ');
-   else input(' ',false,eventTime);
-  }
+  if(castId!==null)input(' ',false,eventTime,!cancelled);
   castId=null;cast.classList.remove('pressed');
  }
  stick.onpointerdown=e=>{
