@@ -65,18 +65,19 @@ const moduleCatalog = [
 const moduleEffects={jumpMark:22,cutJump:23,markCut:24,split:25,avalanche:26,tune:27,
   pursuit:29,hoverBoost:31,sideMark:36,rewrite:37,releaseEnergy:41,silence:42,
   rebound:30,everring:33,etch:35,aftermark:39,quickdraw:40,bell:45,
-  openingBeat:28,longMark:34,returnCut:43,seal:50,rest:51,momentum:52,swap:53,cross:54,merge:55,ballast:56,crush:57};
+  openingBeat:28,longMark:34,returnCut:43,wideTrack:46,starRecall:47,seal:50,rest:51,momentum:52,swap:53,cross:54,merge:55,ballast:56,crush:57};
 const tuningIds=[28,34,43,50,51];
 const tuningPrice={common:30,rare:60,legendary:120};
 const validTunings=ids=>Array.isArray(ids) && ids.length<=tuningIds.length &&
   new Set(ids).size===ids.length && ids.every(id=>tuningIds.includes(id));
 const cards=moduleCatalog.filter(card=>card.id<22 || Object.values(moduleEffects).includes(card.id));
 const dockUnlocks=new Set([30,33,35,39,40,45]);
-const sharedCards=cards.filter(card=>!card.arrow && !tuningIds.includes(card.id));
-const sharedOuterCards=sharedCards.filter(card=>!dockUnlocks.has(card.id));
-function sectorCards(sector,tunings=[],arrow='标准'){
-  if(!tunings.length && !arrow)return sector===0?sharedOuterCards:sharedCards;
-  return cards.filter(card=>(!card.arrow || card.arrow===arrow) && (sector!==0 || !dockUnlocks.has(card.id)) &&
+const currentPoolVersion=2;
+function inPoolVersion(id,version){
+  return version>=2 || (id!==moduleEffects.wideTrack && id!==moduleEffects.starRecall);
+}
+function sectorCards(sector,tunings=[],arrow='标准',version=currentPoolVersion){
+  return cards.filter(card=>inPoolVersion(card.id,version) && (!card.arrow || card.arrow===arrow) && (sector!==0 || !dockUnlocks.has(card.id)) &&
     (!tuningIds.includes(card.id) || tunings.includes(card.id)));
 }
 const playableModuleIds=new Set(cards.map(card=>card.id));
@@ -93,6 +94,7 @@ const cardCombos=[...dualLegendCombos,[31,25,'悬停蓄鸣后召回，下一次�
   [37,39,'复写补上的标记可供终刻消耗，延迟伤害由 5 点提高到 8 点。'],
   [40,45,'抢拍缩短飞向蓄力目标的时间，首击打断即可敲响寂静钟。'],
   [24,51,'引爆蓄力目标时，标截可立刻兑现休止符的 8 点追加伤害。'],
+  [46,47,'金线引爆去程留下的标记，主箭沿加宽的回程扫过侧翼。'],
   [5,55,'扩幅同时加宽两条回程，让合流更容易扫中同一目标。'],
   [29,52,'借势把续跳连到更远的敌人，达到 3 格时追击加 1 伤害。']];
 function combosWith(id,build){
@@ -109,9 +111,9 @@ function canTakeModule(card,build,arrow='标准',upgrade=false){
   if(card.kind!=='root' && !card.roots.every(root=>build.includes(root)))return false;
   // Long Line disables recall detonations. Jump Mark can still start one outbound.
   const recallLegends=[26,39,51];
-  if(build.includes(18) && (card.id===20 || card.id===47 || card.id===moduleEffects.merge || card.id===moduleEffects.crush ||
+  if(build.includes(18) && (card.id===20 || card.id===moduleEffects.starRecall || card.id===moduleEffects.merge || card.id===moduleEffects.crush ||
      (recallLegends.includes(card.id) && !build.includes(moduleEffects.jumpMark))))return false;
-  if(card.id===18 && (build.includes(20) || build.includes(47) || build.includes(moduleEffects.merge) || build.includes(moduleEffects.crush) ||
+  if(card.id===18 && (build.includes(20) || build.includes(moduleEffects.starRecall) || build.includes(moduleEffects.merge) || build.includes(moduleEffects.crush) ||
      (!build.includes(moduleEffects.jumpMark) && recallLegends.some(id=>build.includes(id)))))return false;
   if((card.id===20 && (build.includes(31)||build.includes(53))) ||
      (build.includes(20) && (card.id===31||card.id===53)))return false;

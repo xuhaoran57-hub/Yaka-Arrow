@@ -7,11 +7,22 @@ function loadRules(){
   for(const file of ['modules.js','voyage-map.js']){
     vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),env,{filename:file});
   }
-  return vm.runInContext('({moduleCatalog,cards,sharedCards,sharedOuterCards,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart,sectorPlans})',env);
+  return vm.runInContext('({moduleCatalog,currentPoolVersion,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart,sectorPlans})',env);
 }
-const {moduleCatalog:fullPool,sharedOuterCards:livePool,sharedCards:expandedPool,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart}=loadRules();
-const tunedPool=sectorCards(1,tuningIds,null),standardPool=sectorCards(1,tuningIds),starterPool=sectorCards(1,[]);
-const heavyPool=sectorCards(1,tuningIds,'重鸣'),twinPool=sectorCards(1,tuningIds,'双生');
+const {moduleCatalog:fullPool,currentPoolVersion,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart}=loadRules();
+const sectorPools=new Map();
+function voyageDeck(arrow,tunings,version){
+  const pools=[0,1,2,3].map(sector=>sectorCards(sector,tunings,arrow,version));
+  sectorPools.set(pools[1],pools);
+  return pools[1];
+}
+const livePool=sectorCards(0,[],null,1),expandedPool=voyageDeck(null,[],1),tunedPool=voyageDeck(null,tuningIds,1);
+const arrowDecks=[];
+for(const version of [1,currentPoolVersion]){
+  for(const [arrow,tunings] of [['重鸣',tuningIds],['双生',tuningIds],['标准',[]],['标准',tuningIds]]){
+    arrowDecks.push({arrow,pool:voyageDeck(arrow,tunings,version)});
+  }
+}
 const planned=loadRules(),sectorPlans=planned.sectorPlans,baselinePool=fullPool.slice(0,28);
 const pairs=dualLegendCombos.map(([rare,legend])=>[rare,legend]);
 const arrows=['标准','双生','重鸣','共振','静默'];
@@ -48,7 +59,9 @@ function runVoyage(route,seed,arrow,policy,finalPool){
   const build=[],history={screens:0,seenLegendary:false};
   const playable=finalPool!==fullPool, normal=playable?'normal':'fullNormal',elite=playable?'elite':'fullElite';
   const exclusive=Object.fromEntries(finalPool.filter(card=>card.arrow===arrow).map(card=>[card.id,{seen:0,taken:0,source:''}]));
+  let firstStarOffer=0,firstStars=0,firstWide=0;
   function see(ids,step){
+    if(!firstStarOffer && ids.includes(47))firstStarOffer=step;
     for(const id of ids)if(exclusive[id] && !exclusive[id].seen)exclusive[id].seen=step;
   }
   let pool=finalPool,firstDockGold=0,firstRest=0,restCombo=0;
@@ -79,6 +92,8 @@ function runVoyage(route,seed,arrow,policy,finalPool){
     if(!firstGoldTaken && fullPool[id].quality==='legendary')firstGoldTaken=step;
     if(!firstDockGold && dockUnlocks.has(id) && fullPool[id].quality==='legendary')firstDockGold=step;
     if(id===51)firstRest=step;
+    if(id===46)firstWide=step;
+    if(id===47)firstStars=step;
     if(!restCombo && build.includes(51) && build.includes(24))restCombo=step;
     pairs.forEach((pair,i)=>{if(!firstPairs[i] && pair.every(card=>build.includes(card)))firstPairs[i]=step;});
   }
@@ -102,8 +117,7 @@ function runVoyage(route,seed,arrow,policy,finalPool){
     acquire(id,step,'商店');
   }
   for(const {node,sector,step} of route){
-    if(finalPool===expandedPool || finalPool===tunedPool)pool=sectorCards(sector,finalPool===expandedPool?[]:tuningIds,null);
-    else if([standardPool,starterPool,heavyPool,twinPool].includes(finalPool))pool=sectorCards(sector,finalPool===starterPool?[]:tuningIds,arrow);
+    pool=sectorPools.get(finalPool)?.[sector]??finalPool;
     switch(node.type){
       case 'battle': crystals+=2;deal(build.length?normal:'roots',node,step);break;
       case 'elite': crystals+=node.layer<4?5:4;deal(elite,node,step);break;
@@ -137,7 +151,8 @@ function runVoyage(route,seed,arrow,policy,finalPool){
   const formed=firstPairs.some(Boolean)?Math.min(...firstPairs.filter(Boolean)):0;
   const battlesAfter=when=>when?route.filter(({step,node})=>step>when && (['battle','elite','challenge','boss','finalBoss'].includes(node.type) ||
     (node.type==='event' && (node.event.kind==='ambush' || node.event.story===1)))).length:0;
-  return {exclusive,firstGold,firstGoldTaken,firstDual,firstPair:formed,firstPairs,battlesLeft:battlesAfter(formed),
+  return {exclusive,firstStarOffer,firstStars,firstWide,starPair:firstStars && firstWide?Math.max(firstStars,firstWide):0,
+    firstGold,firstGoldTaken,firstDual,firstPair:formed,firstPairs,battlesLeft:battlesAfter(formed),
     dockGoldBattles:battlesAfter(firstDockGold),firstRest,restCombo,anyPair:formed && restCombo?Math.min(formed,restCombo):formed||restCombo,
     restBattles:battlesAfter(firstRest),ballast:build.includes(56),crush:build.includes(57),maxBand,completeBand,freeDraws,purchases,steps:route.length};
 }
@@ -170,6 +185,7 @@ function results(samples){
       免费取得:taken.filter(r=>r.source==='奖励').length,商店取得:taken.filter(r=>r.source==='商店').length}];
   }));
   return {箭型专属:exclusives,两张专属均取得:{适用航次:pairsOffered.length,拿齐:pairCompletions.length,成形中位舱:percentile(pairCompletions,.5)},
+    首次见群星归线:first('firstStarOffer'),首次取得群星归线:first('firstStars'),首次取得宽轨:first('firstWide'),宽轨群星同持:first('starPair'),
     航次数:samples.length,通关节点:samples[0].steps,平均免费选卡屏数:mean('freeDraws'),免费选卡屏数中位:percentile(samples.map(s=>s.freeDraws),.5),
     平均购卡张数:mean('purchases'),首次看到传说:first('firstGold'),首次拿到传说:first('firstGoldTaken'),
     首次取得双频模块:first('firstDual'),单系最多持有P90:percentile(samples.map(s=>s.maxBand),.9),
@@ -192,10 +208,12 @@ for(let sample=0;sample<count;sample++){
   outerSamples.push(runVoyage(current.slice(0,7),seed,'标准','均衡',baselinePool));
   outerDualPicks.push(runVoyage(current.slice(0,7),seed,'标准','双频优先',baselinePool));
   const trial=routeFor(seed,false,2,1),complete=routeFor(seed,false,2,2,true),core=complete.slice(0,23);
-  for(const [trail,pool] of [[short,baselinePool],[current,baselinePool],[current,livePool],[current,expandedPool],[trial,livePool],[core,livePool],[core,expandedPool],[complete,expandedPool],[current,tunedPool],[core,tunedPool],[complete,tunedPool],[current,heavyPool],[core,heavyPool],[complete,heavyPool],[current,twinPool],[core,twinPool],[complete,twinPool],[current,starterPool],[core,starterPool],[complete,starterPool],[current,standardPool],[core,standardPool],[complete,standardPool]]){
+  const comparisons=[[short,baselinePool],[current,baselinePool],[current,livePool],[current,expandedPool],[trial,livePool],[core,livePool],[core,expandedPool],[complete,expandedPool],[current,tunedPool],[core,tunedPool],[complete,tunedPool]];
+  for(const {arrow,pool} of arrowDecks)for(const trail of [current,core,complete])comparisons.push([trail,pool,arrow]);
+  for(const [trail,pool,arrow] of comparisons){
     for(const policy of policies){
-      const key=trail.length+'舱'+pool.length+'张·'+(pool===twinPool?'双生箭·':pool===standardPool || pool===starterPool?'标准箭·':'')+policy;
-      (playableSamples[key]??=[]).push(runVoyage(trail,seed,pool===heavyPool?'重鸣':pool===twinPool?'双生':'标准',policy,pool));
+      const key=trail.length+'舱'+pool.length+'张·'+(arrow && arrow!=='重鸣'?arrow+'箭·':'')+policy;
+      (playableSamples[key]??=[]).push(runVoyage(trail,seed,arrow??'标准',policy,pool));
     }
   }
 }

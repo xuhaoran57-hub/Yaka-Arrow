@@ -19,7 +19,7 @@ let seed,rng,health,wave,mirror,boss,elapsed,pendingReward=null;
 let waveReserve=[];
 const level=(i,modules=owned)=>modules.filter(x=>x===i).length,capacity=(modules=owned)=>6+2*level(17,modules);
 function random(){rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296}
-function requestNewVoyage(runSeed=crypto.getRandomValues(new Uint32Array(1))[0]){
+function requestNewVoyage(runSeed=recallPlaytest?29:crypto.getRandomValues(new Uint32Array(1))[0]){
  const slot=readVoyage();
  if(slot.state==='ready'||slot.state==='invalid'||slot.state==='legacy')showSlot('replace',slot,runSeed);
  else if(!knowsTraining() && !meta.echoes && !meta.unlocked.length)startTraining(runSeed);
@@ -109,7 +109,7 @@ function encounterHint(){
  return hint;
 }
 function eligible(i,upgrade=false){
- return playableModuleIds.has(i) && (!tuningIds.includes(i) || voyageTunings.includes(i)) && canTakeModule(moduleCatalog[i],owned,poolArrow(),upgrade);
+ return playableModuleIds.has(i) && inPoolVersion(i,voyagePoolVersion) && (!tuningIds.includes(i) || voyageTunings.includes(i)) && canTakeModule(moduleCatalog[i],owned,poolArrow(),upgrade);
 }
 function setHealth(value){health=value;if(p)p.hp=value}
 function grant(i){
@@ -138,6 +138,7 @@ function finish(){
  if(n===regentRoom)report+=' · 背核去程 '+(m.coreShots??0)+' · 背核回程 '+(m.coreReturns??0);
  if(isFinalCore(boss))report+=' · 阶段 '+boss.phase+'/3 · 共鸣柱 '+(m.pillarCrossings??0)+' 次';
  if(has(moduleEffects.rest))report+=' · 休止符打断兑现 '+(m.restBreaks??0)+' 枚 / 自然到期 '+(m.restExpired??0)+' 枚';
+ if(m.starBursts)report+=' · 群星归线（1 / 2 / 3 / 4 标）各 '+m.starBursts.join(' / ')+' 次';
  if(m.firstUse && Object.values(moduleEffects).some(has)){
   const first=Object.values(moduleEffects).filter(has).map(id=>moduleCatalog[id].name+' '+(m.firstUse[id]===undefined?'未触发':m.firstUse[id].toFixed(2)+' 秒'));
   report+=' · 前 5 秒伤害 '+m.damage5+' · 首次触发 '+first.join(' / ');
@@ -146,7 +147,8 @@ function finish(){
  $('#records').innerText=logs.join('\n');
  if(!won){bossPhase=boss?.boss?boss.phase:0;endVoyage(false);return;}
  pendingReward=encounterReward();
- if(arrowBursts.some(burst=>burst.kind==='shatter' && burst.at===t)){
+ // A manual recall can land the final blow between two simulation steps.
+ if(arrowBursts.some(burst=>burst.kind==='shatter' && t-burst.at<=simulationStep+1e-9)){
   clearTimeLeft=clearSlowMotion;
   panel('');document.body.dataset.phase='clear';
  }else showReward();
@@ -276,7 +278,31 @@ function recall(manual=true,only=null){
   arrow.returnRadius=recallRadius();
   arrow.block=new Set(live().filter(enemy=>dist(enemy.type===regentType?regentCore(enemy):enemy,arrow)<arrow.returnRadius));
  }
+ if(has(moduleEffects.wideTrack) && a.recallTargets?.size)recordModuleUse(moduleEffects.wideTrack);
+ if(manual && has(moduleEffects.starRecall) && !has(18))recallStars(flights[0]);
  if(firstRecall){if(flights.some(arrow=>arrow.deliberate))m.active++;else m.passive++;}
+}
+
+function recallStars(origin){
+ const targets=[];
+ for(const enemy of a.recallTargets??[]){
+  if(enemy.hp>0 && enemy.knot>t && !(enemy.shieldUntil>t))targets.push(enemy);
+  if(targets.length===4)break;
+ }
+ if(!targets.length)return;
+ const bonus=targets.length===1?5:2,first={x:targets[0].x,y:targets[0].y};
+ let from=origin,detonated=0;
+ for(const enemy of targets){
+  // A previous detonation can advance the core's phase and clear its escorts.
+  if(enemy.hp<=0 || !(enemy.knot>t) || enemy.shieldUntil>t)continue;
+  recordArrowRay(from.x,from.y,enemy,'starRay');
+  from={x:enemy.x,y:enemy.y};
+  loseEnemyHealth(enemy,2+bonus+consumeMark(enemy));
+  detonated++;
+ }
+ (m.starBursts??=[0,0,0,0])[detonated-1]++;
+ playLegend(moduleEffects.starRecall,first,' · 去程命中 '+a.recallTargets.size+' 个不同目标，收箭引爆 '+detonated+' 枚标记');
+ sound.play('knot');hitstopRemaining=Math.max(hitstopRemaining,.04);
 }
 
 // Fraction of this segment at which the arrow first enters the open hit circle.
@@ -335,10 +361,15 @@ function hitReturningEnemies(fromX, fromY, arrow=a) {
 function recordModuleUse(id){
  if(m.firstUse && m.firstUse[id]===undefined)m.firstUse[id]=t;
 }
-function playLegend(id,enemy){
+function playLegend(id,enemy,detail=''){
  recordModuleUse(id);
  if(!rewardHistory.activated.includes(id)){
   rewardHistory.activated.push(id);
+  const node=currentNode();
+  if(node){
+   logs.push(sectorPlans[sector].name+' L'+node.layer+' · 首次触发 '+moduleCatalog[id].name+' · 本舱 '+t.toFixed(2)+' 秒'+detail);
+   $('#records').textContent=logs.join('\n');
+  }
   sound.play('legend');
  }
  fx.push({x:enemy.x,y:enemy.y,msg:moduleCatalog[id].name,end:t+.55});
@@ -481,7 +512,7 @@ function splitArrow(origin){
   if(enemy.hp<=0)continue;
   const self=enemy===origin;
   const fromX=self?origin.x+(i?-.75:.75):origin.x, fromY=self?origin.y-.6:origin.y;
-  recordSplitRay(fromX,fromY,enemy);
+  recordArrowRay(fromX,fromY,enemy,'splitRay');
   damage(enemy,self?5:3,fromX,fromY,'split');
  }
 }
@@ -574,6 +605,9 @@ function hit(impactFrom=a,arrow=a){
   arrow.last=e;arrow.fromX=arrow.x;arrow.fromY=arrow.y;arrow.visited.add(e);seekNextTarget(arrow);return;
  }
  const open=!e.prism && !(isFinalCore(e) && e.shieldUntil>t) && (e.type!==regentType || (behindRegent(e,impactFrom) && !(e.shieldUntil>t)));
+ if(open && !(e.shieldUntil>t) && (has(moduleEffects.wideTrack) || has(moduleEffects.starRecall))){
+  (a.recallTargets??=new Set()).add(e);
+ }
  const first=volleyFirst(arrow);
  const cut=open && first && has(6) && interruptTarget(e);
  const ring=has(moduleEffects.everring) && m.ringBeat===2;

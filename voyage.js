@@ -2,11 +2,11 @@
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,voyageTunings=[];
-let voyageArrow='标准',standardExclusives=true;
+let voyageArrow='标准',standardExclusives=true,voyagePoolVersion=currentPoolVersion;
 let runEchoes=0, revealed=false, encounter=null, bossPhase=0;
 function newRewardHistory(){return {screens:0,seenLegendary:false,prepClaimed:false,activated:[]};}
 let rewardHistory=newRewardHistory();
-const metaKey='whistle-arrow.meta.1';
+const metaKey=progressPrefix+'meta.1';
 function readMeta(){
   try{
     const saved=JSON.parse(localStorage.getItem(metaKey));
@@ -18,7 +18,7 @@ function readMeta(){
 }
 const meta=readMeta()??{echoes:0,lastPaid:null,unlocked:[]};
 // These milestones have independent keys so wallet writes or another tab cannot undo a victory.
-const heavyArrowKey='whistle-arrow.carrier-victory.1',twinArrowKey='whistle-arrow.outer-victory.1';
+const heavyArrowKey=progressPrefix+'carrier-victory.1',twinArrowKey=progressPrefix+'outer-victory.1';
 let carrierVictory=false,outerVictory=false;
 function savedVictory(key){try{return localStorage.getItem(key)==='1';}catch{return false;}}
 function saveVictory(key){try{localStorage.setItem(key,'1');}catch{}}
@@ -46,7 +46,7 @@ function heal(amount){setHealth(Math.min(capacity(),health+amount));}
 function startVoyage(){
   sector=0;dockLayout=2;coreLayout=2;chart=generateChart(seed,sector);nodeId=null;route=[];completedRoutes=[];
   voyageId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-  rewardHistory=newRewardHistory();voyageTunings=[];voyageArrow='标准';standardExclusives=true;
+  rewardHistory=newRewardHistory();voyageTunings=[];voyageArrow='标准';standardExclusives=true;voyagePoolVersion=currentPoolVersion;
   crystals=0;echoCharges=0;exitsEcho=false;runEchoes=0;revealed=false;encounter=null;bossPhase=0;
   enterBase();
 }
@@ -148,7 +148,7 @@ function prepareSceneDeck(node){
 }
 function passDoor(door){
   if(door.key==='launch'){
-    voyageTunings=[...(readMeta()??meta).unlocked];standardExclusives=true;
+    voyageTunings=[...(readMeta()??meta).unlocked];standardExclusives=true;voyagePoolVersion=currentPoolVersion;
   }
   if(door.key==='warp'){
     completedRoutes.push(route);
@@ -206,7 +206,7 @@ function fightHere(type){
 
 // Rewards ------------------------------------------------------------------------------
 function poolArrow(){return voyageArrow==='标准' && !standardExclusives?null:voyageArrow;}
-function voyagePool(){return sectorCards(sector,voyageTunings,poolArrow());}
+function voyagePool(){return sectorCards(sector,voyageTunings,poolArrow(),voyagePoolVersion);}
 function offerModules(tier,band){
   const options=drawModules(voyagePool(),owned,tier,random,rewardHistory,band,voyageArrow);
   if(tier!=='roots' && tier!=='prep')rewardHistory.screens++;

@@ -37,7 +37,8 @@ function refreshHome(){
   Object.assign(meta,readMeta()??meta);
   $('#menu-load').disabled=!ready;
   const echoes=meta.echoes || meta.unlocked.length?' · 可用残响 '+meta.echoes:'';
-  $('#slot-status').textContent=(ready?'本机存档 · '+placeName(slot.data)+' · '+voyageProgress(slot.data):slotMessages[slot.state])+echoes;
+  const trial=recallPlaytest?'跃标试玩 · 种子 29 · ':'';
+  $('#slot-status').textContent=trial+(ready?'本机存档 · '+placeName(slot.data)+' · '+voyageProgress(slot.data):slotMessages[slot.state])+echoes;
 }
 function showMainMenu(focusId='menu-start'){
   fromPause=false;displayMenu(homeView);refreshHome();

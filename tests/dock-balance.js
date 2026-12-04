@@ -8,7 +8,7 @@ function enterCarrierTrial(battleSeed,modules){
   owned=[...modules];enterNode(chart.boss);
 }
 
-function flyDockBattle(useSwap=false){
+function flyDockBattle(useSwap=false,recallAfter=4){
   for(let step=0;step<240*90 && phase==='play';step++){
     const stride=step%720;
     if(stride===180 || stride===540){
@@ -16,7 +16,7 @@ function flyDockBattle(useSwap=false){
     }
     if(arrowsHome())input(' ',true);
     if(useSwap && a.state==='wait' && dist(p,a)>2)input('e',true);
-    if(volleyState()==='wait' || (volleyState()==='out' && Math.max(a.hops??0,twinArrow?.hops??0)>=4))input(' ',false);
+    if(volleyState()==='wait' || (volleyState()==='out' && Math.max(a.hops??0,twinArrow?.hops??0)>=recallAfter))input(' ',false);
     tick(simulationStep);
   }
 }
@@ -363,5 +363,28 @@ function runDockBalance(){
       if(aimTogether && extra.includes(55) && fights.some(f=>!f[5]))failures.push('对齐回程后仍有蜂群回放没有触发合流');
     }
   }
+  output.push('','蜂群卸载桥 · 跃标 / 召回跳数 / 构筑 / 通关 / 前 5 秒伤害 / 清舱秒数 / 单标召回 / 多标召回（中位）');
+  const starGains=[];
+  for(const hops of [2,4]){
+    let rareDamage;
+    for(const extra of [[],[46],[47],[46,47]]){
+      const opening=[],times=[],singles=[],multiples=[];
+      for(const s of seeds){
+        newRun(s);owned=[0,3,...extra];completedRoutes=[chartRoutes(chart)[0]];
+        sector=1;chart=generateChart(s,sector);enterNode(chart.start);flyDockBattle(false,hops);
+        if(phase==='end' && p.hp>0)times.push(t);
+        opening.push(m.damage5);
+        const bursts=m.starBursts??[0,0,0,0];
+        singles.push(bursts[0]);multiples.push(bursts[1]+bursts[2]+bursts[3]);
+        if(extra.some(id=>m.firstUse[id]===undefined))failures.push('跃标新卡未触发 · 种子 '+s+' / '+hops+' 跳 / '+extra);
+      }
+      const damage=median(opening),label=extra.map(id=>moduleCatalog[id].name).join('＋')||'前置根';
+      output.push(['跃标对照',hops,label,times.length+'/'+seeds.length,display(damage),display(median(times)),display(median(singles)),display(median(multiples))].join(' / '));
+      if(times.length!==seeds.length)failures.push(label+' 有未通过蜂群卸载桥的回放');
+      if(extra.length===1 && extra[0]===46)rareDamage=damage;
+      if(extra.length===1 && extra[0]===47)starGains.push(damage/rareDamage);
+    }
+  }
+  if(Math.max(...starGains)<1.3)failures.push('群星归线在两种召回节奏下均未达到比宽轨高 30% 的密集舱前五秒伤害目标');
   return {text:[...output,...failures].join('\n'),failures};
 }

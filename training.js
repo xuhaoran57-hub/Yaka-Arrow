@@ -1,4 +1,4 @@
-const trainingKey='whistle-arrow.training.1';
+const trainingKey=progressPrefix+'training.1';
 const trainingTitles=['连跳','召回','回程穿靶','截频打断'];
 const catchPosition={x:11,y:8.6};
 const trainingGuide=document.getElementById('training-guide');

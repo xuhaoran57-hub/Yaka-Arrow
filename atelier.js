@@ -245,11 +245,11 @@ function drawChainGuides(target,arrow=a) {
       }
       frontier=reached;
     }
-  }else if(arrow.state==='out'||arrow.state==='wait'||((wall || voyageArrow!=='标准') && arrow.state==='back')){
+  }else if(arrow.state==='out'||arrow.state==='wait'||((wall || voyageArrow!=='标准' || has(moduleEffects.wideTrack)) && arrow.state==='back')){
     const points=wall?mirrorRecallPreview(arrow):[arrow,p];
     const sweep=arrow.state==='back'?arrow.returnRadius:recallRadius();
     ctx.beginPath();ctx.moveTo(arrow.x,arrow.y);for(const point of points.slice(1))ctx.lineTo(point.x,point.y);
-    if(voyageArrow==='重鸣' && !has(18)){
+    if((voyageArrow==='重鸣' || has(moduleEffects.wideTrack)) && !has(18)){
       ctx.save();ctx.setLineDash([]);ctx.lineJoin='round';ctx.lineWidth=2*sweep;ctx.strokeStyle='#ffcf7c16';ctx.stroke();ctx.restore();
     }
     ctx.strokeStyle=arrow===twinArrow?'#91efdfad':'#ffa59288';ctx.stroke();

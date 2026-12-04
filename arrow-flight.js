@@ -3,8 +3,9 @@ const arrowTypes={
   双生:{jumpRadius:3,outDamage:1,speedScale:1,recallRadius:.6,recallDamage:1,description:'同时发出两支箭，优先分头索敌。连跳半径 3 格，每支箭的基础直击伤害减 1。'},
   重鸣:{jumpRadius:4,outDamage:2,speedScale:.7,recallRadius:1.2,recallDamage:4,description:'去程和回程慢 30%，基础回程宽度翻倍，回程直接伤害 +2。'}
 };
-function recallRadius(modules=owned,type=voyageArrow){
-  return arrowTypes[type].recallRadius+(modules.includes(5)?.5:0);
+function recallRadius(modules=owned,type=voyageArrow,targets=a?.recallTargets?.size??0){
+  const extra=modules.includes(moduleEffects.wideTrack)?Math.min(3,targets)*.25:0;
+  return arrowTypes[type].recallRadius+(modules.includes(5)?.5:0)+extra;
 }
 function recallSpeed(arrow=a){
   const quick=arrow.state==='back'?arrow.quick:has(8)&&fast>t;
@@ -164,14 +165,21 @@ function arrowImpact(enemy,kind,arrow=a){
   if(contact)sound.strike(kind);
 }
 const sparkRays=[[.08,1.12],[-.64,.76],[.85,.84],[-1.42,1],[1.76,.64],[-2.38,.85],[2.88,.68]];
-function recordSplitRay(fromX,fromY,enemy){
+function recordArrowRay(fromX,fromY,enemy,kind){
   if(arrowBursts.length>=24)arrowBursts.shift();
-  arrowBursts.push({x:enemy.x,y:enemy.y,fromX,fromY,heading:Math.atan2(enemy.y-fromY,enemy.x-fromX),at:t,kind:'splitRay'});
+  arrowBursts.push({x:enemy.x,y:enemy.y,fromX,fromY,heading:Math.atan2(enemy.y-fromY,enemy.x-fromX),at:t,kind});
 }
 function drawArrowImpacts(now){
   while(arrowBursts.length&&now-arrowBursts[0].at>=burstLifetime)arrowBursts.shift();
   for(const burst of arrowBursts){
     const u=(now-burst.at)/burstLifetime,fade=1-u;
+    if(burst.kind==='starRay'){
+      pixelLine(burst.fromX,burst.fromY,burst.x,burst.y,u<.5?'#ffce5a':'#bd893d',u<.5?3:1);
+      const arm=.09+.28*fade;
+      pixelLine(burst.x-arm,burst.y,burst.x+arm,burst.y,'#fff3ab',2);
+      pixelLine(burst.x,burst.y-arm,burst.x,burst.y+arm,'#fff3ab',2);
+      continue;
+    }
     if(burst.kind==='splitRay'){
       const k=Math.min(1,u*3);
       const x=burst.fromX+(burst.x-burst.fromX)*k,y=burst.fromY+(burst.y-burst.fromY)*k;
