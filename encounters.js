@@ -7,6 +7,7 @@ const coreStationX=mirrored=>mirrored?4:12;
 const pillarPosition=(id,mirrored)=>({x:coreStationX(mirrored)+(id===1?-1.8:1.8),y:5.65});
 const carrierRoom=16,carrierType=10,carrierHealth=64,carrierDeckEdge=4.85;
 const hatcheryRoom=21,beaconRoom=22,lockdownRoom=23,hiveType=12,beaconType=13,beaconRadius=3;
+const catcherType=14,gripDuration=1.5,gripDamage=4;
 const carrierBees=[[0,8.85,6.6,'outer'],[0,8,4.1,'inner']];
 const waves=[
   [ // 登舰舱
@@ -90,8 +91,8 @@ const waves=[
   [ // 双炉装配间：两个装配位交替预热，各自维持独立的打断和增援次数。
     {opening:[[7,5,3.65,'lead'],[7,11,3.65,'lag'],[0,6.55,5.55],[0,9.45,5.55]]}
   ],
-  [ // 镜轨回廊：两侧炮位由短墙隔开，侧移到墙端才能接通另一侧。
-    {opening:[[2,5.8,6.2],[0,5.5,3.7],[2,10.35,3.3]]},
+  [ // 镜轨回廊：近侧的抓箭者先教硬拽，侧移到墙端可接通另一侧的炮位。
+    {opening:[[catcherType,5.8,6.2],[0,5.5,3.7],[2,10.35,3.3]]},
     {opening:[[4,10.1,5.05],[2,10.35,2.45],[0,6.55,7.55],[2,5.7,4.65]]}
   ],
   [ // 镜面议厅：背后的驻箭棱镜承接续跳，给主箭留下回切核心的路径。

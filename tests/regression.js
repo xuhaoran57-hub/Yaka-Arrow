@@ -1748,6 +1748,127 @@ function runCombatRegressions() {
       equal(turret.x,mirrorWallAt(t,wallEnemyMargin).left,'牵引炮台同样止于墙面');
     });
 
+    function gripFixture(type='标准',build=[]){
+      enterMirrorTrial(runSeed,build,galleryRoom,type);
+      es=[];wave=waves[n].length;p.x=2;p.y=7.5;
+      const catcher=spawn(catcherType,5,7.5,0,true),gun=spawn(2,7.2,7.5,0,true);
+      gun.next=99;syncClock();
+      return {catcher,gun};
+    }
+    function castIntoGrip(){
+      input(' ',true);tickUntil(()=>volleyState()==='held','去程哨箭被扣住');
+    }
+
+    check('镜轨回廊第一波实战扣箭，松手只结算一次拽出伤害',()=>{
+      const rooms=waves.flatMap((groups,id)=>groups.flatMap((group,i)=>
+        [group.opening,group.support,group.mirroredOpening].some(list=>list?.some(member=>member[0]===catcherType))?[[id,i]]:[]));
+      equal(rooms,[[galleryRoom,0]],'抓箭者只占一个舱型的首波');
+      enterMirrorTrial(runSeed,[],galleryRoom);syncClock();
+      const catcher=es.find(e=>e.type===catcherType);
+      equal([hpTable[catcherType],catcher.maxHp,firstTarget()?.type],[10,12,undefined],'内核按层数将基础 10 体力提高到 12，入场时还在预告');
+      keyboard(' ',true);waitFor(()=>a.state==='held','从入口按住发箭就能遇到抓箭者');
+      const hp=catcher.hp;
+      equal([a.last===catcher,hp,m.grabs,instruments['cast-tip'].dataset.value,instruments.cast.textContent],
+        [true,10,1,'松手硬拽','硬拽'],'普通首击和键盘、触屏硬拽提示');
+      keyboard(' ',false);input(' ',false);
+      equal([a.state,catcher.hp,m.pullouts,m.active,m.passive,a.hit.has(catcher)],['back',hp-4,1,1,0,true],'主动硬拽造成四伤并开始回程');
+      waitFor(()=>arrowsHome(),'回到手中可再次发射');
+      equal([catcher.hp,m.grabs,m.pullouts],[hp-4,1,1],'回程经过钳口和重复松键都不会再扣血');
+    });
+
+    check('扣满 1.5 秒恢复续跳，自动召回和抓箭者死亡都能解扣',()=>{
+      const {catcher,gun}=gripFixture('标准',[moduleEffects.swap,moduleEffects.hoverBoost]);
+      castIntoGrip();const deadline=a.heldUntil,hp=catcher.hp,start=[a.x,a.y,a.energy];
+      equal(Math.abs(deadline-t-gripDuration)<1e-8,true,'扣箭计时从实际接触开始');
+      while(t+simulationStep<deadline-1e-9)tick(simulationStep);
+      equal([a.state,[a.x,a.y,a.energy],gun.hp,hoverBoostReady(),swapTargetVisible()],['held',start,gun.maxHp,false,false],'最后一帧仍扣紧，蓄鸣和换位不能把扣箭当作悬停');
+      tick(simulationStep);
+      equal([Math.abs(t-deadline)<1e-8,a.state,a.goal===gun,catcher.hp,m.pullouts??0],[true,'out',true,hp,0],'整整 1.5 秒松钳，自动接回剩余连跳');
+      const lone=gripFixture('标准',[20]);lone.gun.hp=0;castIntoGrip();
+      tickUntil(()=>a.state==='back','自然释放后没有目标，失真静默自动返航');
+      equal([lone.catcher.hp,m.active,m.pullouts??0],[lone.catcher.maxHp-2,0,0],'自动返航没有硬拽伤害');
+      const dying=gripFixture();castIntoGrip();
+      dying.catcher.hp=1;dying.catcher.aftermarks=[t+simulationStep];tick(simulationStep);
+      equal([dying.catcher.hp<=0,a.state,a.goal===dying.gun,a.heldUntil,m.pullouts??0],[true,'out',true,undefined,0],'延迟伤害击破抓箭者后主箭立刻恢复');
+      const lethal=gripFixture();lethal.catcher.hp=2;input(' ',true);
+      tickUntil(()=>lethal.catcher.hp<=0,'去程一击击破抓箭者');
+      equal([a.state,m.grabs??0],['out',0],'被击破的敌人不能扣箭');
+    });
+
+    check('扣箭期间触控取消、暂停和读档保留剩余时间',()=>{
+      const {catcher}=gripFixture(),cast=instruments.cast;
+      const touch=(name,id)=>cast.dispatchEvent(new PointerEvent(name,{pointerId:id,pointerType:'touch',bubbles:true,cancelable:true}));
+      cast.setPointerCapture=()=>{};
+      try{
+        touch('pointerdown',1);waitFor(()=>a.state==='held','触屏按住发箭');
+        const hp=catcher.hp,deadline=a.heldUntil;
+        seconds(.4);touch('pointercancel',1);window.onblur();
+        const pausedAt=t,slot=readVoyage();seconds(.8);
+        equal([phase,t,a.state,a.heldUntil,catcher.hp,m.pullouts??0,slot.state],['paused',pausedAt,'held',deadline,hp,0,'ready'],'系统取消和暂停不会硬拽或走时');
+        const invalid=JSON.parse(slot.raw);invalid.battle.arrow.heldUntil+=gripDuration;
+        equal(validVoyage(invalid),false,'拦住超长扣箭存档');
+        const wrong=JSON.parse(slot.raw);wrong.battle.arrow.last=1;
+        equal(validVoyage(wrong),false,'箭不能扣在炮台上');
+        restoreVoyage(slot);syncClock();keyboard(' ',false);
+        equal([a.state,a.last===es[0],a.heldUntil-t,es[0].hp,m.pullouts??0],['held',true,deadline-pausedAt,hp,0],'读档恢复绑定和余时，无对应按下的松键不算操作');
+        touch('pointerdown',2);touch('pointerup',2);touch('lostpointercapture',2);
+        equal([a.state,es[0].hp,m.pullouts],['back',hp-4,1],'恢复后真正的触屏松手只硬拽一次');
+        writeVoyage();restoreVoyage(readVoyage());
+        tickUntil(()=>arrowsHome(),'硬拽后保存的回程能回手');
+        equal([es[0].hp,m.pullouts],[hp-4,1],'续读回程不重复结算');
+      }finally{delete cast.setPointerCapture;}
+      enterMirrorTrial(runSeed,[],galleryRoom);
+      const old=readVoyage().data;old.battle.enemies[0].type=2;old.battle.enemies[0].hp=old.battle.enemies[0].maxHp=7;
+      localStorage.setItem(voyageKey,JSON.stringify(old));const legacy=readVoyage();restoreVoyage(legacy);
+      equal([legacy.state,es.some(e=>e.type===catcherType),es[0].type],['ready',false,2],'原版回廊的进行中存档保留当时的炮位');
+    });
+
+    check('双生一钳只扣一箭，副箭也可独立存读和硬拽',()=>{
+      const {catcher}=gripFixture('双生');castIntoGrip();
+      tickUntil(()=>twinArrow.visited.has(catcher),'青箭击中已扣住红箭的同一敌人');
+      const hp=catcher.hp;
+      equal([a.state,twinArrow.state,m.grabs],['held','out',1],'第二支箭仍可续跳');
+      input(' ',false);
+      equal([a.state,twinArrow.state,catcher.hp,m.pullouts],['back','back',hp-4,1],'一对箭只从一个钳口拽出一次');
+      const other=gripFixture('双生');other.gun.x=1;other.gun.y=5.5;castIntoGrip();
+      writeVoyage();const slot=readVoyage();
+      equal([slot.state,a.state,twinArrow.state,volleyState()],['ready','wait','held','held'],'红箭悬停，青箭被扣时提示硬拽');
+      const both=JSON.parse(slot.raw);both.battle.arrow={...both.battle.twinArrow};
+      equal(validVoyage(both),false,'同一钳口不能同时持有两支箭');
+      restoreVoyage(slot);const before=twinArrow.last.hp;input(' ',true);input(' ',false);
+      equal([twinArrow.state,twinArrow.last.hp,m.pullouts],['back',before-4,1],'副箭恢复后硬拽仍命中原抓箭者');
+      const auto=gripFixture('双生',[20]);auto.gun.x=1;auto.gun.y=5.5;castIntoGrip();
+      equal([m.active,m.passive],[0,1],'一支箭已自动返航');
+      input(' ',false);
+      equal([m.active,m.passive,m.pullouts],[1,0,1],'另一支主动拽出，整趟双生箭只记一次主动召回');
+    });
+
+    check('静默箭在交点被扣，松钳后沿原射线命中后排',()=>{
+      const {catcher,gun}=gripFixture('静默');catcher.y+=.23;
+      const lure=spawn(2,3.4,p.y,0,true);lure.next=99;
+      castIntoGrip();const end={...a.silentEnd};
+      equal([a.x<catcher.x,Math.abs(a.y-p.y)<1e-9,a.visited.has(lure),a.visited.has(gun),a.piercedCount],[true,true,true,false,2],'在钳口近缘停住，未穿透后排');
+      writeVoyage();const slot=readVoyage();equal(slot.state,'ready','保存偏心扣住的静默箭');
+      const oldPool=JSON.parse(slot.raw);oldPool.voyagePoolVersion=2;
+      equal(validVoyage(oldPool),false,'锁定 53 张的旧牌池不能装上静默箭');
+      tickUntil(()=>a.state==='wait','松钳后贯穿后排抵达舱壁');
+      equal([a.x,a.y,a.piercedCount,gun.hp,m.grabs,m.pullouts??0],[end.x,end.y,3,gun.maxHp-2,1,0],'自然松钳不会二次命中抓箭者');
+      restoreVoyage(slot);input(' ',true);input(' ',false);
+      equal([a.state,a.last.hp,es[1].hp,m.pullouts],['back',catcher.maxHp-6,gun.maxHp,1],'提前硬拽直接返航，后排保持满血');
+    });
+
+    check('拽出伤害遵守长线，余锋实体穿过钳口也会被扣',()=>{
+      for(const [type,build,amount] of [['重鸣',[],4],['共振',[3],4],['标准',[6,27],6],['标准',[18],0]]){
+        const {catcher}=gripFixture(type,build);castIntoGrip();const hp=catcher.hp;
+        input(' ',false);
+        equal([a.state,catcher.hp,m.pullouts,m.active],['back',hp-amount,1,1],type+'箭遵守本次召回的伤害规则');
+      }
+      const {catcher,gun}=gripFixture('标准',[9]);input(' ',true);
+      a.goal=gun;a.first=false;a.pierce=true;
+      tickUntil(()=>a.state==='held','余锋去程掠过位于炮台前的抓箭者');
+      equal([a.last===catcher,gun.hp,a.visited.has(catcher)],[true,gun.maxHp,true],'穿透接触被钳住，原目标尚未受伤');
+    });
+
     function parkAtRegentPrism(build){
       enterMirrorTrial(runSeed,build,regentRoom);
       es.find(e=>e.type===2).hp=0;

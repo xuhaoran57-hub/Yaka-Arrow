@@ -1,4 +1,4 @@
-const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8,1.65,1.7];
+const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8,1.65,1.7,1.62];
 const shadowOffsets=[.30,.41,.34,.19,.40,.27,.18,.32,.31,.43];
 const pilotStride=[0,13,14,13];
 let pilotFacingLeft=false;
@@ -69,6 +69,24 @@ function drawEnemy(e,now=t) {
   if(e.prism){
     ctx.save();screenAxes();groundShadow(e.x,e.y+.22,.3,.05);
     mirrorGem(e.x,e.y,.35+.025*Math.sin(t*4),'#c7a9ff');ctx.restore();return;
+  }
+  if(e.type===catcherType){
+    const {x,y}=e,held=arrowHeldBy(e),gap=held ? .10 : .45;
+    ctx.save();poseAxes();groundShadow(x,y+.47,.55,.06);
+    sprite(5,x,y+.16,1.12,0,false,e.flashUntil>t?spriteFlash:actors);
+    for(const side of [-1,1]){
+      const elbow=x+side*.52,jaw=x+side*gap;
+      pixelLine(x+side*.24,y+.29,elbow,y+.04,'#644763',6);
+      pixelLine(elbow,y+.04,elbow,y-.22,'#e5a55c',5);
+      pixelLine(elbow,y-.22,jaw,y-.34,'#ffcc79',4);
+      pixelLine(jaw,y-.34,jaw,y-.12,held?'#fff7bc':'#b9dade',3);
+    }
+    if(held){
+      const remaining=(held.heldUntil-t)/gripDuration;
+      pixelLine(x-.48,y+.68,x+.48,y+.68,'#45344c',4);
+      pixelLine(x-.48,y+.68,x-.48+.96*remaining,y+.68,'#ffd170',3);
+    }
+    ctx.restore();return;
   }
   if(e.type===hiveType || e.type===beaconType){
     const {x,y}=e,flash=e.flashUntil>t;
@@ -278,7 +296,7 @@ function drawChainGuides(target,arrow=a) {
       }
       frontier=reached;
     }
-  }else if(arrow.state==='out'||arrow.state==='wait'||((wall || voyageArrow!=='标准' || has(moduleEffects.wideTrack)) && arrow.state==='back')){
+  }else if(arrow.state==='out'||arrow.state==='wait'||arrow.state==='held'||((wall || voyageArrow!=='标准' || has(moduleEffects.wideTrack)) && arrow.state==='back')){
     const points=wall?mirrorRecallPreview(arrow):[arrow,p];
     const sweep=arrow.state==='back'?arrow.returnRadius:recallRadius();
     ctx.beginPath();ctx.moveTo(arrow.x,arrow.y);for(const point of points.slice(1))ctx.lineTo(point.x,point.y);

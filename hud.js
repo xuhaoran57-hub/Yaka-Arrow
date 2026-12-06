@@ -148,7 +148,7 @@ function updateRoomHud() {
   const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
   hudText('build',(training?'标准':voyageArrow)+'箭 · 调音模块　'+(modules.join(' / ')||'无'));
 }
-const arrowCues={hand:'按住发箭',out:'松开召回',wait:'悬停收箭',back:'哨箭返航'};
+const arrowCues={hand:'按住发箭',out:'松开召回',wait:'悬停收箭',held:'松手硬拽',back:'哨箭返航'};
 const sectorIntel=document.getElementById('sector-intel'),intelHome=sectorIntel.parentNode;
 const threatChip=document.getElementById('threat-chip');
 const bossSilhouettes=[
@@ -222,9 +222,11 @@ function updateBattleHud() {
   instruments.frequency.dataset.high=String(high);
   const energyText=twinArrow?'红'+energy+' / 青'+second:energy+'/'+maxEnergy;
   hudText('frequency',(voyageArrow==='标准'?'':voyageArrow+' · ')+'频能 '+energyText+(resonanceUntil>t?' · 共振':''));
-  const cue=inCatchWindow()?'再按共鸣':high && state!=='back'?'高频 · 松开召回':arrowCues[state];
+  const cue=inCatchWindow()?'再按共鸣':high && (state==='out' || state==='wait')?'高频 · 松开召回':arrowCues[state];
   pixelLabel('cast-tip',cue);
-  hudText('cast',inCatchWindow()?'共鸣':state==='back'?'返航':state==='hand'?'发箭':'松手');
+  hudText('cast',inCatchWindow()?'共鸣':state==='held'?'硬拽':state==='back'?'返航':state==='hand'?'发箭':'松手');
+  const castLabel=state==='held'?'松手硬拽抓箭者':'按住发箭，松开召回';
+  if(instruments.cast.getAttribute('aria-label')!==castLabel)instruments.cast.setAttribute('aria-label',castLabel);
   if(training){updateTrainingHud();return;}
   if(sector===finaleSector && n===sectorPlans[sector].bossRoom && encounter?.type==='boss'){
     const stage=boss?.phase??3;
@@ -235,7 +237,7 @@ function updateBattleHud() {
   // Bosses, elites and elite variants take over the meter while they stand.
   const chargingFurnace=n===18 && es.find(e=>e.type===7 && e.hp>0 && e.charge);
   const lead=chargingFurnace || es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8))) ||
-    es.find(e=>e.hp>0 && e.spawn<=t && (e.type===beaconType || e.type===hiveType));
+    es.find(e=>e.hp>0 && e.spawn<=t && (e.type===beaconType || e.type===hiveType || e.type===catcherType));
   let label=lead?(lead.elite?lead.elite+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+waves[n].length;
   if(n===18 && lead?.type===7)label=(lead.x<8?'左炉':'右炉')+(lead.charge?' · '+lead.action:'装配台');
   const value=lead?Math.max(0,lead.hp):es.reduce((count,e)=>count+Number(e.hp>0),waiting);

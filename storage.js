@@ -190,7 +190,8 @@ function validVoyage(data) {
     (b.metrics.mainHit!==undefined && typeof b.metrics.mainHit!=='boolean') ||
     (b.metrics.damage5!==undefined && !positive(b.metrics.damage5)) ||
     (b.metrics.starBursts!==undefined && (!data.owned.includes(moduleEffects.starRecall) || !list(b.metrics.starBursts,4,uint) || b.metrics.starBursts.length!==4)) ||
-    ['coreShots','coreReturns','bellClears','pillarCrossings','restBreaks','restExpired','crossHits','mergeHits','twinCasts','dividedCasts'].some(k=>b.metrics[k]!==undefined && !uint(b.metrics[k])) ||
+    ['coreShots','coreReturns','bellClears','pillarCrossings','restBreaks','restExpired','crossHits','mergeHits','twinCasts','dividedCasts','grabs','pullouts'].some(k=>b.metrics[k]!==undefined && !uint(b.metrics[k])) ||
+    (b.metrics.pullouts??0)>(b.metrics.grabs??0) ||
     (b.metrics.momentumLinks!==undefined && (!data.owned.includes(moduleEffects.momentum) || !uint(b.metrics.momentumLinks))) ||
     (b.metrics.swaps!==undefined && (!data.owned.includes(moduleEffects.swap) || !uint(b.metrics.swaps))) ||
     (b.metrics.swapReady!==undefined && (!data.owned.includes(moduleEffects.swap) || !positive(b.metrics.swapReady) || b.metrics.swapReady>data.time+swapCooldown+1e-8)) ||
@@ -215,6 +216,7 @@ function validVoyage(data) {
         at>=data.time-1e-8 && at<=data.time+2+1e-8 && (!i || at>=e.rests[i-1])))) &&
       (e.type!==hiveType || data.room===hatcheryRoom || data.room===lockdownRoom) &&
       (e.type!==beaconType || data.room===beaconRoom || data.room===lockdownRoom) &&
+      (e.type!==catcherType || (data.sector===2 && data.room===galleryRoom)) &&
       (e.pillar===undefined || (data.sector===finaleSector && between(e.pillar,1,2))) &&
       (e.rangAt===undefined || (e.pillar && positive(e.rangAt) && e.rangAt>=e.spawn && e.rangAt<=data.time)) &&
       ((e.type!==regentType && e.prism===undefined) || data.room===regentRoom) &&
@@ -275,12 +277,12 @@ function validVoyage(data) {
      (b.resonanceUntil!==undefined&&(!positive(b.resonanceUntil)||b.resonanceUntil>data.time+3+1e-9)) ||
      (b.hitstopRemaining!==undefined&&(!positive(b.hitstopRemaining)||b.hitstopRemaining>.06)))return false;
   function validArrow(arrow){
-    if(!point(arrow) || !['hand','out','wait','back'].includes(arrow.state) ||
+    if(!point(arrow) || !['hand','out','wait','held','back'].includes(arrow.state) ||
       !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
       !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
     if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
       (arrow.silentEnd!==undefined && (type!=='静默' || !point(arrow.silentEnd) || arrow.silentEnd.x<0 || arrow.silentEnd.x>16 || arrow.silentEnd.y<0 || arrow.silentEnd.y>10)) ||
-      (type==='静默' && arrow.state==='out' && !arrow.silentEnd) ||
+      (type==='静默' && (arrow.state==='out' || arrow.state==='held') && !arrow.silentEnd) ||
       (arrow.piercedCount!==undefined && (type!=='静默' || !between(arrow.piercedCount,0,arrow.visited?.length??0))) ||
       (arrow.pairedUsed!==undefined && (arrow.pairedUsed!==true || !data.owned.includes(moduleEffects.pairedMark))) ||
       (arrow.chasing!==undefined && (arrow.chasing!==true || !data.owned.includes(moduleEffects.chase) || !['out','wait'].includes(arrow.state))) ||
@@ -296,7 +298,13 @@ function validVoyage(data) {
       (arrow.crossPending!==undefined && (type!=='双生' || !data.owned.includes(moduleEffects.cross) || !Array.isArray(arrow.crossPending))) ||
       (arrow.returnDamaged!==undefined && (type!=='双生' || !data.owned.includes(moduleEffects.merge) || !Array.isArray(arrow.returnDamaged) ||
         !arrow.returnDamaged.every(id=>arrow.hit?.includes(id)))))return false;
-    if(['out','wait'].includes(arrow.state) && (!Array.isArray(arrow.visited)||!Array.isArray(arrow.chain)))return false;
+    if(['out','wait','held'].includes(arrow.state) && (!Array.isArray(arrow.visited)||!Array.isArray(arrow.chain)))return false;
+    if(arrow.state==='held'){
+      const holder=b.enemies[arrow.last];
+      if(holder?.type!==catcherType || holder.hp<=0 || holder.spawn>data.time || dist(arrow,holder)>.5+1e-8 ||
+        arrow.goal!=null || arrow.bend!=null || !arrow.visited.includes(arrow.last) || !Number.isFinite(arrow.heldUntil) ||
+        arrow.heldUntil<=data.time || arrow.heldUntil>data.time+gripDuration+1e-8)return false;
+    }else if(arrow.heldUntil!==undefined)return false;
     if(arrow.state==='back' && (!Array.isArray(arrow.hit)||!Array.isArray(arrow.block)||!positive(arrow.returnRadius)))return false;
     if(arrow.recallTargets!==undefined && (arrow!==b.arrow || !Array.isArray(arrow.recallTargets) ||
       !(data.owned.includes(moduleEffects.wideTrack) || data.owned.includes(moduleEffects.starRecall)) ||
@@ -317,6 +325,7 @@ function validVoyage(data) {
   if(type!=='双生')return b.twinArrow===undefined && b.twinWake===undefined;
   if(!validArrow(b.twinArrow) || !list(b.twinWake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))))return false;
   const other=b.twinArrow;
+  if(other.state==='held' && b.arrow.state==='held' && other.last===b.arrow.last)return false;
   if(other.firstStrikeUsed!==undefined || other.catchRemaining!==undefined || (b.arrow.catchRemaining!==undefined && other.state!=='hand'))return false;
   return !other.crossPending?.some(id=>b.arrow.crossPending?.includes(id));
 }

@@ -24,6 +24,7 @@ function flyDockBattle(useSwap=false,recallAfter=4){
 function enterMirrorTrial(battleSeed,build,room,arrow='标准'){
   newRun(battleSeed);
   voyageArrow=arrow;
+  if(arrow==='共振' || arrow==='静默')voyagePoolVersion=currentPoolVersion;
   completedRoutes=[chartRoutes(chart)[0],chartRoutes(generateChart(seed,1))[0]];
   sector=2;chart=generateChart(seed,sector);owned=[...build];
   const node=room===regentRoom?chart.nodes[chart.boss]:chart.nodes.find(item=>item.room===room);
@@ -40,7 +41,8 @@ function flyMirrorBattle(){
   const longLine=has(18),side=x=>mirror?16-x:x;
   const guard=n===regentRoom && es.find(e=>e.type===2);
   for(let step=0;step<240*90 && phase==='play';step++){
-    let x,y,cast=true,release=volleyState()==='wait' || (volleyState()==='out' && Math.max(a.hops??0,twinArrow?.hops??0)>=4);
+    const state=volleyState();
+    let x,y,cast=true,release=state==='held' || state==='wait' || (state==='out' && Math.max(a.hops??0,twinArrow?.hops??0)>=4);
     if(n===galleryRoom){x=step%840<420?3.15:12.85;y=8.55;}
     else if(longLine || voyageArrow==='静默'){
       // Straight shots and Long Line can both attack the exposed core from behind.

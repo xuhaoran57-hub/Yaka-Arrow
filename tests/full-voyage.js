@@ -27,7 +27,8 @@ function runFullVoyage(){
     const side=x=>mirror?16-x:x;
     for(let step=0;step<240*120 && phase==='play';step++){
       let x=side(Math.floor(step/650)%2?3.3:12.7),y=8.1;
-      let release=volleyState()==='wait' || (volleyState()==='out' && (a.hops??0)>=3);
+      const state=volleyState();
+      let release=state==='held' || state==='wait' || (state==='out' && (a.hops??0)>=3);
       if(n===regentRoom){
         x=boss.phase===1?side(5.35):8;y=boss.phase===1?7.25:8.7;
         release ||= a.state==='out' && a.last?.prism && !has(0);
@@ -66,6 +67,7 @@ function runFullVoyage(){
   }
   const entry=readMeta()?.journal.find(row=>row.id===voyageId);
   if(!entry?.won || trail.length!==25 || resumes<4)throw Error('未完成全航次 · '+trail.at(-1));
+  if(!entry.logs.some(log=>log.startsWith(names[galleryRoom]) && /主动拽出 [1-9]/.test(log)))throw Error('镜轨回廊缺少主动拽箭的清舱记录');
   if(entry.stats?.partial || !entry.stats?.longest || !entry.stats.fights || !['S','A','B'].includes(entry.grade))throw Error('完整航次缺少连锁统计或评级');
   if(trialDraft){
     const doors=trialDraft.doors;

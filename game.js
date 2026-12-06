@@ -3,8 +3,8 @@ const names=['登舰舱','气闸廊','天线井','警戒中枢','双轨货道','
 // Escort bees in these rooms hold their post for a moment before they start chasing.
 const holdRooms=new Set([3,7,9,10,11,12,13,14,15,17,18]);
 const hints=['先击破近处的侦察蜂，再收箭换攻远端炮台。','金环标出离你最近的首击目标。','让哨箭借蜂跃向后排，侧翼追兵靠拢时收箭穿回。','裂刃守卫先呼叫增援；侧移可让箭从后排穿回本体。','从中央缺口切换两条运输轨。','金环蓄力可被截频；引力碟会吸拢附近敌人。','远端射手与近侧蜂群之间隔着断层。','船坞后的侦察蜂成对出现；打断金环装配能阻止下一批。','连续三波，优先处理逼近的射手。','本体前置，双中继在后。半血换位召援；重炮蓄力可打断。','精英盾甲机正面减伤；绕到侧后，让回程从背后穿过它。','精英突袭机冲刺更频繁；侧移躲开冲刺再收箭。','精英铁卫压在中央；先借护卫蜂连锁，再收箭打本体。'];
-const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8];
-const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','静默信标'];
+const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8,10];
+const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','静默信标','抓箭者'];
 let n=0,owned=[],keys=new Set(),phase,p,a,twinArrow=null,es,shots,t,m,logs=[],prev=0,inv,fast,fx,endEffectTime;
 const simulationStep = 1 / 240;
 const maxEnergy = 8, perfectCatchWindow = .15, clearSlowMotion = .4;
@@ -87,6 +87,7 @@ function activateScene() {
  phase = doorway?'hub':'play';
  prev = performance.now();
  panel('');
+ if(phase==='play')playCanvas.focus({preventScroll:true});
 }
 function resetSceneState(){
  keys.clear();t=inv=fast=wave=0;waveReserve=[];boss=null;pendingReward=null;pilotFacingLeft=false;
@@ -112,7 +113,8 @@ function startEncounter(room,spec){
 function encounterHint(){
  if(sector===finaleSector)return '';
  if(n===regentRoom && voyageArrow==='静默')return '绕过镜墙，走到执政官盾后，直射薄荷色背核。';
- const hint=hints[n]??'';
+ const hint=n===galleryRoom && es.some(e=>e.type===catcherType && e.hp>0)
+  ?'抓箭者会扣箭 1.5 秒。合钳时松手可立即拽出'+(has(18)?'。':'，造成 4 点基础伤害。'):hints[n]??'';
  if(encounter.type==='boss' && n===3)return hint+'首领半血后进入第二阶段；打断后有 2 秒破绽。';
  if(encounter.type==='challenge')return hint+'挑战：'+(encounter.rule==='限时'?challengeTime+' 秒内清场。':'不受伤清场。');
  return encounter.threat?encounter.threat+' · '+doorThreats[encounter.threat].hint:hint;
@@ -147,6 +149,7 @@ function finish(){
  if(has(moduleEffects.cross))report+=' · 交错 '+(m.crossHits??0);
  if(has(moduleEffects.merge))report+=' · 合流 '+(m.mergeHits??0);
  if(n===regentRoom)report+=' · 背核去程 '+(m.coreShots??0)+' · 背核回程 '+(m.coreReturns??0);
+ if(m.grabs)report+=' · 扣箭 '+m.grabs+' 次 · 主动拽出 '+(m.pullouts??0)+' 次';
  if(isFinalCore(boss))report+=' · 阶段 '+boss.phase+'/3 · 共鸣柱 '+(m.pillarCrossings??0)+' 次';
  if(has(moduleEffects.rest))report+=' · 休止符打断兑现 '+(m.restBreaks??0)+' 枚 / 自然到期 '+(m.restExpired??0)+' 枚';
  if(m.starBursts)report+=' · 群星归线（1 / 2 / 3 / 4 标）各 '+m.starBursts.join(' / ')+' 次';
@@ -177,7 +180,7 @@ function firstTarget(exclude=null){
 function arrowsHome(){return a.state==='hand' && (!twinArrow || twinArrow.state==='hand');}
 function volleyState(){
  if(!twinArrow || a.state===twinArrow.state)return a.state;
- for(const state of ['out','wait','back'])if(a.state===state || twinArrow.state===state)return state;
+ for(const state of ['held','out','wait','back'])if(a.state===state || twinArrow.state===state)return state;
  return 'hand';
 }
 function launchedArrow(goal,resonant,boost){
@@ -284,28 +287,63 @@ function next(arrow=a){
 function hoverBoostReady(arrow=a){
  return arrow.state==='wait' && has(moduleEffects.hoverBoost) && t-arrow.waitSince>=.4-1e-9;
 }
+function arrowHeldBy(enemy){
+ if(a.state==='held' && a.last===enemy)return a;
+ if(twinArrow?.state==='held' && twinArrow.last===enemy)return twinArrow;
+}
+function gripArrow(enemy,arrow){
+ if(enemy.type!==catcherType || enemy.hp<=0 || arrowHeldBy(enemy))return false;
+ arrow.state='held';arrow.heldUntil=t+gripDuration;
+ arrow.last=enemy;arrow.visited.add(enemy);arrow.goal=null;arrow.bend=null;
+ delete arrow.chasing;delete arrow.waitSince;
+ m.grabs=(m.grabs??0)+1;
+ return true;
+}
+function resumeFromGrip(arrow){
+ delete arrow.heldUntil;
+ arrow.fromX=arrow.x;arrow.fromY=arrow.y;
+ if(arrow.silentEnd)arrow.state='out';
+ else seekNextTarget(arrow);
+}
 function recall(manual=true,only=null){
  if(phase!=='play')return;
- const flights=(only?[only]:twinArrow?[a,twinArrow]:[a]).filter(arrow=>arrow.state==='out' || arrow.state==='wait');
+ const flights=(only?[only]:twinArrow?[a,twinArrow]:[a]).filter(arrow=>
+  arrow.state==='out' || arrow.state==='wait' || (manual && arrow.state==='held'));
  if(!flights.length)return;
  sound.play('recall');
  const firstRecall=!twinArrow || a.knots===undefined;
+ const pull=flights.find(arrow=>arrow.state==='held');
+ const partner=pull && twinArrow && (pull===a?twinArrow:a);
  if(firstRecall)a.knots=0;
  for(const arrow of flights){
+  const holder=arrow.state==='held'?arrow.last:null;
   if(manual && hoverBoostReady(arrow)){
    a.storedCutBoost=true;recordModuleUse(moduleEffects.hoverBoost);
    fx.push({x:arrow.x,y:arrow.y,msg:'蓄鸣',end:t+.5});
   }
   delete arrow.waitSince;
   delete arrow.chasing;
-  arrow.deliberate=!!(arrow.goal||next(arrow)||(arrow.silentEnd && arrow.state==='out'));delete arrow.momentum;arrow.state='back';arrow.bend=null;arrow.quick=has(8)&&fast>t;arrow.hit=new Set();
+  arrow.deliberate=!!(holder||arrow.goal||next(arrow)||(arrow.silentEnd && arrow.state==='out'));delete arrow.momentum;arrow.state='back';arrow.bend=null;arrow.quick=has(8)&&fast>t;arrow.hit=new Set();
   if(manual && has(moduleEffects.ballast)){arrow.ballast=true;recordModuleUse(moduleEffects.ballast);}
   arrow.returnRadius=recallRadius();
   arrow.block=new Set(live().filter(enemy=>dist(enemy.type===regentType?regentCore(enemy):enemy,arrow)<arrow.returnRadius));
+  if(holder){
+   delete arrow.heldUntil;
+   // The pull happens at the clamp. The returning shaft cannot hit it a second time.
+   arrow.hit.add(holder);m.pullouts=(m.pullouts??0)+1;
+   const before=holder.hp;
+   if(!has(18))loseEnemyHealth(holder,gripDamage);
+   fx.push({x:holder.x,y:holder.y,msg:holder.hp<before?'硬拽 −'+(before-holder.hp):'硬拽',end:t+.6});
+   arrowImpact(holder,'echo',arrow);
+  }
  }
  if(has(moduleEffects.wideTrack) && a.recallTargets?.size)recordModuleUse(moduleEffects.wideTrack);
  if(manual && has(moduleEffects.starRecall) && !has(18))recallStars(flights[0]);
  if(firstRecall){if(flights.some(arrow=>arrow.deliberate))m.active++;else m.passive++;}
+ else if(partner?.deliberate===false){
+  // One twin had already auto-returned. Count this volley once, as an active pull.
+  m.passive--;m.active++;
+ }
 }
 
 function recallStars(origin){
@@ -579,6 +617,10 @@ function loseEnemyHealth(enemy,amount){
  if(enemy.hp<=0){
   enemy.defeatedAt=t;
   arrowImpact(enemy,'shatter');
+  if(enemy.type===catcherType){
+   const held=arrowHeldBy(enemy);
+   if(held)resumeFromGrip(held);
+  }
   if(enemy.type===hiveType){
    for(const [dx,dy] of [[-.72,.24],[.72,.24],[0,-.7]]){
     spawn(0,Math.max(.5,Math.min(15.5,enemy.x+dx)),Math.max(.5,Math.min(9.5,enemy.y+dy)),0,true);
@@ -706,7 +748,8 @@ function hit(impactFrom=a,arrow=a){
  if(voyageArrow==='静默'){
   if(open && !(e.shieldUntil>t))arrow.piercedCount=(arrow.piercedCount??0)+1;
   arrow.goal=null;
- }else seekNextTarget(arrow);
+ }
+ if(!gripArrow(e,arrow) && voyageArrow!=='静默')seekNextTarget(arrow);
 }
 function hurt(){
  if(training || t<inv)return;
@@ -778,7 +821,7 @@ function enemyStep(e,dt){
  if(e.boss && e.phase===1 && e.hp<=e.maxHp/2)enterBossPhase(e);
  if(e.shieldUntil>t)return;
  if(e.type===8 && !e.boss && e.hp<=30&&!e.second){e.second=true;e.x=e.x<9?12:4;e.y=3;e.charge=false;e.next=t+1;fx.push({...e,msg:'切换中继',end:t+1})}
- if(e.type===9 || e.bay || e.type===hiveType || e.type===beaconType)return;
+ if(e.type===9 || e.bay || e.type===hiveType || e.type===beaconType || e.type===catcherType)return;
  if(e.type===0&&holdRooms.has(n)&&t<e.spawn+2.2)return;
  const haste=e.elite==='迅捷'?1.4:1;
  const rooted=e.tunedUntil>t && !e.boss && e.type!==8;
@@ -865,13 +908,21 @@ function stepSilentArrow(arrow,dt,wall){
   const entry=returnEntryTime(target,from.x,from.y,arrow.x-from.x,arrow.y-from.y,enemy.boss ? .55 : .38);
   if(entry!==null)contacts.push({enemy,entry});
  }
- for(const {enemy} of contacts.sort((a,b)=>a.entry-b.entry)){
+ for(const {enemy,entry} of contacts.sort((a,b)=>a.entry-b.entry)){
   if(enemy.hp<=0)continue;
   arrow.goal=enemy;hit(from,arrow);
+  if(arrow.state==='held'){
+   arrow.x=from.x+(arrow.x-from.x)*entry;arrow.y=from.y+(arrow.y-from.y)*entry;
+   return;
+  }
  }
  if(arrived){arrow.goal=null;arrow.state='wait';arrow.waitSince=t;}
 }
 function stepArrow(arrow,dt,wall){
+ if(arrow.state==='held'){
+  if(t<arrow.heldUntil-1e-9)return;
+  resumeFromGrip(arrow);
+ }
  if(arrow.state==='hand'){arrow.x=p.x;arrow.y=p.y;}
  else if(arrow.state==='back'){
   const travel=recallSpeed(arrow)*dt,oldX=arrow.x,oldY=arrow.y;
@@ -890,7 +941,13 @@ function stepArrow(arrow,dt,wall){
    const from={x:arrow.x,y:arrow.y},aim=outboundAim(arrow.goal,arrow);
    const speed=launchSpeed(arrow);
    const arrived=flyArrow(aim,speed*(arrow.chasing?1.3:1)*dt,dt,wall,arrow);
-   if(arrow.goal && arrow.pierce){let victim=live().find(e=>e!==arrow.goal&&e!==arrow.last&&!e.prism&&dist(arrow,e)<.5 && (!wall||wallEntry(arrow,e,wall)===null));if(victim){strikeOutbound(victim,false,from,arrow);arrow.pierce=false}}
+   if(arrow.goal && arrow.pierce){
+    const victim=live().find(e=>e!==arrow.goal && e!==arrow.last && !e.prism && dist(arrow,e)<.5 && (!wall || wallEntry(arrow,e,wall)===null));
+    if(victim){
+     strikeOutbound(victim,false,from,arrow);arrow.pierce=false;
+     if(gripArrow(victim,arrow))return;
+    }
+   }
    if(arrived)hit(from,arrow)
   }else arrow.state='wait'
   // 失真 · 静默: the arrow cannot hover, so an empty search sends it straight home.
@@ -996,7 +1053,11 @@ onkeydown=e=>{
  e.preventDefault();
  if(!e.repeat)input(k,true,e.timeStamp);
 };
-onkeyup=e=>input(e.key.toLowerCase(),false,e.timeStamp);
+onkeyup=e=>{
+ const k=e.key.toLowerCase();
+ if(k===' ' && !keys.has(k) && (a?.state==='held' || twinArrow?.state==='held'))return;
+ input(k,false,e.timeStamp);
+};
 onblur=()=>{
  keys.clear();if(!training)recall(false);
  if(phase==='play' || phase==='hub'){
