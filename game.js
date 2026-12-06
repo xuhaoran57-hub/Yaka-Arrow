@@ -3,8 +3,8 @@ const names=['登舰舱','气闸廊','天线井','警戒中枢','双轨货道','
 // Escort bees in these rooms hold their post for a moment before they start chasing.
 const holdRooms=new Set([3,7,9,10,11,12,13,14,15,17,18]);
 const hints=['先击破近处的侦察蜂，再收箭换攻远端炮台。','金环标出离你最近的首击目标。','让哨箭借蜂跃向后排，侧翼追兵靠拢时收箭穿回。','裂刃守卫先呼叫增援；侧移可让箭从后排穿回本体。','从中央缺口切换两条运输轨。','金环蓄力可被截频；引力碟会吸拢附近敌人。','远端射手与近侧蜂群之间隔着断层。','船坞后的侦察蜂成对出现；打断金环装配能阻止下一批。','连续三波，优先处理逼近的射手。','本体前置，双中继在后。半血换位召援；重炮蓄力可打断。','精英盾甲机正面减伤；绕到侧后，让回程从背后穿过它。','精英突袭机冲刺更频繁；侧移躲开冲刺再收箭。','精英铁卫压在中央；先借护卫蜂连锁，再收箭打本体。'];
-const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8,10];
-const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','静默信标','抓箭者'];
+const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8,10,4];
+const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','静默信标','抓箭者','干扰器'];
 let n=0,owned=[],keys=new Set(),phase,p,a,twinArrow=null,es,shots,t,m,logs=[],prev=0,inv,fast,fx,endEffectTime;
 const simulationStep = 1 / 240;
 const maxEnergy = 8, perfectCatchWindow = .15, clearSlowMotion = .4;
@@ -113,11 +113,13 @@ function startEncounter(room,spec){
 function encounterHint(){
  if(sector===finaleSector)return '';
  if(n===regentRoom && voyageArrow==='静默')return '绕过镜墙，走到执政官盾后，直射薄荷色背核。';
- const hint=n===galleryRoom && es.some(e=>e.type===catcherType && e.hp>0)
+ let hint=n===galleryRoom && es.some(e=>e.type===catcherType && e.hp>0)
   ?'抓箭者会扣箭 1.5 秒。合钳时松手可立即拽出'+(has(18)?'。':'，造成 4 点基础伤害。'):hints[n]??'';
  if(encounter.type==='boss' && n===3)return hint+'首领半血后进入第二阶段；打断后有 2 秒破绽。';
- if(encounter.type==='challenge')return hint+'挑战：'+(encounter.rule==='限时'?challengeTime+' 秒内清场。':'不受伤清场。');
- return encounter.threat?encounter.threat+' · '+doorThreats[encounter.threat].hint:hint;
+ if(encounter.type==='challenge')hint+='挑战：'+(encounter.rule==='限时'?challengeTime+' 秒内清场。':'不受伤清场。');
+ else if(encounter.threat)hint=encounter.threat+' · '+doorThreats[encounter.threat].hint;
+ if(n===freightRoom && es.some(e=>e.type===jammerType && e.hp>0))hint+=' 干扰器周围 3 格内起跳，续跳距离减 2 格。击破它，当次续跳就恢复。';
+ return hint.trim();
 }
 function eligible(i,upgrade=false){
  return playableModuleIds.has(i) && inPoolVersion(i,voyagePoolVersion) && (!tuningIds.includes(i) || voyageTunings.includes(i)) && canTakeModule(moduleCatalog[i],owned,poolArrow(),upgrade);
@@ -244,7 +246,7 @@ function seekNextTarget(arrow=a){
   m.chaseLinks--;arrow.chasing=true;recordModuleUse(moduleEffects.chase);
  }
  if(arrow.goal && arrow.momentum){
-  if(dist(arrow,arrow.goal)>jumpReach(outboundPowered(arrow))){
+  if(dist(arrow,arrow.goal)>jumpReach(outboundPowered(arrow),arrow)){
    m.momentumLinks=(m.momentumLinks??0)+1;recordModuleUse(moduleEffects.momentum);
   }
   delete arrow.momentum;
@@ -256,8 +258,13 @@ function seekNextTarget(arrow=a){
  }else arrow.bend=arrow.goal&&!arrow.first && n!==galleryRoom && n!==regentRoom?makeArrowBend(arrow,outboundAim(arrow.goal,arrow)):null;
  arrow.state=arrow.goal?'out':'wait';
 }
-function jumpReach(powered){
- return (powered&&has(1)?8:arrowTypes[voyageArrow].jumpRadius)+(has(18)?2:0)+(resonanceUntil>t?1:0);
+function activeJammer(enemy){
+ return enemy.type===jammerType && enemy.hp>0 && enemy.spawn<=t;
+}
+function jumpReach(powered,from=a,bonus=0){
+ const reach=(powered&&has(1)?8:arrowTypes[voyageArrow].jumpRadius)+(has(18)?2:0)+(resonanceUntil>t?1:0)+bonus;
+ const jammed=n===freightRoom && es.some(e=>activeJammer(e) && dist(from,e)<=jammerRadius);
+ return Math.max(0,reach-(jammed?jammerPenalty:0));
 }
 function outboundPowered(arrow=a){
  return arrow.power || (twinArrow && a.storedCutBoost) || m.stealCharges>0 || (has(moduleEffects.everring) && m.ringBeat===2);
@@ -269,7 +276,7 @@ function inSilenceField(point){
 }
 function next(arrow=a){
  if(voyageArrow==='静默')return;
- const reach=jumpReach(outboundPowered(arrow))+(arrow.momentum?2:0)+(!arrow.first && m.chaseLinks>0 && m.chaseUntil>t?2:0);
+ const reach=jumpReach(outboundPowered(arrow),arrow,(arrow.momentum?2:0)+(!arrow.first && m.chaseLinks>0 && m.chaseUntil>t?2:0));
  if(inSilenceField(arrow))return arrow.last?.pillar && dist(arrow,boss)<=reach?boss:undefined;
  const wall=mirrorWallAt(t,wallArrowMargin);
  const targets=live().filter(e=>e!==arrow.last && dist(arrow,e)<=reach && (e.type!==carrierType || arrow.last?.bay) &&
@@ -617,6 +624,10 @@ function loseEnemyHealth(enemy,amount){
  if(enemy.hp<=0){
   enemy.defeatedAt=t;
   arrowImpact(enemy,'shatter');
+  if(enemy.type===jammerType){
+   navigationHint.textContent=encounterHint();
+   fx.push({x:enemy.x,y:enemy.y,msg:'干扰解除',end:t+.55});
+  }
   if(enemy.type===catcherType){
    const held=arrowHeldBy(enemy);
    if(held)resumeFromGrip(held);
@@ -821,7 +832,7 @@ function enemyStep(e,dt){
  if(e.boss && e.phase===1 && e.hp<=e.maxHp/2)enterBossPhase(e);
  if(e.shieldUntil>t)return;
  if(e.type===8 && !e.boss && e.hp<=30&&!e.second){e.second=true;e.x=e.x<9?12:4;e.y=3;e.charge=false;e.next=t+1;fx.push({...e,msg:'切换中继',end:t+1})}
- if(e.type===9 || e.bay || e.type===hiveType || e.type===beaconType || e.type===catcherType)return;
+ if(e.type===9 || e.bay || e.type===hiveType || e.type===beaconType || e.type===catcherType || e.type===jammerType)return;
  if(e.type===0&&holdRooms.has(n)&&t<e.spawn+2.2)return;
  const haste=e.elite==='迅捷'?1.4:1;
  const rooted=e.tunedUntil>t && !e.boss && e.type!==8;

@@ -1,4 +1,4 @@
-const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8,1.65,1.7,1.62];
+const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8,1.65,1.7,1.62,1.5];
 const shadowOffsets=[.30,.41,.34,.19,.40,.27,.18,.32,.31,.43];
 const pilotStride=[0,13,14,13];
 let pilotFacingLeft=false;
@@ -69,6 +69,19 @@ function drawEnemy(e,now=t) {
   if(e.prism){
     ctx.save();screenAxes();groundShadow(e.x,e.y+.22,.3,.05);
     mirrorGem(e.x,e.y,.35+.025*Math.sin(t*4),'#c7a9ff');ctx.restore();return;
+  }
+  if(e.type===jammerType){
+    const {x,y}=e,light=e.flashUntil>t?'#fff6d5':'#ffbd62';
+    ctx.save();poseAxes();groundShadow(x,y+.47,.5,.06);
+    for(const side of [-1,1]){
+      pixelLine(x+side*.20,y+.21,x+side*.46,y+.44,'#8490aa',5);
+      pixelLine(x+side*.25,y+.08,x+side*.25,y-.48,'#65516a',5);
+      pixelLine(x+side*.37,y-.42,x+side*.13,y-.42,light,3);
+      pixelLine(x+side*.33,y-.27,x+side*.17,y-.27,'#da8552',2);
+    }
+    pixelLine(x-.35,y+.11,x+.35,y+.11,'#34344e',8);
+    pixelLine(x-.23,y+.08,x+.23,y+.08,light,3);
+    ctx.restore();return;
   }
   if(e.type===catcherType){
     const {x,y}=e,held=arrowHeldBy(e),gap=held ? .10 : .45;
@@ -276,7 +289,7 @@ function segmentDistance(point,from,to) {
 }
 function drawChainGuides(target,arrow=a) {
   if(!preferences.hints)return;
-  const reach=jumpReach(false),standing=live(true),wall=mirrorWallAt(t,wallArrowMargin);
+  const standing=live(true),wall=mirrorWallAt(t,wallArrowMargin);
   ctx.save();ctx.setLineDash([.12,.16]);ctx.lineWidth=1/pixelsPerUnit;
   if(target && voyageArrow==='静默'){
     const aim=outboundAim(target,p),end=silentEndpoint(p,Math.atan2(aim.y-p.y,aim.x-p.x));
@@ -287,12 +300,15 @@ function drawChainGuides(target,arrow=a) {
     const seen=new Set(frontier);
     for(let hop=0;hop<2&&frontier.length;hop++){
       const reached=[];
-      for(const from of frontier)for(const to of standing){
-        if(inSilenceField(from) && !(from.pillar && to===boss))continue;
-        if((from.prism && to.boss) || seen.has(to)||dist(from,to)>reach || (wall && wallEntry(from,outboundAim(to,from),wall)!==null))continue;
-        seen.add(to);reached.push(to);
-        ctx.strokeStyle=hop?'#deb56d38':'#deb56d70';
-        ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x,to.y);ctx.stroke();
+      const color=arrow===twinArrow?(hop?'#91efdf38':'#91efdf70'):(hop?'#deb56d38':'#deb56d70');
+      for(const from of frontier){
+        const reach=jumpReach(false,from,m.chaseLinks>hop && m.chaseUntil>t?2:0);
+        for(const to of standing){
+          if(inSilenceField(from) && !(from.pillar && to===boss))continue;
+          if((from.prism && to.boss) || seen.has(to)||dist(from,to)>reach || (wall && wallEntry(from,outboundAim(to,from),wall)!==null))continue;
+          seen.add(to);reached.push(to);
+          line(from.x,from.y,to.x,to.y,color,1/pixelsPerUnit);
+        }
       }
       frontier=reached;
     }
@@ -337,6 +353,12 @@ function paintCombat(effectTime) {
   }
   if(encounter?.threat==='静默场')drawSilenceField(8,5);
   for(const e of es)if((e.type===beaconType || (isFinalCore(e) && e.phase===2)) && e.hp>0 && e.spawn<=t)drawSilenceField(e.x,e.y);
+  if(n===freightRoom)for(const e of es)if(activeJammer(e)){
+    ctx.save();ctx.fillStyle='#e19a4216';ctx.strokeStyle='#ffc16eaa';
+    ctx.lineWidth=1/pixelsPerUnit;ctx.setLineDash([.32,.09,.06,.09]);
+    ctx.beginPath();ctx.arc(e.x,e.y,jammerRadius,0,2*Math.PI);ctx.fill();ctx.stroke();
+    ctx.restore();
+  }
   if(training)drawTrainingPosition();
   const target=arrowsHome()?firstTarget():null;
   const twinTarget=twinArrow && target?firstTarget(target):null;

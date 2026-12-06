@@ -217,6 +217,7 @@ function validVoyage(data) {
       (e.type!==hiveType || data.room===hatcheryRoom || data.room===lockdownRoom) &&
       (e.type!==beaconType || data.room===beaconRoom || data.room===lockdownRoom) &&
       (e.type!==catcherType || (data.sector===2 && data.room===galleryRoom)) &&
+      (e.type!==jammerType || (data.sector===1 && data.room===freightRoom)) &&
       (e.pillar===undefined || (data.sector===finaleSector && between(e.pillar,1,2))) &&
       (e.rangAt===undefined || (e.pillar && positive(e.rangAt) && e.rangAt>=e.spawn && e.rangAt<=data.time)) &&
       ((e.type!==regentType && e.prism===undefined) || data.room===regentRoom) &&

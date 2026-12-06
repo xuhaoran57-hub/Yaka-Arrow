@@ -8,6 +8,7 @@ const pillarPosition=(id,mirrored)=>({x:coreStationX(mirrored)+(id===1?-1.8:1.8)
 const carrierRoom=16,carrierType=10,carrierHealth=64,carrierDeckEdge=4.85;
 const hatcheryRoom=21,beaconRoom=22,lockdownRoom=23,hiveType=12,beaconType=13,beaconRadius=3;
 const catcherType=14,gripDuration=1.5,gripDamage=4;
+const freightRoom=17,jammerType=15,jammerRadius=3,jammerPenalty=2;
 const carrierBees=[[0,8.85,6.6,'outer'],[0,8,4.1,'inner']];
 const waves=[
   [ // 登舰舱
@@ -84,8 +85,8 @@ const waves=[
   [ // 母舰锚地：两架装配蜂连接甲板边沿和停靠在外的母舰。
     {opening:[[carrierType,8,2.05],...carrierBees]}
   ],
-  [ // 折线货栈：前哨之间可作长跳，炮位旁有密集护卫；第二波换侧。
-    {opening:[[0,8,6.55],[1,5.05,5.05],[0,3.05,2.95],[0,3.85,2.65],[2,2.85,1.95]]},
+  [ // 折线货栈：中间铁卫可短跳到干扰器，拆掉后接通后排；第二波换侧。
+    {opening:[[0,8,6.55],[1,5.05,5.05],[0,3.05,2.95],[jammerType,4.25,3.55],[2,2.85,1.95]]},
     {opening:[[0,7.7,6.5],[1,10.55,5],[0,12.6,2.95],[0,13.45,2.65],[2,13.05,1.95],[2,11.7,2.1]]}
   ],
   [ // 双炉装配间：两个装配位交替预热，各自维持独立的打断和增援次数。

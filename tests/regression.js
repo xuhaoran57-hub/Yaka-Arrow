@@ -1748,6 +1748,137 @@ function runCombatRegressions() {
       equal(turret.x,mirrorWallAt(t,wallEnemyMargin).left,'牵引炮台同样止于墙面');
     });
 
+    function enterFreight(arrow='标准'){
+      // Both seeds produce a regular freight battle, on opposite sides of the deck.
+      newRun(runSeed?3:0);voyageArrow=arrow;
+      if(arrow==='静默' || arrow==='共振')voyagePoolVersion=currentPoolVersion;
+      completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(seed,sector);
+      const node=chart.nodes.find(v=>v.type==='battle' && v.room===freightRoom && !threatFor(v,seed,sector,threatVersion));
+      const path=chartRoutes(chart).find(trail=>trail.includes(node.id));
+      route=path.slice(0,path.indexOf(node.id));enterNode(node.id);syncClock();
+    }
+    function freightFixture(arrow='标准'){
+      enterFreight(arrow);es=[];wave=waves[n].length;p.x=2;p.y=5;
+    }
+    function freightGun(x,y=5){
+      const gun=spawn(2,x,y,0,true);gun.next=99;return gun;
+    }
+    function guideSegments(target,arrow=a){
+      const original=line,segments=[];
+      try{
+        line=(x,y,X,Y)=>segments.push([x,y,X,Y]);
+        drawChainGuides(target,arrow);
+      }finally{line=original;}
+      return segments;
+    }
+
+    check('干扰器仅在折线货栈第一波，实装、预告、镜像和旧档',()=>{
+      const placements=waves.flatMap((groups,id)=>groups.flatMap((group,i)=>
+        [group.opening,group.mirroredOpening,group.support].some(list=>list?.some(member=>member[0]===jammerType))?[[id,i]]:[]));
+      equal(placements,[[freightRoom,0]],'干扰器只有一个首波编队位置');
+      enterFreight();
+      const jammer=es.find(e=>e.type===jammerType),legacy=readVoyage().data;
+      equal([mirror,jammer.x,jammer.y,hpTable[jammerType],jammer.hp,es.length,jumpReach(false,jammer)],
+        [!runSeed,mirror?11.75:4.25,3.55,4,5,5,4],'两种朝向下均有五名敌人，预告中的装置不缩距');
+      waitFor(()=>activeJammer(jammer),'干扰器进场');
+      equal([jumpReach(false,jammer),instruments['target-meter'].getAttribute('aria-valuetext')],[2,'干扰器 5/5'],'战斗开始后显示装置体力并启用干扰');
+      writeVoyage();const active=readVoyage();equal(active.state,'ready','存活装置可保存');restoreVoyage(active);
+      equal(jumpReach(false,es.find(activeJammer)),2,'读档首步保留作用范围');
+      for(const e of live())damage(e,50,p.x,p.y);
+      tick(simulationStep);
+      equal([wave,es.filter(e=>e.hp>0).map(e=>e.type)],[2,[0,1,0,0,2,2]],'第二波换侧，仍是原来的六名守军');
+      const bee=legacy.battle.enemies.find(e=>e.type===jammerType);
+      Object.assign(bee,{type:0,hp:2,maxHp:2,x:mirror?16-3.85:3.85,y:2.65});
+      const old=savedSlot(JSON.stringify(legacy));equal(old.state,'ready','旧版首波可读');restoreVoyage(old);
+      equal([es.some(e=>e.type===jammerType),es[3].type],[false,0],'已入舱的旧档保留原侦察蜂');
+    });
+
+    check('干扰从起跳点量三格，跨圈、边界与已有射程加成',()=>{
+      freightFixture();
+      const jammer=spawn(jammerType,6,5,0,true),edge=freightGun(9),other=freightGun(11);
+      const seeker=launchedArrow(edge,false,false);
+      Object.assign(seeker,{x:9,y:5,first:false,last:edge});
+      equal([jumpReach(false,jammer),jumpReach(false,edge),next(seeker)===other],[2,2,true],'圆心与三格边界均减二，圈内可向圈外跳满两格');
+      other.x=11.001;equal(next(seeker),undefined,'超出两格就停');
+      seeker.x=9.001;other.x=6.5;
+      equal([jumpReach(false,seeker),next(seeker)===other],[4,true],'圈外正常续跳，即使落点在圈内');
+      owned=[1,18];resonanceUntil=t+3;
+      equal([jumpReach(true,edge,2),jumpReach(true,seeker,2)],[11,13],'强化、长线、共振和临时延距叠加后，圈内仍只扣二');
+      owned=[];resonanceUntil=0;voyageArrow='双生';
+      equal([jumpReach(false,edge),jumpReach(false,seeker)],[1,3],'双生箭基础三格，圈内一格');
+      voyageArrow='共振';equal(jumpReach(false,edge),1,'共振箭同样按三格基础结算');
+      voyageArrow='重鸣';equal(jumpReach(false,edge),2,'重鸣箭按四格基础结算');
+    });
+
+    check('干扰器残血截断续跳，击破当步接向远炮并可中途续档',()=>{
+      freightFixture();
+      const jammer=spawn(jammerType,4.5,5,0,true),gun=freightGun(8);
+      jammer.hp=3;input(' ',true);tickUntil(()=>a.visited?.has(jammer),'从圈内首发命中 2.5 格外的干扰器');
+      equal([jammer.hp,a.state,gun.hp],[1,'wait',gun.maxHp],'装置残血仍阻止 3.5 格续跳');
+      input(' ',false);tickUntil(()=>arrowsHome(),'主动召回');
+      input(' ',true);tickUntil(()=>jammer.hp<=0,'再次发射击破装置');
+      equal([a.hops,a.state,a.goal===gun,a.x],[1,'out',true,jammer.x],'击破的同一步已经选中 3.5 格外的后排');
+      writeVoyage();const slot=readVoyage();equal(slot.state,'ready','可保存刚恢复的远跳');restoreVoyage(slot);
+      equal([es[0].hp<=0,a.goal===es[1],jumpReach(false,a)],[true,true,4],'读档沿原远跳继续');
+      tickUntil(()=>a.visited.has(es[1]),'恢复的续跳确实命中后排');
+    });
+
+    check('两层辅助线逐个起点算距离，装置击破立即更新',()=>{
+      freightFixture();
+      const jammer=spawn(jammerType,5,5,0,true),start=freightGun(10.5),edge=freightGun(8);
+      const near=freightGun(6.25),far=freightGun(6,7);
+      const prior=preferences.hints;
+      try{
+        preferences.hints=true;
+        const fromEdge=(segments,target)=>segments.some(([x,y,X,Y])=>x===edge.x && y===edge.y && X===target.x && Y===target.y);
+        const lines=guideSegments(start);
+        equal([lines.some(([x,y,X,Y])=>x===start.x && y===start.y && X===edge.x && Y===edge.y),fromEdge(lines,near),fromEdge(lines,far)],
+          [true,true,false],'第一层从圈外跨 2.5 格，第二层从圈沿只画两格以内的线');
+        equal(fromEdge(guideSegments(edge),start),false,'同一条线从圈沿反向起跳够不到');
+        damage(jammer,10,p.x,p.y);
+        equal([fromEdge(guideSegments(edge),start),fromEdge(guideSegments(start),far)],[true,true],'击破后两个方向的辅助线当即按四格绘制');
+        preferences.hints=false;equal(guideSegments(start),[],'关闭辅助线仍然生效');
+      }finally{preferences.hints=prior;}
+    });
+
+    check('双生主副箭各从自己的落点续跳，两种分工与辅助线相符',()=>{
+      const prior=preferences.hints;
+      try{
+        preferences.hints=true;
+        for(const primaryInside of [true,false]){
+          freightFixture('双生');p.x=primaryInside?6.8:7.2;
+          spawn(jammerType,3,5,0,true);
+          const inside=freightGun(5),outside=freightGun(9),tail=freightGun(11.6);
+          const leftGuide=guideSegments(inside,primaryInside?a:twinArrow);
+          const rightGuide=guideSegments(outside,primaryInside?twinArrow:a);
+          equal([leftGuide,rightGuide],[[],[[9,5,11.6,5]]],'两支箭的各自辅助线');
+          input(' ',true);
+          const short=primaryInside?a:twinArrow,long=primaryInside?twinArrow:a;
+          equal([short.goal===inside,long.goal===outside],[true,true],'首击分头锁定');
+          tickUntil(()=>short.visited.has(inside) && long.visited.has(outside),'两支箭均命中首个目标');
+          equal([short.state,long.state,long.goal===tail],['wait','out',true],'圈内箭悬停，圈外箭接向 2.6 格外的目标');
+          tickUntil(()=>long.visited.has(tail),'圈外箭独自完成远跳');
+        }
+        freightFixture('双生');p.x=5.5;p.y=7;
+        const jammer=spawn(jammerType,4,5,0,true),inner=freightGun(6.4),far=freightGun(8.8);
+        jammer.hp=1;input(' ',true);tickUntil(()=>a.visited.has(inner),'主箭先抵达圈内炮位');
+        equal([a.state,jammer.hp],['wait',1],'副箭击破前主箭只能悬停');
+        tickUntil(()=>jammer.hp<=0,'副箭击破装置');
+        equal(twinArrow.goal===inner,true,'副箭击破同一步就恢复 2.4 格续跳');
+        tick(simulationStep);equal(a.goal===far,true,'主箭在下次索敌时也接回远炮');
+      }finally{preferences.hints=prior;}
+    });
+
+    check('静默箭直射穿过干扰圈，召回照常扫过沿途目标',()=>{
+      freightFixture('静默');
+      const near=freightGun(3.5),jammer=spawn(jammerType,4.6,5,0,true),rear=freightGun(9.8),flank=freightGun(6.4,6.1);
+      input(' ',true);tickUntil(()=>a.state==='wait','直射穿过装置并抵达舱壁');
+      equal([a.x,a.visited.has(near),a.visited.has(jammer),a.visited.has(rear),a.visited.has(flank),jammer.hp],
+        [a.silentEnd.x,true,true,true,false,jammer.maxHp-2],'存活干扰器不改变直射的方向、宽度或终点');
+      const before=rear.hp;input(' ',false);tickUntil(()=>arrowsHome(),'从舱壁召回');
+      equal([rear.hp<before,jammer.hp<=0,flank.hp===flank.maxHp,m.back],[true,true,true,3],'沿同一直线回扫，击破装置并命中两座炮台');
+    });
+
     function gripFixture(type='标准',build=[]){
       enterMirrorTrial(runSeed,build,galleryRoom,type);
       es=[];wave=waves[n].length;p.x=2;p.y=7.5;
