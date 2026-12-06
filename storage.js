@@ -33,7 +33,7 @@ function changePreferences(values) {
 
 // Enemies are shared by targeting, chaining and return-hit bookkeeping. Persist their
 // indices so all these references point to the same restored enemy objects.
-const arrowTargets=['goal','last'], arrowGroups=['visited','chain','hit','block','crossPending','returnDamaged','recallTargets'];
+const arrowTargets=['goal','last','tetherFirst'], arrowGroups=['visited','chain','hit','block','crossPending','returnDamaged','recallTargets'];
 function packArrow(flight=a) {
   const arrow={...flight};
   const ids=new Map(es.map((enemy,i)=>[enemy,i]));
@@ -227,6 +227,8 @@ function validVoyage(data) {
     !list(b.wake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))) ||
     !list(b.bursts,24,e=>point(e)&&Number.isFinite(e.at)&&Number.isFinite(e.heading) &&
       (!['splitRay','starRay'].includes(e.kind)||(Number.isFinite(e.fromX)&&Number.isFinite(e.fromY)))))return false;
+  const tethered=b.enemies.filter(e=>e.type===tetherType);
+  if(tethered.length && (tethered.length!==2 || !isEscortBerth(data.sector,data.room,node)))return false;
   if(data.room===carrierRoom){
     const ships=b.enemies.filter(e=>e.type===carrierType),ship=ships[0];
     if(data.sector!==1 || node.type!=='boss' || ships.length!==1 || !ship.boss || ship.hp<=0 ||
@@ -281,6 +283,20 @@ function validVoyage(data) {
     if(!point(arrow) || !['hand','out','wait','held','back'].includes(arrow.state) ||
       !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
       !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
+    if(arrow.tetherFirst!==undefined || arrow.tetherStrike!==undefined || arrow.tetherOpen!==undefined){
+      if(arrow!==b.arrow || tethered.length!==2)return false;
+      const flights=[b.arrow,b.twinArrow].filter(Boolean);
+      if(arrow.tetherOpen!==undefined){
+        if(arrow.tetherOpen!==true || arrow.tetherFirst!==undefined || arrow.tetherStrike!==undefined ||
+          flights.every(f=>f.state==='hand'))return false;
+      }else{
+        const strike=arrow.tetherStrike,first=b.enemies[arrow.tetherFirst];
+        if(!tethered.includes(first) || tethered.some(e=>e.hp<=0 || e.spawn>data.time) ||
+          !flights.some(f=>f.state==='out' || f.state==='wait' || f.state==='held') ||
+          !point(strike) || !Number.isFinite(strike.amount) || strike.amount<1 ||
+          typeof strike.boost!=='boolean' || typeof strike.secondary!=='boolean' || (strike.secondary && type!=='双生'))return false;
+      }
+    }
     if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
       (arrow.silentEnd!==undefined && (type!=='静默' || !point(arrow.silentEnd) || arrow.silentEnd.x<0 || arrow.silentEnd.x>16 || arrow.silentEnd.y<0 || arrow.silentEnd.y>10)) ||
       (type==='静默' && (arrow.state==='out' || arrow.state==='held') && !arrow.silentEnd) ||

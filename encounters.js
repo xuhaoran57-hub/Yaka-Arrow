@@ -9,6 +9,13 @@ const carrierRoom=16,carrierType=10,carrierHealth=64,carrierDeckEdge=4.85;
 const hatcheryRoom=21,beaconRoom=22,lockdownRoom=23,hiveType=12,beaconType=13,beaconRadius=3;
 const catcherType=14,gripDuration=1.5,gripDamage=4;
 const freightRoom=17,jammerType=15,jammerRadius=3,jammerPenalty=2;
+const escortRoom=14,tetherType=16;
+function isEscortBerth(sector,room,node){
+  return sector===1 && room===escortRoom && node?.type==='battle' && node.layer===2 && node.room===escortRoom;
+}
+function escortFormation(guard){
+  return [[7,8,5],[guard,7.35,3.1],[guard,8.65,3.1],[1,10.5,4]];
+}
 const carrierBees=[[0,8.85,6.6,'outer'],[0,8,4.1,'inner']];
 const waves=[
   [ // 登舰舱
@@ -77,7 +84,7 @@ const waves=[
     {opening:[[0,6,6.3],[0,5.9,5],[0,6.2,3.9],[1,6.4,2.65],[1,5,2.55],[2,7.7,2.55]]}
   ],
   [ // 护航装配线：护卫在装配台侧后方。
-    {opening:[[7,8,5],[0,7.35,3.1],[0,8.65,3.1],[1,10.5,4]]}
+    {opening:escortFormation(0),berthOpening:escortFormation(tetherType)}
   ],
   [ // 重装泊位：装配台侧翼驻有带门牌词缀的盾甲护卫。
     {opening:[[7,8,5],[0,7.35,3.1],[0,8.65,3.1],[1,10.5,4],[4,5.3,4.6,'elite']]}
@@ -112,9 +119,9 @@ const waves=[
   ]
 ];
 
-function planWave(room,index,cleared,mirrored=false){
+function planWave(room,index,cleared,mirrored=false,escortBerth=false){
   const group=waves[room][index];
-  const base=mirrored && group.mirroredOpening ? group.mirroredOpening : group.opening;
+  const base=(escortBerth && group.berthOpening) || (mirrored && group.mirroredOpening) || group.opening;
   if(!group.support || cleared<2)return {opening:base,reserve:[]};
 
   const roster=base.concat(group.support);

@@ -1748,11 +1748,155 @@ function runCombatRegressions() {
       equal(turret.x,mirrorWallAt(t,wallEnemyMargin).left,'牵引炮台同样止于墙面');
     });
 
-    function enterFreight(arrow='标准'){
-      // Both seeds produce a regular freight battle, on opposite sides of the deck.
-      newRun(runSeed?3:0);voyageArrow=arrow;
+    function boardShipyard(s,arrow='标准',build=[]){
+      newRun(s);voyageArrow=arrow;
       if(arrow==='静默' || arrow==='共振')voyagePoolVersion=currentPoolVersion;
       completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(seed,sector);
+      owned=[...build];route=[chart.start];nodeId=chart.start;
+    }
+    function enterTetherBerth(arrow='标准',build=[]){
+      boardShipyard(runSeed?3:0,arrow,build);
+      openExits();hallDoors.find(door=>door.kind==='battle').button.click();arrive();
+      const pair=es.filter(e=>e.type===tetherType);
+      equal([n,encounter.type,encounter.layer,pair.length],[escortRoom,'battle',2,2],'从 L2 普通门进入双子编队');
+      tickUntil(()=>t>=pair[0].spawn,'两名双子进场');
+      return pair;
+    }
+    function standBeside(member,other){
+      p.x=member.x+Math.sign(member.x-other.x)*1.6;p.y=member.y;
+    }
+
+    check('系链双子只占船坞 L2 普通泊位的两个护卫位，兼容原舱存档',()=>{
+      const pair=enterTetherBerth();
+      equal([mirror,...pair.map(e=>[e.x,e.y,e.hp]),hpTable[tetherType],es.map(e=>e.type)],
+        [Boolean(runSeed),[mirror?8.65:7.35,3.1,6],[mirror?7.35:8.65,3.1,6],5,[7,tetherType,tetherType,1]],'左右编队，五点基础体力经船坞修正为六点');
+      equal(navigationHint.textContent.includes('系链双子'),true,'泊位战术提示');
+      writeVoyage();const legacy=readVoyage().data;
+      for(const e of legacy.battle.enemies.filter(e=>e.type===tetherType))Object.assign(e,{type:0,hp:2,maxHp:2});
+      const old=savedSlot(JSON.stringify(legacy));equal(old.state,'ready','旧版已入泊位的战斗可读');restoreVoyage(old);
+      equal(es.map(e=>e.type),[7,0,0,1],'旧档保持当时的两只侦察蜂');
+      for(const [s,id,kind] of [[0,7,'battle'],[4,13,'challenge'],[7,3,'ambush'],[13,13,'distress']]){
+        boardShipyard(s);
+        const path=chartRoutes(chart).find(trail=>trail.includes(id));route=path.slice(0,path.indexOf(id));
+        enterNode(id);if(currentNode().type==='event')fightHere(kind);
+        equal([n,encounter.type,encounter.layer>2,es.filter(e=>e.type===0).length,es.some(e=>e.type===tetherType)],
+          [escortRoom,kind,true,2,false],'后段复用的 '+kind+' 保持原编队');
+        const wrong=readVoyage().data;
+        for(const e of wrong.battle.enemies.filter(e=>e.type===0))e.type=tetherType;
+        equal(validVoyage(wrong),false,'其他节点拒绝错放的双子');
+      }
+      boardShipyard(runSeed);openExits();hallDoors.find(door=>door.kind==='elite').button.click();arrive();
+      equal([n,es.some(e=>e.type===tetherType)],[15,false],'同层的精英门仍为重装泊位');
+    });
+
+    check('单边命中不能叠伤，提前收箭清掉记录，回程与派生伤害不能代为破链',()=>{
+      const [first,second]=enterTetherBerth();standBeside(first,second);
+      input(' ',true);tickUntil(()=>a.tetherFirst===first,'去程接触第一只');
+      equal([first.hp,second.hp,a.tetherStrike.amount,a.goal===second],[6,6,2,true],'先记住一击，两只均不扣血');
+      damage(first,7,p.x,p.y,'hit',a);damage(second,3,p.x,p.y,'split');loseEnemyHealth(second,4);
+      equal([first.hp,second.hp,a.tetherFirst===first,a.tetherStrike.amount],[6,6,true,2],'重击同一只、分裂或范围伤害均不能凑数');
+      standBeside(second,first);input(' ',false);
+      equal([a.state,a.tetherFirst,a.tetherStrike],['back',undefined,undefined],'松手立即清空未配对的一击');
+      equal(fx.some(f=>f.kind==='tether'),false,'收箭同步清掉半链提示');
+      tickUntil(()=>arrowsHome(),'从第二只身上收回');
+      equal([a.hit.has(second),first.hp,second.hp],[true,6,6],'回程扫过另一只也没有结算前一击');
+      tickUntil(()=>a.catchRemaining===undefined,'过接箭窗口后再发');
+      input(' ',true);tickUntil(()=>a.tetherFirst===second,'反向发箭重新记第一只');
+      equal([first.hp,second.hp],[6,6],'不同发箭各中一只无法配成一对');
+      tickUntil(()=>a.tetherOpen,'同一发去程再中第一只');
+      equal([first.hp,second.hp],[4,4],'各结算自己的两点直击');
+      equal(fx.filter(f=>f.kind==='tether').map(f=>f.msg),['破链'],'破链立即替换半链提示');
+    });
+
+    check('触控取消和暂停保存半条系链，从主菜单读档能接上第二只',()=>{
+      let [first,second]=enterTetherBerth();standBeside(first,second);
+      a.catchRemaining=.1;input(' ',true);tickUntil(()=>a.tetherFirst===first,'共鸣首击被系链暂存');
+      const firstId=es.indexOf(first),secondId=es.indexOf(second);
+      input(' ',false,undefined,false);instruments.pause.click();
+      const slot=readVoyage();equal([phase,slot.state,slot.data.battle.arrow.tetherFirst,slot.data.battle.arrow.tetherStrike.amount],
+        ['paused','ready',firstId,4],'系统取消和暂停保留四点首击及其绑定');
+      const invalid=JSON.parse(slot.raw);invalid.battle.arrow.tetherFirst=0;
+      equal(validVoyage(invalid),false,'装配台不能代替第一只双子');
+      const empty=JSON.parse(slot.raw);delete empty.battle.arrow.tetherStrike;
+      equal(validVoyage(empty),false,'拒绝缺少待结算伤害的记录');
+      panelButtons().at(-1).click();$('#menu-load').click();$('#slot-accept').click();syncClock();
+      [first,second]=[es[firstId],es[secondId]];keyboard(' ',false);
+      equal([phase,a.tetherFirst===first,a.goal===second,first.hp,second.hp],['play',true,true,6,6],'读档恢复原飞行，旧松键不撤销配对');
+      tickUntil(()=>a.tetherOpen,'第二只命中完成配对');
+      equal([first.hp,second.hp,a.tetherFirst,a.tetherStrike],[2,4,undefined,undefined],'首击四点、第二击两点，只结算一次');
+      writeVoyage();const unlocked=readVoyage();equal(unlocked.state,'ready','已破链的同一趟也能保存');restoreVoyage(unlocked);
+      equal([a.tetherOpen,es[firstId].hp,es[secondId].hp],[true,2,4],'读档不重扣伤害');
+      input(' ',false);tickUntil(()=>arrowsHome(),'破链后正常回手');
+      equal(a.tetherOpen,undefined,'下一次发箭重新上锁');
+    });
+
+    check('双生箭主副分头各中一只，共用一趟配对',()=>{
+      const [left,right]=enterTetherBerth('双生');
+      p.x=left.x+(right.x-left.x)*.40;p.y=left.y-1.3;
+      input(' ',true);equal([a.goal===left,twinArrow.goal===right],[true,true],'两支箭选中不同双子');
+      tickUntil(()=>a.tetherFirst===left,'主箭先抵达');
+      equal([left.hp,right.hp,twinArrow.hops],[6,6,0],'另一箭抵达前双方保持满血');
+      tickUntil(()=>a.tetherOpen,'副箭抵达另一只');
+      equal([a.hops,twinArrow.hops,left.hp,right.hp,a.visited.has(left),twinArrow.visited.has(right)],
+        [1,1,5,5,true,true],'两支各一次直击就共同解链，结算双生各一点伤害');
+      const pair=enterTetherBerth('双生');p.x=8;p.y=4.45;
+      input(' ',true);equal([a.goal.type,twinArrow.goal.type],[7,tetherType],'主箭先去装配台，副箭直达双子');
+      tickUntil(()=>a.tetherFirst,'副箭先接触系链');
+      equal([a.tetherStrike.secondary,...pair.map(e=>e.hp)],[true,6,6],'副箭的首击也暂存');
+      writeVoyage();const slot=readVoyage();equal(slot.state,'ready','副箭先点亮的记录可读');restoreVoyage(slot);
+      tickUntil(()=>a.tetherOpen,'读档后主箭接通副箭留下的一击');
+      equal(es.filter(e=>e.type===tetherType).map(e=>e.hp),[5,5],'两种抵达顺序结算相同');
+      const simultaneous=enterTetherBerth('双生');p.x=8;p.y=1.8;
+      input(' ',true);tickUntil(()=>a.hops>0 || twinArrow.hops>0,'同距双箭首击');
+      equal([a.hops,twinArrow.hops,a.tetherOpen,...simultaneous.map(e=>e.hp)],[1,1,true,5,5],'同一个模拟步内分头抵达也只结算一次');
+    });
+
+    check('一支双生箭自动回手，另一支仍能在同一发内补齐',()=>{
+      const [one,two]=enterTetherBerth('双生',[20]);
+      for(const e of es)if(e.type!==tetherType)e.hp=0;
+      one.x=6;two.x=10;one.y=two.y=p.y=5;p.x=6.5;
+      input(' ',true);tickUntil(()=>a.state==='hand' && twinArrow.state==='out','主箭命中后失真静默独自收回');
+      equal([a.tetherFirst===one,one.hp,two.hp],[true,6,6],'另一支还在去程，整趟仍有效');
+      writeVoyage();const slot=readVoyage();equal(slot.state,'ready','一支已回手的半链可存');restoreVoyage(slot);
+      tickUntil(()=>a.tetherOpen,'副箭在自动返航前完成配对');
+      equal(es.filter(e=>e.type===tetherType).map(e=>e.hp),[5,5],'两箭先后完成的一趟只结算一次');
+    });
+
+    check('静默箭单线擦过一只会重置，沿两只贯穿可破链',()=>{
+      const [one,two]=enterTetherBerth('静默');p.x=one.x;p.y=1.5;
+      input(' ',true);tickUntil(()=>a.state==='wait','第一发从一只双子前方直射到舱壁');
+      equal([a.visited.has(one),a.visited.has(two),one.hp,two.hp],[true,false,6,6],'孤立直击没有伤害');
+      input(' ',false);tickUntil(()=>arrowsHome(),'第一发回手');tickUntil(()=>a.catchRemaining===undefined,'接箭窗口结束');
+      standBeside(one,two);input(' ',true);const end={...a.silentEnd};
+      tickUntil(()=>a.tetherFirst===one,'横向射线触及第一只');
+      equal([one.hp,two.hp,a.piercedCount],[6,6,1],'穿过一只仅取得半链');
+      tickUntil(()=>a.tetherOpen,'同一直线贯穿第二只');
+      equal([one.hp,two.hp,a.piercedCount],[4,4,2],'沿原射线穿过两只正常结算');
+      tickUntil(()=>a.state==='wait','破链后继续贯穿至舱壁');
+      equal([a.x,a.y],[end.x,end.y],'贯穿终点与原直线相同');
+    });
+
+    check('一只死亡后余下双子独立受伤，可以读档并正常清舱',()=>{
+      const [one,two]=enterTetherBerth();
+      for(const e of es)if(e.type!==tetherType)damage(e,99,p.x,p.y);
+      one.hp=1;standBeside(one,two);input(' ',true);tickUntil(()=>a.tetherFirst===one,'低血双子承受致命首击');
+      equal(one.hp,1,'配对前致命伤也暂缓');
+      tickUntil(()=>one.hp<=0,'第二只接通后第一只阵亡');
+      equal([two.hp,phase],[4,'play'],'另一个成员保有自己的体力');
+      input(' ',false);tickUntil(()=>arrowsHome(),'保持另一只存活后回手');
+      writeVoyage();const slot=readVoyage();equal(slot.state,'ready','仅剩一名活双子的战斗可续');restoreVoyage(slot);
+      const survivor=es.find(e=>e.type===tetherType && e.hp>0);
+      tickUntil(()=>a.catchRemaining===undefined,'重新普通发箭');input(' ',true);
+      tickUntil(()=>survivor.hp<4,'独自命中幸存者立即受伤');
+      equal([survivor.hp,a.tetherFirst,a.tetherOpen],[2,undefined,undefined],'落单成员无需补第二击');
+      input(' ',false);tickUntil(()=>arrowsHome(),'准备最后一击');input(' ',true);
+      tickUntil(()=>phase==='end','消灭最后一只正常结算');
+      equal([survivor.hp<=0,pendingReward.kind],[true,'module'],'普通泊位奖励只结算一次');
+    });
+
+    function enterFreight(arrow='标准'){
+      // Both seeds produce a regular freight battle, on opposite sides of the deck.
+      boardShipyard(runSeed?3:0,arrow);
       const node=chart.nodes.find(v=>v.type==='battle' && v.room===freightRoom && !threatFor(v,seed,sector,threatVersion));
       const path=chartRoutes(chart).find(trail=>trail.includes(node.id));
       route=path.slice(0,path.indexOf(node.id));enterNode(node.id);syncClock();

@@ -1,4 +1,4 @@
-const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8,1.65,1.7,1.62,1.5];
+const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8,1.65,1.7,1.62,1.5,1.28];
 const shadowOffsets=[.30,.41,.34,.19,.40,.27,.18,.32,.31,.43];
 const pilotStride=[0,13,14,13];
 let pilotFacingLeft=false;
@@ -69,6 +69,17 @@ function drawEnemy(e,now=t) {
   if(e.prism){
     ctx.save();screenAxes();groundShadow(e.x,e.y+.22,.3,.05);
     mirrorGem(e.x,e.y,.35+.025*Math.sin(t*4),'#c7a9ff');ctx.restore();return;
+  }
+  if(e.type===tetherType){
+    const {x,y}=e,flash=e.flashUntil>t,lit=a.tetherFirst===e;
+    ctx.save();poseAxes();groundShadow(x,y+.40,.46,.05);
+    sprite(5,x,y+.04,1.18,0,false,flash?spriteFlash:actors);
+    for(const side of [-1,1]){
+      pixelLine(x+side*.25,y-.08,x+side*.40,y-.31,'#55436f',4);
+      pixelLine(x+side*.40,y-.31,x+side*.28,y-.37,'#b99ade',2);
+    }
+    mirrorGem(x,y-.21,lit ? .24 : .17,flash?'#fff9dc':lit?'#ffcf78':'#adf9e2');
+    ctx.restore();return;
   }
   if(e.type===jammerType){
     const {x,y}=e,light=e.flashUntil>t?'#fff6d5':'#ffbd62';
@@ -332,6 +343,20 @@ function drawChainGuides(target,arrow=a) {
     if(hoverBoostReady(arrow))dial(arrow.x,arrow.y,.5,'#fff3bf');
   }
 }
+function drawTetherLink(){
+  const pair=es.filter(e=>e.type===tetherType && e.hp>0 && e.spawn<=t);
+  if(pair.length!==2)return;
+  const [one,two]=pair,x=(one.x+two.x)/2,y=(one.y+two.y)/2-.73;
+  ctx.save();
+  for(const member of pair){
+    const anchorY=member.y-.23,span=a.tetherOpen ? .52 : 1;
+    const endX=member.x+(x-member.x)*span,endY=anchorY+(y-anchorY)*span;
+    pixelLine(member.x,anchorY,endX,endY,'#392b50',4);
+    pixelLine(member.x,anchorY,endX,endY,a.tetherOpen?'#9888ad':member===a.tetherFirst?'#ffd781':'#a4ebda',2);
+  }
+  if(!a.tetherOpen)mirrorGem(x,y,.14,a.tetherFirst?'#ffcf78':'#b3f5ec');
+  ctx.restore();
+}
 function paintCombat(effectTime) {
   beginArcadeFrame();
   const wall=mirrorWallAt(t);
@@ -364,6 +389,7 @@ function paintCombat(effectTime) {
   const twinTarget=twinArrow && target?firstTarget(target):null;
   drawChainGuides(target);
   if(twinArrow)drawChainGuides(twinTarget,twinArrow);
+  if(n===escortRoom)drawTetherLink();
   if(boss?.type===carrierType && boss.charge && boss.action==='装配'){
     const color=canInterrupt(boss)?'#eabc72':'#789699';
     for(const bee of live().filter(e=>e.bay)){

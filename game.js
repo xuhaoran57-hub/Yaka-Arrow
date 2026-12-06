@@ -3,8 +3,8 @@ const names=['登舰舱','气闸廊','天线井','警戒中枢','双轨货道','
 // Escort bees in these rooms hold their post for a moment before they start chasing.
 const holdRooms=new Set([3,7,9,10,11,12,13,14,15,17,18]);
 const hints=['先击破近处的侦察蜂，再收箭换攻远端炮台。','金环标出离你最近的首击目标。','让哨箭借蜂跃向后排，侧翼追兵靠拢时收箭穿回。','裂刃守卫先呼叫增援；侧移可让箭从后排穿回本体。','从中央缺口切换两条运输轨。','金环蓄力可被截频；引力碟会吸拢附近敌人。','远端射手与近侧蜂群之间隔着断层。','船坞后的侦察蜂成对出现；打断金环装配能阻止下一批。','连续三波，优先处理逼近的射手。','本体前置，双中继在后。半血换位召援；重炮蓄力可打断。','精英盾甲机正面减伤；绕到侧后，让回程从背后穿过它。','精英突袭机冲刺更频繁；侧移躲开冲刺再收箭。','精英铁卫压在中央；先借护卫蜂连锁，再收箭打本体。'];
-const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8,10,4];
-const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','静默信标','抓箭者','干扰器'];
+const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8,10,4,5];
+const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','静默信标','抓箭者','干扰器','系链双子'];
 let n=0,owned=[],keys=new Set(),phase,p,a,twinArrow=null,es,shots,t,m,logs=[],prev=0,inv,fast,fx,endEffectTime;
 const simulationStep = 1 / 240;
 const maxEnergy = 8, perfectCatchWindow = .15, clearSlowMotion = .4;
@@ -64,7 +64,8 @@ function makeElite(enemy){
  if(enemy.elite==='召集')enemy.summonAt=enemy.spawn+4;
 }
 function sendWave() {
- const formation=planWave(n,wave,encounter.density,mirror);
+ const berth=encounter.type==='battle' && encounter.layer===2 && isEscortBerth(sector,n,currentNode());
+ const formation=planWave(n,wave,encounter.density,mirror,berth);
  wave++;
  waveReserve=formation.reserve;
  if(encounter.threat==='增援加倍'){
@@ -119,6 +120,11 @@ function encounterHint(){
  if(encounter.type==='challenge')hint+='挑战：'+(encounter.rule==='限时'?challengeTime+' 秒内清场。':'不受伤清场。');
  else if(encounter.threat)hint=encounter.threat+' · '+doorThreats[encounter.threat].hint;
  if(n===freightRoom && es.some(e=>e.type===jammerType && e.hp>0))hint+=' 干扰器周围 3 格内起跳，续跳距离减 2 格。击破它，当次续跳就恢复。';
+ if(n===escortRoom){
+  const members=es.filter(e=>e.type===tetherType && e.hp>0).length;
+  if(members===2)hint+=' 同一次发箭击中两名系链双子才能破链。只中一只就收箭，要重新配对。';
+  if(members===1)hint+=' 系链已断，剩下的一只可以直接击破。';
+ }
  return hint.trim();
 }
 function eligible(i,upgrade=false){
@@ -218,6 +224,7 @@ function launch(){
 function catchArrow(arrow=a){
  arrow.state='hand';arrow.energy=0;arrow.hops=0;arrow.resonant=false;
  if(!arrowsHome())return;
+ if(a.tetherOpen)resetTether();
  sound.play('catch');
  if(keys.has(' ')){catchStreak=0;return;}
  a.catchRemaining=perfectCatchWindow;
@@ -344,6 +351,7 @@ function recall(manual=true,only=null){
    arrowImpact(holder,'echo',arrow);
   }
  }
+ if(a.tetherFirst && ![a,twinArrow].some(f=>f && (f.state==='out' || f.state==='wait' || f.state==='held')))resetTether();
  if(has(moduleEffects.wideTrack) && a.recallTargets?.size)recordModuleUse(moduleEffects.wideTrack);
  if(manual && has(moduleEffects.starRecall) && !has(18))recallStars(flights[0]);
  if(firstRecall){if(flights.some(arrow=>arrow.deliberate))m.active++;else m.passive++;}
@@ -610,8 +618,34 @@ function splitArrow(origin){
   damage(enemy,self?5:3,fromX,fromY,'split');
  }
 }
+function tetherProtected(enemy){
+ return enemy.type===tetherType && enemy.hp>0 && enemy.spawn<=t && !a.tetherOpen &&
+  es.some(e=>e!==enemy && e.type===tetherType && e.hp>0 && e.spawn<=t);
+}
+function resetTether(){
+ delete a.tetherFirst;delete a.tetherStrike;delete a.tetherOpen;
+ fx=fx.filter(effect=>effect.kind!=='tether');
+}
+// The first physical outbound contact is held until the other member is struck in this cast.
+// Both shafts share the volley on a; splash, delayed damage and recalls cannot open the link.
+function hitTether(enemy,amount,x,y,kind,arrow){
+ if(!arrow || arrow.state!=='out' || (kind!=='hit' && kind!=='boost'))return false;
+ if(!a.tetherFirst){
+  a.tetherFirst=enemy;
+  a.tetherStrike={amount,x,y,boost:kind==='boost',secondary:arrow===twinArrow};
+  fx.push({x:enemy.x,y:enemy.y-.35,kind:'tether',msg:'系链 1/2',end:t+.55});
+  return false;
+ }
+ if(a.tetherFirst===enemy)return false;
+ const first=a.tetherFirst,strike=a.tetherStrike,firstArrow=strike.secondary?twinArrow:a;
+ resetTether();a.tetherOpen=true;
+ damage(first,strike.amount,strike.x,strike.y,strike.boost?'boost':'hit',firstArrow);
+ if(first.hp<=0 && has(moduleEffects.momentum))firstArrow.momentum=true;
+ fx.push({x:(first.x+enemy.x)/2,y:(first.y+enemy.y)/2-.45,kind:'tether',msg:'破链',end:t+.55});
+ return true;
+}
 function loseEnemyHealth(enemy,amount){
- if(enemy.hp<=0 || enemy.prism || enemy.pillar || enemy.shieldUntil>t)return;
+ if(enemy.hp<=0 || enemy.prism || enemy.pillar || enemy.shieldUntil>t || tetherProtected(enemy))return;
  const bossTarget=enemy.boss || enemy.type===8;
  const adjusted=enemy.tunedUntil>t?amount*(bossTarget?3:1.5):amount;
  const firstHull=(enemy.type===carrierType || enemy.type===regentType || isFinalCore(enemy)) && enemy.phase===1;
@@ -624,6 +658,7 @@ function loseEnemyHealth(enemy,amount){
  if(enemy.hp<=0){
   enemy.defeatedAt=t;
   arrowImpact(enemy,'shatter');
+  if(enemy.type===tetherType)navigationHint.textContent=encounterHint();
   if(enemy.type===jammerType){
    navigationHint.textContent=encounterHint();
    fx.push({x:enemy.x,y:enemy.y,msg:'干扰解除',end:t+.55});
@@ -645,6 +680,7 @@ function damage(e,d,x,y,kind='hit',arrow=null){
   e.shieldFlash=t+.23;arrowImpact({x:e.x,y:e.y+.67,type:regentType},'echo');return;
  }
  if(e.shieldUntil>t){arrowImpact(e,'echo');return}
+ if(tetherProtected(e) && !hitTether(e,d,x,y,kind,arrow)){arrowImpact(e,'echo',arrow??a);return}
  if(e.type===regentType && kind!=='split'){
   const returning=kind==='return',metric=returning?'coreReturns':'coreShots';
   d+=returning?5:2;m[metric]=(m[metric]??0)+1;
@@ -832,7 +868,7 @@ function enemyStep(e,dt){
  if(e.boss && e.phase===1 && e.hp<=e.maxHp/2)enterBossPhase(e);
  if(e.shieldUntil>t)return;
  if(e.type===8 && !e.boss && e.hp<=30&&!e.second){e.second=true;e.x=e.x<9?12:4;e.y=3;e.charge=false;e.next=t+1;fx.push({...e,msg:'切换中继',end:t+1})}
- if(e.type===9 || e.bay || e.type===hiveType || e.type===beaconType || e.type===catcherType || e.type===jammerType)return;
+ if(e.type===9 || e.bay || e.type===hiveType || e.type===beaconType || e.type===catcherType || e.type===jammerType || e.type===tetherType)return;
  if(e.type===0&&holdRooms.has(n)&&t<e.spawn+2.2)return;
  const haste=e.elite==='迅捷'?1.4:1;
  const rooted=e.tunedUntil>t && !e.boss && e.type!==8;
@@ -1045,6 +1081,10 @@ function draw(effectTime=t) {
  navigationHint.hidden=!!training || !(phase==='hub' || (phase==='play' && t<4.2 && navigationHint.textContent));
  updateBattleHud();
 }
+function cancelCastInput(){
+ // Pausing or losing touch capture must preserve the linked volley for the saved battle.
+ if(!training && !a?.tetherFirst && !a?.tetherOpen)recall(false);
+}
 function input(k,on,eventTime,manual=true){
  // A press between two display frames belongs to its own simulation step.
  if((k===' ' || (k==='e' && on)) && phase==='play' && eventTime>prev)advanceScene(eventTime);
@@ -1054,7 +1094,10 @@ function input(k,on,eventTime,manual=true){
   if(k===' ' && phase==='hub'){useNearbyDoor();return;}
   if(keys.has(k))return;
   keys.add(k);if(k===' ')pressCast();
- }else{keys.delete(k);if(k===' ' && (manual || !training))recall(manual);}
+ }else{
+  keys.delete(k);
+  if(k===' '){if(manual)recall();else cancelCastInput();}
+ }
 }
 onkeydown=e=>{
  const k=e.key.toLowerCase();
@@ -1066,11 +1109,11 @@ onkeydown=e=>{
 };
 onkeyup=e=>{
  const k=e.key.toLowerCase();
- if(k===' ' && !keys.has(k) && (a?.state==='held' || twinArrow?.state==='held'))return;
+ if(k===' ' && !keys.has(k) && (a?.tetherFirst || a?.tetherOpen || a?.state==='held' || twinArrow?.state==='held'))return;
  input(k,false,e.timeStamp);
 };
 onblur=()=>{
- keys.clear();if(!training)recall(false);
+ keys.clear();cancelCastInput();
  if(phase==='play' || phase==='hub'){
   phase='paused';writeVoyage();showPause();
  }
