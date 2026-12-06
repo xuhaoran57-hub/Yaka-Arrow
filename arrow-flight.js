@@ -1,8 +1,17 @@
 const arrowTypes={
   标准:{jumpRadius:4,outDamage:2,speedScale:1,recallRadius:.6,recallDamage:2,description:'均衡弹速与回程宽度。'},
   双生:{jumpRadius:3,outDamage:1,speedScale:1,recallRadius:.6,recallDamage:1,description:'同时发出两支箭，优先分头索敌。连跳半径 3 格，每支箭的基础直击伤害减 1。'},
-  重鸣:{jumpRadius:4,outDamage:2,speedScale:.7,recallRadius:1.2,recallDamage:4,description:'去程和回程慢 30%，基础回程宽度翻倍，回程直接伤害 +2。'}
+  重鸣:{jumpRadius:4,outDamage:2,speedScale:.7,recallRadius:1.2,recallDamage:4,description:'去程和回程慢 30%，基础回程宽度翻倍，回程直接伤害 +2。'},
+  共振:{jumpRadius:3,outDamage:2,speedScale:1,recallRadius:.6,recallDamage:2,description:'连跳半径 3 格，挂标时向周围 1.5 格内的敌人传一次标记。'},
+  静默:{jumpRadius:0,outDamage:2,speedScale:1,recallRadius:.6,recallDamage:2,description:'朝首个目标直线贯穿，抵达舱壁后悬停，松手召回。'}
 };
+function silentEndpoint(origin,heading){
+  const dx=Math.cos(heading),dy=Math.sin(heading);
+  const tx=Math.abs(dx)<1e-9?Infinity:((dx>0?15.92:.08)-origin.x)/dx;
+  const ty=Math.abs(dy)<1e-9?Infinity:((dy>0?9.92:.08)-origin.y)/dy;
+  const distance=Math.max(0,Math.min(tx,ty));
+  return deckPoint(origin.x+distance*dx,origin.y+distance*dy);
+}
 function recallRadius(modules=owned,type=voyageArrow,targets=a?.recallTargets?.size??0){
   const extra=modules.includes(moduleEffects.wideTrack)?Math.min(3,targets)*.25:0;
   return arrowTypes[type].recallRadius+(modules.includes(5)?.5:0)+extra;
@@ -131,17 +140,22 @@ const wakeColors=[
   ['#9f4055','#de555e','#ff785e','#ff9e68'],
   ['#b05b55','#ed875d','#ffb66d','#ffde86']
 ];
+const outfitWakes={
+  紫电:[['#543871','#8051a5','#bc75d7','#e49cfc'],['#725689','#aa71bc','#e097dc','#ffb2ef']],
+  冰蓝:[['#354e84','#4d7fae','#67aeda','#95dcfa'],['#547092','#76a1c4','#9fd6e2','#c1f1f3']]
+};
 function drawWakeStrip(begin,end,now,wake){
+  const palette=outfitWakes[outfit.trail];
   for(let i=begin+1;i<end;i++){
     const last=wake[i-1],point=wake[i];
     const life=Math.max(0,1-(now-point.at)/wakeLifetime);
     const tone=Math.min(3,Math.floor(life*4));
     const heat=Math.min(2,Math.floor((point.energy??0)/3));
-    const color=wake===twinWake?twinWakeColors[tone]:wakeColors[heat][tone];
+    const color=wake===twinWake?twinWakeColors[tone]:(heat<2 && palette?palette[heat]:wakeColors[heat])[tone];
     const width=point.power?4:heat===2&&life>.44?3:2;
     pixelLine(last.x,last.y,point.x,point.y,color,width);
     if(point.power || (point.returning && life>.63 && i%4<2)){
-      pixelLine(last.x,last.y,point.x,point.y,point.power?'#ffd366':wake===twinWake?'#bcfbeb':'#ffa592');
+      pixelLine(last.x,last.y,point.x,point.y,point.power?'#ffd366':wake===twinWake?'#bcfbeb':palette?palette[1][3]:'#ffa592');
     }
   }
 }

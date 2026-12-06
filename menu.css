@@ -42,6 +42,20 @@ body:not([data-phase="end"]) #to-menu { display: none; }
 .menu-button i { display: inline-block; flex: 0 0 16px; width: 16px; height: 16px; background: currentColor; }
 .icon-play { clip-path: polygon(13% 0,38% 0,38% 13%,62% 25%,62% 37%,88% 37%,88% 62%,62% 62%,62% 75%,38% 87%,38% 100%,13% 100%); }
 .menu-button .icon-training { border: 2px solid currentColor; background: transparent; outline: 2px solid currentColor; outline-offset: -7px; }
+.menu-button .icon-journal { background: repeating-linear-gradient(to bottom,currentColor 0 2px,transparent 2px 5px); border: 2px solid currentColor; border-left-width: 4px; }
+.front-content:has(#journal-view:not([hidden])) { width: min(680px,85cqw); }
+.front-content:has(#journal-view:not([hidden])) .game-title { display: none; }
+#journal-view { max-height: 88cqh; overflow: auto; }
+.journal-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+#journal-title { margin: 0; }
+#journal-view label { font-size: 13px; color: #cbc0d8; }
+#journal-summary { white-space: pre-line; }
+#journal-select { display: block; width: 100%; padding: 6px; margin: 5px 0 10px; background: #262038; color: #fff0ce; font: inherit; }
+#journal-view .route-map { display: flex; }
+#journal-map svg { width: auto; max-width: 100%; max-height: min(45cqh,250px); }
+#journal-records, #journal-trial-text { white-space: pre-line; font-size: 13px; line-height: 1.55; }
+#journal-trial, #journal-export { margin-top: 8px; }
+#journal-back { flex: none; }
 #menu-training small { color: #c2b7d6; font-size: 12px; font-weight: 500; }
 .icon-save { clip-path: polygon(0 0,76% 0,100% 24%,100% 100%,0 100%,0 0,25% 0,25% 37%,69% 37%,69% 0,25% 0,0 0,0 100%,22% 100%,22% 58%,77% 58%,77% 100%,0 100%); }
 .icon-gear { clip-path: polygon(37% 0,63% 0,63% 15%,77% 22%,90% 13%,100% 34%,85% 44%,85% 57%,100% 68%,89% 88%,74% 79%,63% 86%,63% 100%,37% 100%,37% 85%,24% 78%,10% 87%,0 67%,15% 57%,15% 43%,0 32%,11% 13%,25% 22%,37% 15%,37% 0,44% 0,44% 35%,34% 44%,34% 56%,44% 66%,57% 66%,66% 56%,66% 44%,56% 35%,44% 35%,44% 0); }

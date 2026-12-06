@@ -1,5 +1,6 @@
-const recallPlaytest=new URLSearchParams(location.search).get('trial')==='recall';
-const progressPrefix=recallPlaytest?'whistle-arrow.recall-trial.':'whistle-arrow.';
+const requestedTrial=new URLSearchParams(location.search).get('trial');
+const trialMode=['recall','random'].includes(requestedTrial)?requestedTrial:null;
+const progressPrefix=trialMode?'whistle-arrow.'+trialMode+'-trial.':'whistle-arrow.';
 const voyageKey=progressPrefix+'voyage.1', preferencesKey='whistle-arrow.preferences.1';
 const preferences={muted:false,volume:100,hints:true,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches};
 try {
@@ -11,6 +12,15 @@ try {
   if(saved && typeof saved.shake==='boolean')preferences.shake=saved.shake;
 } catch {}
 document.body.dataset.hints=preferences.hints?'on':'off';
+
+const outfitKey=progressPrefix+'outfit.1';
+const outfitOptions={scarf:['信号红','极光青','星芒金'],trail:['赤焰','紫电','冰蓝'],voice:['清哨','木笛','晶铃']};
+function readOutfit(fallback={}){
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(outfitKey));}catch{saved=fallback;}
+  return Object.fromEntries(Object.entries(outfitOptions).map(([key,options])=>[key,options.includes(saved?.[key])?saved[key]:options[0]]));
+}
+const outfit=readOutfit();
 
 function changePreferences(values) {
   Object.assign(preferences,values);
@@ -38,8 +48,9 @@ function unpackArrow(stored,enemies) {
 }
 function captureVoyage() {
   const stage=doorway?'hub':pendingReward?'reward':'battle';
-  const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,
-    sector,dockLayout,coreLayout,voyageTunings,voyageArrow,standardExclusives,voyagePoolVersion,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
+  const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,voyageStats:{...voyageStats},
+    sector,dockLayout,coreLayout,threatVersion,voyageTunings,voyageMirror,voyageArrow,voyagePerfect,standardExclusives,voyagePoolVersion,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
+  if(trialDraft)data.trialDraft=trialDraft;
   if(stage==='hub'){
     data.hall={target:hall.target?.key??null,entering:hall.entering?.key??null,entryTime:hall.entryTime};
   }else if(stage==='reward'){
@@ -69,6 +80,9 @@ function recoverArrowUnlocks(data){
   if((pastOuter || data.voyageArrow==='双生') && !knowsTwinArrow())rememberOuterVictory();
   const pastCarrier=data.sector>=2 || (data.sector===1 && data.room===carrierRoom && data.stage!=='battle');
   if((pastCarrier || data.voyageArrow==='重鸣') && !knowsHeavyArrow())rememberCarrierVictory();
+  if((data.voyageArrow==='静默' || (data.sector===finaleSector && data.room===sectorPlans[finaleSector].bossRoom && data.stage==='reward')) && !knowsSilentArrow()){
+    coreVictory=true;saveVictory(silentArrowKey);
+  }
 }
 function validVoyage(data) {
   const uint=v=>Number.isInteger(v)&&v>=0&&v<=0xffffffff;
@@ -80,8 +94,9 @@ function validVoyage(data) {
   if(!data || !validTunings(data.voyageTunings??[]))return false;
   const {voyageArrow:type='标准',voyagePoolVersion:version=1}=data;
   if(!between(version,1,currentPoolVersion))return false;
+  if((['共振','静默'].includes(type) && version<5) || !between(data.voyagePerfect??0,0,100))return false;
   if(!Object.keys(arrowTypes).includes(type) || (data.standardExclusives!==undefined && typeof data.standardExclusives!=='boolean'))return false;
-  const allowed=id=>playableModuleIds.has(id) && inPoolVersion(id,version) && (!moduleCatalog[id].arrow || moduleCatalog[id].arrow===type) &&
+  const allowed=id=>playableModuleIds.has(id) && inPoolVersion(id,version) && (type!=='静默' || !needsJumpTarget.has(id)) && (!moduleCatalog[id].arrow || moduleCatalog[id].arrow===type) &&
     (moduleCatalog[id].arrow!=='标准' || data.standardExclusives===true) && (!tuningIds.includes(id) || data.voyageTunings?.includes(id));
   if(data.version!==2 || !positive(data.savedAt) || data.savedAt>8.64e15 ||
     (data.voyageId!==undefined && (typeof data.voyageId!=='string' || !data.voyageId.length || data.voyageId.length>80)) ||
@@ -90,7 +105,10 @@ function validVoyage(data) {
     !list(data.logs,60,s=>typeof s==='string') || !uint(data.crystals) || !between(data.echoCharges,0,9) ||
     typeof data.exitsEcho!=='boolean' || !uint(data.runEchoes) || !between(data.room,-1,names.length-1) ||
     !point(data.pilot) || typeof data.facingLeft!=='boolean')return false;
-  const maxHp=capacity(data.owned);
+  if(!validMirror(data.voyageMirror??[]))return false;
+  if(data.voyageStats!==undefined && !validVoyageStats(data.voyageStats))return false;
+  if(![0,1].includes(data.threatVersion??0))return false;
+  const maxHp=capacity(data.owned,data.voyageMirror??[]);
   const history=data.rewardHistory;
   if(history!==undefined && (!history || !uint(history.screens) || typeof history.seenLegendary!=='boolean' ||
     typeof history.prepClaimed!=='boolean' || !list(history.activated,cards.filter(c=>c.quality==='legendary').length,id=>playableModuleIds.has(id) && inPoolVersion(id,version) && moduleCatalog[id].quality==='legendary') ||
@@ -124,6 +142,7 @@ function validVoyage(data) {
     if(data.encounter && data.encounter.layer!==node.layer)return false;
   }
   const validEncounter=e=>e && ['battle','elite','challenge','boss','ambush','distress'].includes(e.type) &&
+    (e.threat==null || (e.type==='battle' && e.threat===threatFor(node,data.seed,data.sector,data.threatVersion))) &&
     between(e.layer,1,chart.steps) && (e.affix===null||eliteAffixes.includes(e.affix)) &&
     (e.rule===null||challengeRules.includes(e.rule)) && (e.band===null||index(e.band,bands.length)) &&
     between(e.density,0,Math.max(12,prior.reduce((sum,trail)=>sum+trail.length,chart.steps-1))) && Number.isFinite(e.hpScale) && e.hpScale>0 && e.hpScale<=3;
@@ -174,6 +193,9 @@ function validVoyage(data) {
     (b.metrics.swaps!==undefined && (!data.owned.includes(moduleEffects.swap) || !uint(b.metrics.swaps))) ||
     (b.metrics.swapReady!==undefined && (!data.owned.includes(moduleEffects.swap) || !positive(b.metrics.swapReady) || b.metrics.swapReady>data.time+swapCooldown+1e-8)) ||
     (b.metrics.ringBeat!==undefined && !between(b.metrics.ringBeat,0,2)) ||
+    (b.metrics.stealCharges!==undefined && (!data.owned.includes(moduleEffects.stealBeat) || !between(b.metrics.stealCharges,0,3))) ||
+    (b.metrics.chaseLinks!==undefined && (!data.owned.includes(moduleEffects.chase) || !between(b.metrics.chaseLinks,0,2) ||
+      !positive(b.metrics.chaseUntil) || b.metrics.chaseUntil>data.time+3+1e-8)) ||
     (b.metrics.lastRing!==undefined && (!positive(b.metrics.lastRing) || b.metrics.lastRing>data.time+1e-9)) ||
     (b.metrics.bellReady!==undefined && (!positive(b.metrics.bellReady) || b.metrics.bellReady>data.time+3+1e-8)) ||
     (b.metrics.firstUse!==undefined && (!b.metrics.firstUse || typeof b.metrics.firstUse!=='object' || Array.isArray(b.metrics.firstUse) ||
@@ -182,6 +204,9 @@ function validVoyage(data) {
       (e.avalancheAt===undefined||positive(e.avalancheAt)) &&
       (e.avalancheDamage===undefined||(e.avalancheAt!==undefined && e.avalancheDamage===7)) &&
       (e.tunedUntil===undefined||positive(e.tunedUntil)) &&
+      (e.listenUntil===undefined||(data.owned.includes(moduleEffects.lateBeat) && positive(e.listenUntil) && e.listenUntil<=data.time+2+1e-8)) &&
+      (e.defeatedAt===undefined||(e.hp<=0 && positive(e.defeatedAt) && e.defeatedAt<=data.time+1e-8)) &&
+      (e.firedAt===undefined||(positive(e.firedAt) && e.firedAt<=data.time+1e-8)) &&
       (e.etch===undefined||between(e.etch,1,2)) &&
       (e.aftermarks===undefined||list(e.aftermarks,128,(at,i)=>positive(at) && at>=data.time-1e-8 && at<=data.time+.4+1e-8 && (!i || at>=e.aftermarks[i-1]))) &&
       (e.rests===undefined||(data.owned.includes(moduleEffects.rest) && list(e.rests,512,(at,i)=>positive(at) &&
@@ -239,8 +264,9 @@ function validVoyage(data) {
   if(b.reserve!==undefined){
     const member=v=>Array.isArray(v)&&v.length===3&&index(v[0],6)&&
       Number.isFinite(v[1])&&v[1]>=0&&v[1]<=16&&Number.isFinite(v[2])&&v[2]>=0&&v[2]<=10;
-    if(!list(b.reserve,4,member))return false;
-    if(b.reserve.length && (data.encounter.density<6||!waves[data.room][b.wave-1].support))return false;
+    const doubled=data.encounter.threat==='增援加倍';
+    if(!list(b.reserve,doubled?8:4,member))return false;
+    if(b.reserve.length && !doubled && (data.encounter.density<6||!waves[data.room][b.wave-1].support))return false;
   }
   const enemyId=id=>index(id,b.enemies.length);
   if((b.catchStreak!==undefined&&!between(b.catchStreak,0,2)) ||
@@ -251,6 +277,11 @@ function validVoyage(data) {
       !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
       !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
     if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
+      (arrow.silentEnd!==undefined && (type!=='静默' || !point(arrow.silentEnd) || arrow.silentEnd.x<0 || arrow.silentEnd.x>16 || arrow.silentEnd.y<0 || arrow.silentEnd.y>10)) ||
+      (type==='静默' && arrow.state==='out' && !arrow.silentEnd) ||
+      (arrow.piercedCount!==undefined && (type!=='静默' || !between(arrow.piercedCount,0,arrow.visited?.length??0))) ||
+      (arrow.pairedUsed!==undefined && (arrow.pairedUsed!==true || !data.owned.includes(moduleEffects.pairedMark))) ||
+      (arrow.chasing!==undefined && (arrow.chasing!==true || !data.owned.includes(moduleEffects.chase) || !['out','wait'].includes(arrow.state))) ||
       (arrow.momentum!==undefined && (arrow.momentum!==true || !data.owned.includes(moduleEffects.momentum) || !['out','wait'].includes(arrow.state))) ||
       (arrow.ballast!==undefined && (arrow.ballast!==true || type!=='重鸣' || !data.owned.includes(moduleEffects.ballast))) ||
       (arrow.crushHits!==undefined && (type!=='重鸣' || !data.owned.includes(moduleEffects.crush) || !between(arrow.crushHits,1,arrow.hit?.length??0))) ||
@@ -307,7 +338,7 @@ function claimVoyageSlot() {
 function writeVoyage(remove=false) {
   if(training)return false;
   nextAutosave=t+8;
-  if(!remove && (!p || !['hub','play','paused','end','tuning','smith'].includes(phase) || (phase==='end'&&!pendingReward)))return false;
+  if(!remove && (!p || (!['hub','play','paused','end'].includes(phase) && !Object.hasOwn(baseFacilities,phase)) || (phase==='end'&&!pendingReward)))return false;
   try {
     const current=localStorage.getItem(voyageKey);
     if(current!==(slotBaseline??null)){
@@ -345,7 +376,7 @@ async function withEchoLock(action){
 }
 // Persist the receipt together with the balance before clearing the checkpoint.
 // A reload between those two writes can safely finish the same settlement again.
-function settleVoyageEchoes(earned){
+function settleVoyageEchoes(earned,won){
   let checkpoint;
   try{checkpoint=localStorage.getItem(voyageKey);}
   catch{
@@ -358,6 +389,9 @@ function settleVoyageEchoes(earned){
   }
   const paid=balance.lastPaid===voyageId?0:earned;
   const receipt={...balance,echoes:balance.echoes+paid,lastPaid:voyageId};
+  if(typeof won==='boolean' && !balance.journal?.some(entry=>entry.id===voyageId)){
+    receipt.journal=[journalEntry(won,earned),...(balance.journal??[])].slice(0,12);
+  }
   Object.assign(meta,receipt);
   try{localStorage.setItem(metaKey,JSON.stringify(receipt));}
   catch{saveIssue='残响暂存于本页，航次存档已保留。';return paid;}
@@ -374,7 +408,12 @@ function restoreVoyage(slot) {
   chart=generateChart(seed,sector,dockLayout,coreLayout);route=data.route;nodeId=data.node;
   completedRoutes=data.completedRoutes??[];
   rewardHistory=data.rewardHistory??newRewardHistory();
+  trialDraft=loadTrialDraft(data.trialDraft,nodeId!==null);
   voyageTunings=data.voyageTunings??[];
+  voyageMirror=data.voyageMirror??[];
+  voyagePerfect=data.voyagePerfect??0;
+  voyageStats=data.voyageStats?{...data.voyageStats}:newVoyageStats(nodeId!==null);
+  threatVersion=data.threatVersion??0;
   voyageArrow=data.voyageArrow??'标准';standardExclusives=data.standardExclusives??false;voyagePoolVersion=data.voyagePoolVersion??1;
   recoverArrowUnlocks(data);
   crystals=data.crystals;echoCharges=data.echoCharges;exitsEcho=data.exitsEcho;runEchoes=data.runEchoes;

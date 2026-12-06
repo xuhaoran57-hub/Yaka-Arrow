@@ -184,10 +184,20 @@ body[data-scene="battle"] #navigation-hint {
 .crystal-chip:empty { display: none; }
 #frequency { border-color: #677c89; color: #a5ded4; }
 #frequency[data-high="true"] { border-color: #ffd574; color: #ffe5a2; }
-#tuning-open, #smith-open { pointer-events: auto; background: #28213d; color: #ffe3a9; border: 1px solid #b69960; padding: 4px 12px; min-height: 34px; font: 700 14px var(--body-type); }
+.deck-readouts button { pointer-events: auto; background: #28213d; color: #ffe3a9; border: 1px solid #b69960; padding: 4px clamp(5px,1cqw,12px); min-height: 34px; font: 700 14px var(--body-type); }
 .deck-readouts:has(#tuning-open:not([hidden])) { align-items: center; }
+#threat-chip, .door-threat { color: #ffcf97; background: #302139; border: 1px solid #ab846d; }
+.door-threat { position: absolute; right: 0; bottom: 1%; padding: 0 .25em; font-size: 14px; }
+#sector-intel { display: flex; align-items: center; gap: .45em; width: max-content; max-width: 65%; padding: 2px 8px; color: #eee4cf; background: #181526ee; border: 1px solid #88789a; font-weight: 650; font-size: clamp(11px,1.1cqw,15px); pointer-events: none; }
+.arena > #sector-intel { position: absolute; right: 1.4%; top: 2%; z-index: 1; }
+#sector-intel canvas { width: clamp(34px,4.6cqw,64px); height: auto; image-rendering: pixelated; }
+#panel > #sector-intel { margin: 0 auto 5px; }
+#sector-intel[hidden] { display: none; }
 body[data-phase="tuning"] #panel .panel-actions { grid-template-columns: repeat(3,minmax(0,1fr)); }
 body[data-phase="tuning"] #panel { max-height: calc(100% - 14px); }
+body[data-phase="smith"] #panel { width: min(740px,calc(100% - 18px)); max-height: calc(100% - 14px); }
+body[data-phase="smith"] .panel-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
+body[data-phase="smith"] .action span { display: block; font-size: .9em; }
 body[data-phase="tuning"] #panel .module-card {
   display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto 1fr auto;
   align-content: start; align-items: start; column-gap: 7px; row-gap: 3px; min-height: 0; padding: 6px 9px;
@@ -197,7 +207,7 @@ body[data-phase="tuning"] .module-card canvas { align-self: center; height: 14px
 body[data-phase="tuning"] #panel .action:not(.module-card) { grid-column: auto; align-self: end; text-align: center; }
 body[data-phase="tuning"] .module-card:disabled, body[data-phase="smith"] .action:disabled { opacity: .78; }
 .tuning-price { margin-top: auto; color: #ffe2a0; }
-body[data-phase="tuning"] .utility, body[data-phase="smith"] .utility, body[data-phase="settling"] .utility { display: none; }
+body:is([data-phase="tuning"],[data-phase="smith"],[data-phase="mirror"],[data-phase="wardrobe"],[data-phase="settling"]) .utility { display: none; }
 .cast-key {
   position: absolute; right: 7.7%; bottom: 11.2%; display: flex; align-items: center; gap: .55em;
   background: #141224; border: 2px solid #ecdfbc; box-shadow: 2px 2px 0 #100b22, -2px -2px 0 #403650;
@@ -250,10 +260,13 @@ body[data-phase="play"] #panel, body[data-phase="hub"] #panel, body[data-phase="
 }
 .utility button, #log-close { padding: 4px 12px; font-size: 13px; }
 body[data-phase="play"] .utility, body[data-phase="hub"] .utility, body[data-phase="clear"] .utility { display: none; }
+body[data-phase="paused"] #log-toggle, .console:has(#logbook:not([hidden])) .utility { display: none; }
 #logbook { z-index: 5; width: min(460px,calc(100% - 28px)); font-size: 15px; line-height: 1.6; }
 .log-heading { display: flex; align-items: center; justify-content: space-between; gap: 1em; }
 .log-heading h2 { margin: 0; font-size: 21px; }
-#build { color: #a3e7d3; font-weight: 650; } #records { white-space: pre-line; }
+#voyage-stats { margin: .4em 0; }
+#build { color: #a3e7d3; font-weight: 650; } #records, #trial-offers, #training-report { white-space: pre-line; }
+#trial-note { display: block; width: 100%; margin: 3px 0 6px; padding: 6px 8px; font: inherit; color: var(--ivory); background: #211b30; border: 1px solid #8279aa; resize: vertical; }
 #records:empty::before { content: "清场后在此记录战斗结果。"; color: #c9bfd6; }
 .route-map { margin: 10px 0 2px; display: flex; justify-content: center; align-items: flex-start; gap: 12px; }
 .route-map figure { margin: 0; min-width: 0; }

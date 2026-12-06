@@ -199,6 +199,12 @@ function runCombatRegressions() {
       seconds(8.25);window.onblur();
       window.dispatchEvent(new Event('pagehide'));
       equal([phase,localStorage.getItem(voyageKey)],['paused',before.raw],'练习中的自动保存、暂停和关闭不会覆盖旧档');
+      panelButtons().find(b=>b.textContent==='查看战报').click();
+      equal([document.getElementById('log-title').textContent,document.getElementById('voyage-report').hidden,
+        document.getElementById('training-report').textContent.includes(trainingTitles[training.step]),instruments.logbook.hidden],
+        ['训练战报',true,true,false],'重练暂停可查看本次训练，旧航次的记录收起');
+      instruments['log-close'].click();
+      equal([phase,instruments.panel.hidden,localStorage.getItem(voyageKey)],['paused',false,before.raw],'查看训练战报后回到暂停菜单，保留原存档');
       panelButtons().at(-1).click();
       equal([phase,training,localStorage.getItem(voyageKey)],['menu',null,before.raw],'重练返回菜单，旧航次原样保留');
       localStorage.removeItem(trainingKey);trainingSeen=false;
@@ -615,6 +621,13 @@ function runCombatRegressions() {
       door.button.click();seconds(.1);
       const position=[p.x,p.y,t];instruments.pause.click();seconds(.4);
       equal([phase,p.x,p.y,t],['paused',...position],'暂停冻结角色和舱门');
+      const reportButton=panelButtons().find(b=>b.textContent==='查看战报');
+      reportButton.click();seconds(.4);
+      equal([phase,p.x,p.y,t,instruments.logbook.hidden,instruments.panel.hidden,document.getElementById('voyage-report').hidden],
+        ['paused',...position,false,true,false],'中转舱暂停期间可查看航次战报，角色和时钟保持暂停');
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      equal([phase,instruments.logbook.hidden,instruments.panel.hidden,reportButton.getAttribute('aria-expanded')],
+        ['paused',true,false,'false'],'一次 Esc 只收起战报');
       instruments.pause.click();
       p.x=door.x;p.y=door.y+1.2;
       input('w',true);arrive();input('w',false);
@@ -739,6 +752,42 @@ function runCombatRegressions() {
       equal([crystals,pendingReward.stock.filter(entry=>entry.price===2 && !entry.sold).length],[2,1],'重新进货也保留一个两频晶货位');
     });
 
+    check('试玩选牌记录随航次恢复，购买、重绘和同牌补货分别计数',()=>withExampleChart(()=>{
+      newRun(runSeed);
+      owned=[0,3];crystals=12;route=[chart.start,2];nodeId=2;
+      const originalRoll=rollStock;
+      try{
+        rollStock=()=>[22,12,13].map(id=>({id,price:id===22?6:4,sold:false}));
+        enterNode(5);
+        const first=readVoyage();
+        equal(first.state,'ready','首次呈现已随航次保存');
+        restoreVoyage(first);setBookOpen(true);
+        equal(document.getElementById('trial-report').hidden,!trialMode,'试玩入口显示观察记录');
+        setBookOpen(false);
+        panelButtons()[0].click();panelButtons()[1].click();restoreVoyage(readVoyage());
+        panelButtons().at(-2).click();restoreVoyage(readVoyage());
+        equal([crystals,pendingReward.stock.map(item=>item.id)],[0,[22,12,13]],'同一批商品重新上架');
+        panelButtons().at(-1).click();
+        if(!trialMode){
+          equal([trialDraft,'trialDraft' in readVoyage().data],[null,false],'正式航次无试玩字段');
+          return;
+        }
+        equal(trialDraft.offers.map(row=>[row.offered,row.available,row.picked,row.closed]),[
+          [[22,12,13],[22,12,13],[22,12],true],[[22,12,13],[],[],true]
+        ],'购买两件、存取档和重绘只计一屏，补货单独记录当时买得起的模块');
+        equal(trialDraftText().includes('出现双频 2 屏，可选 1 屏，实际选取 1 屏'),true,'选取率可排除买不起的货架');
+        for(const prior of [undefined,{partial:false,offers:[{source:'商店',offered:[999]}]}]){
+          const legacy=JSON.parse(first.raw);legacy.trialDraft=prior;
+          localStorage.setItem(voyageKey,JSON.stringify(legacy));
+          restoreVoyage(readVoyage());
+          equal([pendingReward.kind,trialDraft.partial,trialDraft.offers.length,trialDraft.offers[0].picked],
+            ['shop',true,1,[]],'缺少有效记录的旧试玩档从当前牌面接续');
+        }
+        newRun(runSeed);
+        equal([trialDraft.partial,trialDraft.offers],[false,[]],'相同种子重开独立计数');
+      }finally{rollStock=originalRoll;}
+    }));
+
     check('事件：失真回波、航标与回声探路', () => withExampleChart(() => {
       newRun(runSeed);
       route=[chart.start];nodeId=chart.start;
@@ -750,6 +799,8 @@ function runCombatRegressions() {
       equal(pendingReward.options,choices,'读档保留相同两张');
       panelButtons()[0].click();
       equal([health,owned.filter(id=>cardKind(id)==='distortion').length,pendingReward.kind],[4,1,'notice'],'吸收回波：失去 2 体力，获得一个失真模块');
+      if(trialMode)equal(trialDraft.offers.map(row=>[row.source,row.offered,row.picked,row.closed]),
+        [['失真回波',choices,[choices[0]],true]],'事件的选项与实际取得一起保存');
       echoCharges=1;
       panelButtons()[0].click();
       equal([phase,hallDoors.map(d=>d.key),echoCharges,exitsEcho],['hub',[4,5],0,true],'截获的航标用在下一次开门');
@@ -855,14 +906,14 @@ function runCombatRegressions() {
       const tally=(pool,field,values)=>values.map(value=>pool.filter(c=>c[field]===value).length);
       equal(tally(moduleCatalog,'quality',['common','rare','legendary']),[24,27,9],'完整品质预算');
       equal(moduleRoots.map(root=>moduleCatalog.filter(c=>c.roots.length===1 && c.roots[0]===root).length),[11,11,11],'三个单频各十一张');
-      equal([cards.length,...tally(moduleCatalog,'kind',['dual','basic','utility','distortion','exclusive'])],[53,9,6,1,3,8],'实装与完整名额');
+      equal([cards.length,...tally(moduleCatalog,'kind',['dual','basic','utility','distortion','exclusive'])],[60,9,6,1,3,8],'实装与完整名额');
       equal(moduleCatalog.every((card,id)=>card.id===id) && cards.every(card=>moduleCatalog[card.id]===card),true,'扩池后仍使用永久编号');
-      equal(tally(sectorCards(1),'quality',['common','rare','legendary']),[20,17,7],'初始船坞品质名额');
-      equal(tally(cards,'quality',['common','rare','legendary']),[24,21,8],'全解锁品质名额');
+      equal(tally(sectorCards(1),'quality',['common','rare','legendary']),[20,21,8],'初始船坞品质名额');
+      equal(tally(cards,'quality',['common','rare','legendary']),[24,27,9],'全解锁品质名额');
       equal(['标准','重鸣','双生'].flatMap(type=>[[],tuningIds].flatMap(tunings=>[0,1].map(s=>sectorCards(s,tunings,type).length))),
-        [38,44,43,49,38,44,43,49,38,44,43,49],'三种箭在外环与船坞的初始及全解锁牌池');
-      equal(tally(sectorCards(0),'quality',['common','rare','legendary']),[18,16,4],'标准箭初始外环品质名额');
-      equal(moduleRoots.map(root=>cards.filter(c=>c.roots.length===1 && c.roots[0]===root).length),[10,10,10],'全解锁每系十张');
+        [43,49,48,54,43,49,48,54,43,49,48,54],'三种箭在外环与船坞的初始及全解锁牌池');
+      equal(tally(sectorCards(0),'quality',['common','rare','legendary']),[18,20,5],'标准箭初始外环品质名额');
+      equal(moduleRoots.map(root=>cards.filter(c=>c.roots.length===1 && c.roots[0]===root).length),[11,11,11],'全解锁每系十一张');
       equal([canTakeModule(moduleCatalog[31],[0,20]),canTakeModule(moduleCatalog[20],[0,31])],[false,false],'悬停强化与立即召回双向互斥');
       equal([canTakeModule(moduleCatalog[22],[0]),canTakeModule(moduleCatalog[22],[0,3]),canTakeModule(moduleCatalog[22],[0,3,22])],[false,true,false],'双根解锁且不重复');
       equal([canTakeModule(moduleCatalog[26],[3,18]),canTakeModule(moduleCatalog[26],[3,0,22,18]),canTakeModule(moduleCatalog[18],[3,26])],[false,true,false],'失真与雪崩的入池条件双向成立');
@@ -897,6 +948,7 @@ function runCombatRegressions() {
       ];
       for(const fixture of fixtures){
         newRun(fixture.seed);hallDoors[0].button.click();arrive();
+        voyagePoolVersion=2;threatVersion=0; // Published 53-card routes.
         for(const [step,pick] of fixture.picks.entries()){
           equal(nodeId,fixture.path[step],'已穿过本层正确的门');
           if(phase==='play'){
@@ -1156,8 +1208,170 @@ function runCombatRegressions() {
       const from={x:arrow.x,y:arrow.y};
       arrow.goal=enemy;arrow.x=enemy.x;arrow.y=enemy.y;hit(from,arrow);
     }
+    check('镜舱扣款一次、出航快照与训练隔离，衣柜可还原',()=>{
+      const wallet=localStorage.getItem(metaKey),memory={...meta},clothes=localStorage.getItem(outfitKey),appearance={...outfit};
+      try{
+        localStorage.setItem(metaKey,JSON.stringify({echoes:70,unlocked:[]}));newRun(runSeed);
+        instruments['mirror-open'].click();const hull=panelButtons()[0];hull.click();hull.click();
+        equal([readMeta().echoes,readMeta().mirror,panelButtons()[0].disabled],[30,['hull'],true],'加固只扣一次');
+        panelButtons()[1].click();panelButtons().at(-1).click();instruments['wardrobe-open'].click();
+        for(const button of [0,1,2])panelButtons()[button].click();
+        equal(Object.keys(appearance).every(key=>outfit[key]!==appearance[key] && readOutfit()[key]===outfit[key]),true,'三种外观可分别保存');
+        document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));equal([phase,health,crystals],['hub',6,0],'中转舱尚未领取加成');
+        hallDoors[0].button.click();arrive();equal([health,capacity(),crystals],[7,7,1],'出航领取各一项');
+        writeVoyage();const slot=readVoyage();restoreVoyage(slot);equal([health,capacity(),crystals],[7,7,1],'续档不重复领取');
+        startTraining();equal([capacity(),p.hp,readVoyage().raw],[6,6,slot.raw],'训练不带永久强度');leaveTraining();
+        const old=JSON.parse(slot.raw);delete old.voyageMirror;old.health=old.pilot.hp=6;
+        restoreVoyage(savedSlot(JSON.stringify(old)));equal([capacity(),crystals],[6,1],'老航次不追发镜舱升级');
+      }finally{
+        if(wallet===null)localStorage.removeItem(metaKey);else localStorage.setItem(metaKey,wallet);
+        if(clothes===null)localStorage.removeItem(outfitKey);else localStorage.setItem(outfitKey,clothes);
+        Object.assign(meta,memory);Object.assign(outfit,appearance);
+      }
+    });
+    check('四种威胁从门牌进入实战，存档、升档与限时失败',()=>{
+      for(const [s,id,kind] of [[0,3,'增援加倍'],[1,8,'精英随行'],[6,3,'限时'],[13,3,'静默场']]){
+        newRun(s);threatVersion=1;
+        const path=chartRoutes(chart).find(trail=>trail.includes(id));route=path.slice(0,path.indexOf(id));nodeId=route.at(-1);
+        owned=[0];openExits();const door=hallDoors.find(d=>d.key===id);
+        equal([door.threat,door.button.getAttribute('aria-label').includes(kind),threatFor(chart.nodes[id],s,0,0)],[kind,true,null],'门牌可见，旧规则无词缀');
+        door.button.click();arrive();equal(encounter.threat,kind,'正常入舱');
+        writeVoyage();const slot=readVoyage();equal(slot.state,'ready','词缀战斗可存');restoreVoyage(slot);
+        const invalid=JSON.parse(slot.raw);invalid.encounter.threat='坏词缀';equal(validVoyage(invalid),false,'非法词缀拒绝');
+        if(kind==='静默场')equal([inSilenceField({x:11,y:5}),inSilenceField({x:11.1,y:5})],[true,false],'静默范围三格');
+        if(kind==='精英随行')equal(es.filter(e=>e.elite==='加固' && e.ward===1).length,1,'额外精英有护盾');
+        if(kind==='增援加倍'){
+          const base=planWave(n,0,encounter.density,mirror).reserve;
+          equal(waveReserve.length,2*Math.max(1,base.length),'候场数量加倍');
+          const count=es.length,total=waveReserve.length;deployWaveReserve();equal(es.length,count+total,'后援实际进场');
+        }
+        t=60;const reward=encounterReward();
+        equal([reward.note.includes('升一档'),moduleCatalog[reward.options[0]].quality!=='common'],[true,true],'达到威胁条件按升档奖池结算');
+        if(kind==='限时'){t=60.01;equal(encounterReward().note.includes('普通舱奖励'),true,'超过期限只失去升档');}
+      }
+    });
+    check('全卡表版本、长链五跳和并印的单层引爆',()=>{
+      equal([1,2,3,4,5].map(version=>cards.filter(c=>inPoolVersion(c.id,version)).length),[51,53,56,58,60],'历史扩池各自固定');
+      const spawnGun=shotFixture([0,32]);voyagePoolVersion=5;const gun=spawnGun(6);
+      input(' ',true);a.hops=4;strikeOutbound(gun,true,p);strikeOutbound(gun,true,p);
+      equal([50-gun.hp,a.hops,m.firstUse[32]],[6,6,t],'第五主命中四伤，第六主命中两伤');
+      strikeOutbound(gun,false,p);equal([50-gun.hp,a.hops],[7,6],'派生命中不享长链');
+      const add=shotFixture([3,38]);voyagePoolVersion=5;const [origin,near,far]=[5,6,6.8].map(add);
+      for(const e of es)markEnemy(e);detonateMark(origin,true);
+      equal([near.hp,far.hp,near.knot,far.knot>t,a.pairedUsed],[48,50,0,true,true],'仅消耗最近一枚已有标记');
+      writeVoyage();const slot=readVoyage();equal(slot.state,'ready','首爆状态可存');restoreVoyage(slot);
+      markEnemy(es[0]);detonateMark(es[0],true);equal(es[2].knot>t,true,'续档不会第二次带爆');
+    });
+    check('延拍监听、追频两段、夺拍跨出箭的储备',()=>{
+      const add=shotFixture([0,6,44,48,49]);voyagePoolVersion=5;
+      const [gun,second,third]=[5,10.3,15.55].map(add);
+      input(' ',true);landMainHit(a,gun);equal(gun.listenUntil,t+2,'首击留下监听');
+      gun.next=t+.05;writeVoyage();const slot=readVoyage();equal(slot.state,'ready','监听途中存档');restoreVoyage(slot);
+      tickUntil(()=>m.breaks===1,'监听打断新开始的蓄力');
+      equal([m.stealCharges,es[0].listenUntil,es[0].charge],[3,undefined,false],'打断装填三个强化');
+      equal([a.goal===es[1],a.chasing,m.chaseLinks],[true,true,1],'悬停的箭当步发出第一段追频，跨越五格');
+      landMainHit(a,es[1]);equal([a.goal===es[2],a.chasing,m.chaseLinks,m.stealCharges],[true,true,0,2],'第二段续跳仍有加速');
+      landMainHit(a,es[2]);equal([m.stealCharges,m.boosts,a.chasing],[1,2,undefined],'成功主命中逐次消耗');
+      input(' ',false);writeVoyage();equal(readVoyage().state,'ready','回程保留一发');
+      const no=shotFixture([6,44])(6);voyagePoolVersion=5;input(' ',true);landMainHit(a,no);no.immune=20;no.next=.1;
+      tickUntil(()=>no.charge,'免疫时进入蓄力');equal(m.breaks,0,'不打断免疫目标');
+      tickUntil(()=>t>2.1,'等待监听过期');equal(no.listenUntil,undefined,'监听到期清除');
+    });
+    check('两种新箭的专属、直线穿透、传标距离与回程存档',()=>{
+      const add=shotFixture([58]);voyagePoolVersion=5;voyageArrow='共振';
+      const [first,near,beyond,far]=[5,7.2,8.4,10.4].map(add);
+      a.resonant=true;input(' ',true);landMainHit(a,first);
+      equal([jumpReach(false),first.knot,near.knot,beyond.knot,far.knot],[3,5,5,5,0],'和音首击把标记带到第二目标，传播仅一层');
+      const line=shotFixture([59]);voyagePoolVersion=5;voyageArrow='静默';
+      const [one,two,side]=[5,8,6.5].map(line);side.y=6.1;
+      input(' ',true);tickUntil(()=>a.piercedCount===1,'穿过首靶');
+      writeVoyage();const halfway=readVoyage();equal(halfway.state,'ready','直线去程中保存');
+      restoreVoyage(halfway);tickUntil(()=>a.state==='wait','舱壁处停箭');
+      equal([a.hops,a.piercedCount,...es.map(e=>e.hp)],[1,2,48,48,50],'不续跳和转弯，直线两靶各一次');
+      input(' ',false);writeVoyage();restoreVoyage(readVoyage());tickUntil(()=>a.state==='hand','同趟召回');
+      equal([es[0].hp,es[1].hp,es[2].hp,Number.isFinite(m.firstUse[59])],[42,42,50,true],'两段独立续档保留 +3 回程和频能');
+      equal([sectorCards(0,[],'共振').some(c=>c.id===58),sectorCards(0,[],'静默').some(c=>c.id===59),sectorCards(0).some(c=>c.id>=58)],[true,true,false],'专属按装备的箭型入池');
+      equal(sectorCards(1,tuningIds,'静默').some(c=>needsJumpTarget.has(c.id)),false,'直线箭的奖励与货架排除纯续跳卡');
+      const bank=shotFixture([0]);voyagePoolVersion=5;voyageArrow='静默';
+      [4,6,8,10].forEach(bank);input(' ',true);tickUntil(()=>a.piercedCount===4,'同一直线四靶');
+      equal([a.hops,m.boosts,es[3].hp],[1,1,46],'连续穿过三个不同敌人后第四个直击强化，轨迹仍不拐弯');
+    });
+    check('完美接箭累计去重，通关解锁、旧回执补记和固定试玩箭匠',()=>{
+      const old=localStorage.getItem(catchKey),core=localStorage.getItem(silentArrowKey),known=coreVictory;
+      try{
+        localStorage.setItem(catchKey,JSON.stringify({total:98,runs:{}}));
+        const add=shotFixture([]);add(6);a.catchRemaining=perfectCatchWindow;writeVoyage();const before=readVoyage();
+        input(' ',true);equal(catchProgress().total,99,'实战共鸣计入跨航次进度');
+        restoreVoyage(before);input(' ',true);equal(catchProgress().total,99,'重读同一接箭窗口不重复计数');
+        const nextGun=shotFixture([]);nextGun(6);a.catchRemaining=perfectCatchWindow;input(' ',true);
+        equal(catchProgress().total,100,'另一航次第 100 次接箭解锁');
+        coreVictory=false;localStorage.removeItem(silentArrowKey);
+        enterFinaleBattle(runSeed,[3,17]);boss.hp=0;tick(simulationStep);
+        equal(knowsSilentArrow(),true,'终局战胜利解锁静默箭');
+        const receipt=readVoyage();coreVictory=false;localStorage.removeItem(silentArrowKey);restoreVoyage(receipt);
+        equal(knowsSilentArrow(),true,'已胜利的待结算存档补记永久解锁');
+        newRun(runSeed);instruments['smith-open'].click();
+        equal([smithButton('共振').disabled,smithButton('静默').disabled],[trialMode==='recall',trialMode==='recall'],'箭匠按入口规则开放');
+        if(trialMode!=='recall'){
+          smithButton('共振').click();hallDoors[0].button.click();arrive();equal([voyageArrow,readVoyage().state],['共振','ready'],'从箭匠穿门并保存');
+        }else closeBaseFacility();
+      }finally{
+        if(old===null)localStorage.removeItem(catchKey);else localStorage.setItem(catchKey,old);
+        if(core===null)localStorage.removeItem(silentArrowKey);else localStorage.setItem(silentArrowKey,core);
+        coreVictory=known;
+      }
+    });
+    check('暂停战报采集当前连锁、有效受击与完美接箭，旧档保留统计边界',()=>{
+      launchVoyage();tickUntil(()=>live().length>=2,'首波登场');
+      input(' ',true);tickUntil(()=>a.hops>=2,'主箭连锁');input(' ',false);tickUntil(()=>arrowsHome(),'回手');
+      voyagePerfect=100;voyageStats.perfect=100;
+      input(' ',true);equal(voyageStats.perfect,101,'解锁后的第 101 次仍计入本局战报');
+      inv=t;const before=voyageStats.hurt;hurt();hurt();
+      equal(voyageStats.hurt,before+1,'无敌帧内重复接触只记一次');
+      instruments.pause.click();panelButtons().find(b=>b.textContent==='查看战报').click();
+      const stats={...voyageStats},text=document.getElementById('voyage-stats').textContent;
+      equal([text.includes('战斗 '+Math.round(t)+' 秒'),text.includes('最长连锁 '+stats.longest+' 跳'),text.includes('完美接箭 101 次'),text.includes('评级')],[true,true,true,false],'正在交战的统计可见');
+      instruments['log-close'].click();
+      const slot=readVoyage();equal(slot.state,'ready','战斗统计随暂停保存');restoreVoyage(slot);
+      equal(voyageStats,stats,'载入后继续同一组计数');
+      const old=JSON.parse(slot.raw);old.voyageStats.longest=-1;equal(validVoyage(old),false,'拒绝负数计数');
+      delete old.voyageStats;restoreVoyage(savedSlot(JSON.stringify(old)));
+      equal([voyageStats,voyageGrade(voyageStats,true)],[newVoyageStats(true),null],'早期在航存档仅统计续航后的操作');
+      const base=newVoyageStats();base.fights=3;
+      equal([0,3,4].map(hurt=>voyageGrade({...base,hurt},true)),['S','A','B'],'按有效受击与实战场数评级');
+      equal(voyageGrade(base,false),'C','战败评级');
+    });
+    check('结算历史、路线揭示、同种子两趟与主菜单回看',()=>{
+      const wallet=localStorage.getItem(metaKey),memory={...meta};
+      try{
+        localStorage.removeItem(metaKey);Object.assign(meta,{echoes:0,lastPaid:null,journal:[],mirror:[],unlocked:[]});
+        for(let i=0;i<2;i++){
+          launchVoyage();const id=voyageId;p.hp=0;tick(simulationStep);
+          equal([readMeta().journal[0].id,readMeta().journal.length,readMeta().journal[0].won],[id,i+1,false],'战败结算后自动归档');
+          equal([readMeta().journal[0].stats.fights,readMeta().journal[0].grade],[1,'C'],'已结束的战斗只结算一次，并保存当次评级');
+          if(trialDraft){
+            trialNote.value='两靶对齐';trialNote.dispatchEvent(new Event('input'));trialNote.dispatchEvent(new Event('change'));
+            equal(readMeta().journal[0].trialNote,'两靶对齐','结算页追加的试玩说明进入本趟历史');
+          }
+        }
+        newRun(runSeed);const checkpoint=readVoyage().raw;showMainMenu();document.getElementById('menu-journal').click();
+        equal([journalSelect.options.length,document.querySelectorAll('#journal-map svg').length,document.getElementById('journal-records').textContent.includes('登舰舱')],[2,1,true],'主菜单有两趟独立战报');
+        equal(document.getElementById('journal-trial').hidden,!trialMode,'试玩时可从历史再次导出原记录');
+        equal(document.getElementById('journal-summary').textContent.includes('评级 C'),true,'历史展示实际结算评级');
+        const oldJournal=readMeta();delete oldJournal.journal[1].stats;delete oldJournal.journal[1].grade;
+        localStorage.setItem(metaKey,JSON.stringify(oldJournal));showMainMenu();document.getElementById('menu-journal').click();
+        journalSelect.selectedIndex=1;journalSelect.onchange();
+        equal(document.getElementById('journal-summary').textContent.includes('早期战报'),true,'早期历史仍可选择，未记录的统计有明确提示');
+        document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        equal([journalView.hidden,readVoyage().raw===checkpoint],[true,true],'回看不覆盖正在进行的航次');
+      }finally{
+        if(wallet===null)localStorage.removeItem(metaKey);else localStorage.setItem(metaKey,wallet);Object.assign(meta,memory);
+      }
+    });
     check('跃标试玩种子经正常舱门取得两张牌，进首领战首次触发',()=>{
       newRun(29);hallDoors[0].button.click();arrive();
+      if(trialMode!=='recall'){voyagePoolVersion=2;threatVersion=0;}
+      equal([voyagePoolVersion,threatVersion],[2,0],'固定试玩沿用已发布的出牌与战斗规则');
       const path=[0,1,3,6,8,10,11],picks=[0,'shop',3,46,'shop',47];
       for(const [step,pick] of picks.entries()){
         equal(nodeId,path[step],'已抵达对应奖励节点');
@@ -1176,6 +1390,20 @@ function runCombatRegressions() {
       tickUntil(()=>live().includes(boss),'裂刃守卫登场');input(' ',true);
       tickUntil(()=>a.hops>=2,'两次主命中');input(' ',false);
       equal([rewardHistory.activated.includes(47),logs.some(s=>s.includes('L7 · 首次触发 群星归线'))],[true,true],'战报记下真实舱位、召回时间与标记数');
+      if(trialMode){
+        equal(trialDraft.offers.map(row=>[row.layer,row.source,row.picked,row.closed]),[
+          [1,'舱室奖励',[0],true],[2,'商店',[],true],[3,'舱室奖励',[3],true],
+          [4,'舱室奖励',[46],true],[5,'商店',[],true],[6,'舱室奖励',[47],true]
+        ],'实际选牌、未购买和中途读档对应六次决定');
+        instruments.pause.click();panelButtons().find(b=>b.textContent==='查看战报').click();
+        const report=document.getElementById('trial-offers').textContent;
+        equal(['已抵达外环首领　是','外环整备前见传说　未见','外环首领前见传说　已见（外环 L6）',
+          '持有且尚未触发的传说　无'].map(s=>report.includes(s)),[true,true,true,true],'整备边界、首领样本和首次生效分开记录');
+        trialNote.value='两台敌机排成了一线';trialNote.dispatchEvent(new Event('input'));trialNote.dispatchEvent(new Event('change'));
+        restoreVoyage(readVoyage());setBookOpen(true);
+        equal(trialNote.value,'两台敌机排成了一线','玩家对收箭时机的说明可随档恢复');
+        setBookOpen(false);
+      }
     });
 
     check('已出航的 51 张版保留原货架和抽卡序列，新牌需要两个根',()=>{
@@ -1190,7 +1418,7 @@ function runCombatRegressions() {
       old.owned.push(47);equal(validVoyage(old),false,'51 张航次不能夹带新传说');
       newRun(runSeed);const berth=readVoyage().data;delete berth.voyagePoolVersion;
       restoreVoyage(savedSlot(JSON.stringify(berth)));hallDoors[0].button.click();arrive();
-      equal(voyagePoolVersion,currentPoolVersion,'停在中转舱的旧档从本次出航使用新池');
+      equal(voyagePoolVersion,launchPoolVersion(),'停在中转舱的旧档从本次出航使用本入口的牌池');
       for(const roots of [[0],[3],[0,3]]){
         owned=roots;const rows=offers(),free=rows.flatMap(row=>row.slice(0,3)),shelf=rows.flatMap(row=>row.slice(3));
         equal([free.includes(46),free.includes(47),shelf.includes(46),shelf.includes(47)],
@@ -1867,7 +2095,7 @@ function runCombatRegressions() {
         equal(validVoyage(bad),false,'旧标准箭航次不能混入重鸣卡');
       }
       equal([canTakeModule(moduleCatalog[57],[18],'重鸣'),canTakeModule(moduleCatalog[18],[57],'重鸣')],[false,false],'失真长线和完全依赖回程伤害的重碾双向互斥');
-      newRun(0);voyageArrow='重鸣';owned=[3];crystals=6;route=[chart.start];
+      newRun(launchPoolVersion()===2?0:3);voyageArrow='重鸣';owned=[3];crystals=6;route=[chart.start];
       enterNode(chart.nodes.find(node=>node.type==='shop').id);
       const index=pendingReward.stock.findIndex(item=>item.id===57),button=panelButtons()[index];
       equal([button?.disabled,button?.textContent.includes('重鸣箭专属'),pendingReward.stock[index]?.price],[false,true,6],'实装商店出售稀有重碾');
@@ -1960,7 +2188,7 @@ function runCombatRegressions() {
           equal([ids.includes(52),ids.includes(53)],[type==='标准',type==='标准'],'奖励与货架分别遵守标准箭专属前置');
         }
       }
-      newRun(0);owned=[3];crystals=6;route=[chart.start];enterNode(chart.nodes.find(node=>node.type==='shop').id);
+      newRun(launchPoolVersion()===2?0:3);owned=[3];crystals=6;route=[chart.start];enterNode(chart.nodes.find(node=>node.type==='shop').id);
       const index=pendingReward.stock.findIndex(item=>item.id===53),shelf=readVoyage();
       equal([shelf.state,index>=0,panelButtons()[index]?.textContent.includes('标准箭专属')],['ready',true,true],'真实商人提供稀有换位');
       panelButtons()[index].click();restoreVoyage(readVoyage());
@@ -2083,7 +2311,7 @@ function runCombatRegressions() {
     });
 
     check('双生限定卡来自正常奖励与商人，货架、牌面和随机序列可直接续玩',()=>{
-      newRun(0);voyageArrow='双生';owned=[3];crystals=6;route=[chart.start];
+      newRun(launchPoolVersion()===2?0:3);voyageArrow='双生';owned=[3];crystals=6;route=[chart.start];
       enterNode(chart.nodes.find(node=>node.type==='shop').id);
       const index=pendingReward.stock.findIndex(item=>item.id===55);
       equal([index>=0,panelButtons()[index]?.textContent.includes('双生箭专属')],[true,true],'稀有合流在真实货架');

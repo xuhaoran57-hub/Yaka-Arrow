@@ -23,9 +23,19 @@
         <button class="menu-button primary" id="menu-start" type="button"><i class="icon-play" aria-hidden="true"></i>开始游戏</button>
         <button class="menu-button" id="menu-load" type="button" disabled aria-describedby="slot-status"><i class="icon-save" aria-hidden="true"></i>读取存档</button>
         <button class="menu-button" id="menu-training" type="button"><i class="icon-training" aria-hidden="true"></i>训练舱<small>约 1 分钟</small></button>
+        <button class="menu-button" id="menu-journal" type="button"><i class="icon-journal" aria-hidden="true"></i>航海日志</button>
         <button class="menu-button" id="menu-settings" type="button"><i class="icon-gear" aria-hidden="true"></i>设置</button>
       </nav>
       <p class="slot-status" id="slot-status" aria-live="polite"></p>
+    </section>
+    <section class="front-panel" id="journal-view" aria-labelledby="journal-title" hidden>
+      <div class="journal-heading"><h2 id="journal-title">航海日志</h2><button type="button" class="menu-back" id="journal-back">返回主菜单</button></div>
+      <label for="journal-select">最近结算的航次</label>
+      <select id="journal-select"></select>
+      <p id="journal-summary"></p>
+      <p id="journal-build"></p><details id="journal-details"><summary>逐舱战报</summary><p id="journal-records"></p></details>
+      <details id="journal-trial" hidden><summary>试玩选牌记录</summary><button type="button" class="menu-back" id="journal-export">导出试玩战报</button><p id="journal-trial-text"></p></details>
+      <div id="journal-map" class="route-map"></div>
     </section>
     <section class="front-panel" id="menu-slot" aria-labelledby="slot-title" hidden>
       <h2 id="slot-title">读取存档</h2>
@@ -74,9 +84,13 @@
     <div class="deck-readouts">
       <small id="crystals" class="crystal-chip" aria-live="polite"></small>
       <small id="frequency" class="crystal-chip" hidden></small>
+      <small id="threat-chip" class="crystal-chip" hidden></small>
       <button id="tuning-open" type="button" hidden>调音台</button>
       <button id="smith-open" type="button" hidden>箭匠</button>
+      <button id="mirror-open" type="button" hidden>镜舱</button>
+      <button id="wardrobe-open" type="button" hidden>衣柜</button>
     </div>
+    <aside id="sector-intel" role="status" hidden><canvas width="80" height="44" aria-hidden="true"></canvas><span></span></aside>
     <div id="room-doors" role="group" aria-label="选择下一扇门" hidden></div>
     <button class="cast-key" type="button" data-k=" " aria-label="按住发箭，松开召回"><kbd>Space</kbd><span id="cast-tip" class="pixel-label"></span></button>
   </section>
@@ -93,15 +107,27 @@
   </div>
   <section id="logbook" class="dialog metal" aria-labelledby="log-title" hidden>
     <div class="log-heading"><h2 id="log-title">航次战报</h2><button type="button" id="log-close" aria-label="收起战报">收起</button></div>
-    <div id="route-map" class="route-map"></div><p id="route-caption" class="route-caption"></p>
-    <p id="build"></p><p id="records"></p>
-    <details><summary>操作说明</summary><p>用 WASD、方向键或左手摇杆走进门，也可以点门自动前往。每完成一舱，门牌会标出下一舱的类型，进去就不能回头。</p><p>按住空格或右手发箭键连跳攒频，松手让箭穿过敌人。每 2 点频能增加 1 点回程伤害。箭回手亮起金环时再按可触发共鸣，连续三次共鸣可扩大跳跃半径。</p></details>
+    <p id="training-report" hidden></p>
+    <p id="voyage-stats" hidden></p>
+    <details id="trial-report" hidden>
+      <summary>试玩选牌记录</summary>
+      <label for="trial-note">当时为什么松手收箭？（选填）</label>
+      <textarea id="trial-note" rows="2" maxlength="300"></textarea>
+      <button type="button" class="action" id="trial-export">导出试玩战报</button>
+      <p id="trial-offers"></p>
+    </details>
+    <div id="voyage-report">
+      <div id="route-map" class="route-map"></div><p id="route-caption" class="route-caption"></p>
+      <p id="build"></p><p id="records"></p>
+    </div>
+    <details><summary>操作说明</summary><p>用 WASD、方向键或左手摇杆走进门，也可以点门自动前往。每完成一舱，门牌会标出下一舱的类型，进去就不能回头。</p><p>按住空格或右手发箭键连跳攒频，松手让箭穿过敌人。每 2 点频能增加 1 点回程伤害。箭回手亮起金环时再按可触发共鸣，连续三次共鸣可扩大跳跃半径。</p><p>无伤返航评 S。返航时平均每场战斗受击不超过一次评 A，其余返航评 B，战败评 C。</p></details>
   </section>
   <div id="thumbs"><div id="stick" aria-label="移动摇杆"><span id="knob"></span></div><button id="cast" aria-label="按住发箭，松开召回">发箭</button></div>
 </main>
 </div>
 <script src="modules.js"></script>
 <script src="storage.js"></script>
+<script src="playtest.js"></script>
 <script src="sound.js"></script>
 <script src="mirror-wall.js"></script>
 <script src="illustrated.js"></script>

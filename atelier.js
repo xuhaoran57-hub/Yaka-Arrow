@@ -36,7 +36,24 @@ function drawMirrorWall(wall){
   }
   ctx.restore();
 }
-function drawEnemy(e) {
+function drawEnemy(e,now=t) {
+  // Use stepped poses so windup, discharge, impact and destruction read at sprite resolution.
+  function poseAxes(){
+    screenAxes();
+    const dead=e.hp<=0 && Number.isFinite(e.defeatedAt),age=now-e.defeatedAt;
+    const falling=dead?Math.min(3,Math.floor(age/.055)):0;
+    const wind=e.charge && e.until>t?Math.max(0,3-Math.floor((e.until-t)/.16)):0;
+    const fired=t-(e.firedAt??-1)<.13;
+    if(!dead && !wind && !fired && !(e.flashUntil>t))return;
+    ctx.translate(e.x,e.y);
+    if(dead){
+      ctx.globalAlpha*=1-falling*.24;ctx.translate(0,falling*.06);ctx.scale(1+falling*.11,1-falling*.21);
+    }else{
+      const kick=fired?-.10:e.flashUntil>t?-.05:wind*.025;
+      ctx.translate(Math.cos(e.angle)*kick,Math.sin(e.angle)*kick);ctx.scale(1+wind*.025,1-wind*.024);
+    }
+    ctx.translate(-e.x,-e.y);
+  }
   if(e.pillar){
     const {x,y}=e,age=t-(e.rangAt??-1),ring=age>=0 && age<.4;
     ctx.save();screenAxes();groundShadow(x,y+.48,.44,.05);
@@ -55,7 +72,7 @@ function drawEnemy(e) {
   }
   if(e.type===hiveType || e.type===beaconType){
     const {x,y}=e,flash=e.flashUntil>t;
-    ctx.save();screenAxes();groundShadow(x,y+.53,.47,.06);
+    ctx.save();poseAxes();groundShadow(x,y+.53,.47,.06);
     if(e.type===hiveType){
       sprite(5,x,y,1.52,0,false,flash?spriteFlash:actors);
       for(const [dx,dy] of [[-.27,.08],[.27,.08],[0,-.22]]){
@@ -74,7 +91,7 @@ function drawEnemy(e) {
     ctx.restore();return;
   }
   if(e.type===regentType){
-    ctx.save();screenAxes();groundShadow(e.x,e.y+.59,.95,.1);
+    ctx.save();poseAxes();groundShadow(e.x,e.y+.59,.95,.1);
     const sheet=e.flashUntil>t?spriteFlash:actors,shield=e.shieldFlash>t?'#fff3cd':e.phase===2?'#ffb489':'#94e4eb';
     for(const side of [-1,1])sprite(5,e.x+side*.69,e.y+.05,1.52,0,side<0,sheet);
     sprite(9,e.x,e.y,2,0,false,sheet);
@@ -90,7 +107,7 @@ function drawEnemy(e) {
   }
   if(e.type===carrierType){
     const sheet=e.flashUntil>t?spriteFlash:actors,beam=e.phase===2?'#ffa564':'#85edcd';
-    ctx.save();screenAxes();groundShadow(e.x,e.y+.92,1.85,.13);
+    ctx.save();poseAxes();groundShadow(e.x,e.y+.92,1.85,.13);
     for(const side of [-1,1]){
       const x=e.x+side*1.35;
       sprite(8,x,e.y+.13,2.25,0,side<0,sheet);
@@ -105,7 +122,7 @@ function drawEnemy(e) {
   const x=e.x+(recoil?Math.cos(e.recoilAngle)*recoil:0), y=e.y+(recoil?Math.sin(e.recoilAngle)*recoil:0), size=enemySize(e);
   const hover=e.type===0 || e.type===5, lift=hover?-.058+.044*Math.sin(t*6+e.spawn):0;
   const facing=[0,1,2,4].includes(e.type) && Math.cos(e.angle)<0;
-  ctx.save();screenAxes();
+  ctx.save();poseAxes();
   const floorY=y+size*shadowOffsets[e.type];
   if(e.type>=6 && e.type<=8 && spriteShadow.width===actors.naturalWidth){
     ctx.save();ctx.translate(snap(x),snap(floorY));ctx.scale(.96,.17);
@@ -122,7 +139,14 @@ function drawPilot(moving=keys.size>Number(keys.has(' '))) {
   const frame=moving?pilotStride[Math.floor(t*9)%pilotStride.length]:12;
   ctx.save();screenAxes();groundShadow(p.x,p.y+.60,.34,.066);
   if(inv>t)ctx.globalAlpha=Math.floor(t*12)%2?.58:.92;
-  sprite(frame,p.x,p.y,1.53,0,pilotFacingLeft);ctx.restore();
+  sprite(frame,p.x,p.y,1.53,0,pilotFacingLeft);
+  const scarf=outfitOptions.scarf.indexOf(outfit.scarf);
+  if(scarf>0 && scarfSprites.naturalWidth){
+    ctx.translate(snap(p.x),snap(p.y));if(pilotFacingLeft)ctx.scale(-1,1);
+    const span=snap(1.53),offset=snap(-span/2);
+    ctx.drawImage(scarfSprites,[0,12,13,14].indexOf(frame)*128,(scarf-1)*128,128,128,offset,offset,span,span);
+  }
+  ctx.restore();
 }
 function drawWhistleArrow(arrow=a) {
   const heavy=voyageArrow==='重鸣';
@@ -198,6 +222,11 @@ function drawWarnings(e,r) {
 }
 function drawEnemyStatus(e,elite,r) {
   const size=enemySize(e);
+  if(e.listenUntil>t)dial(e.x,e.y,r+.11,'#ffd78b');
+  if(preferences.hints && e.knot>t){
+    const y=Math.max(.36,e.y-size*.5-.27);
+    caption('◇ '+Math.ceil(e.knot-t)+'s',Math.max(.7,Math.min(15.3,e.x)),y,Math.max(.27,12/arcadeView.cssUnit),'#baffdf');
+  }
   if(e.knot>t && e.etch){
     for(let i=0;i<e.etch;i++)pixelLine(e.x-.16+i*.19,e.y-r-.20,e.x-.08+i*.19,e.y-r-.32,'#baffdf',2);
   }
@@ -231,7 +260,11 @@ function drawChainGuides(target,arrow=a) {
   if(!preferences.hints)return;
   const reach=jumpReach(false),standing=live(true),wall=mirrorWallAt(t,wallArrowMargin);
   ctx.save();ctx.setLineDash([.12,.16]);ctx.lineWidth=1/pixelsPerUnit;
-  if(target){
+  if(target && voyageArrow==='静默'){
+    const aim=outboundAim(target,p),end=silentEndpoint(p,Math.atan2(aim.y-p.y,aim.x-p.x));
+    const stop=wall?wallEntry(p,end,wall)??1:1;
+    line(p.x,p.y,p.x+(end.x-p.x)*stop,p.y+(end.y-p.y)*stop,'#deb56d70',1/pixelsPerUnit);
+  }else if(target){
     let frontier=[target];
     const seen=new Set(frontier);
     for(let hop=0;hop<2&&frontier.length;hop++){
@@ -278,12 +311,14 @@ function paintCombat(effectTime) {
     }
     ctx.restore();
   }
-  for(const e of es)if((e.type===beaconType || (isFinalCore(e) && e.phase===2)) && e.hp>0 && e.spawn<=t){
+  function drawSilenceField(x,y){
     ctx.save();ctx.fillStyle='#aa93df15';ctx.strokeStyle='#d9b4ff9c';
     ctx.lineWidth=1/pixelsPerUnit;ctx.setLineDash([.20,.14]);ctx.lineDashOffset=-t*.24;
-    ctx.beginPath();ctx.arc(e.x,e.y,beaconRadius,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.arc(x,y,beaconRadius,0,Math.PI*2);ctx.fill();ctx.stroke();
     ctx.restore();
   }
+  if(encounter?.threat==='静默场')drawSilenceField(8,5);
+  for(const e of es)if((e.type===beaconType || (isFinalCore(e) && e.phase===2)) && e.hp>0 && e.spawn<=t)drawSilenceField(e.x,e.y);
   if(training)drawTrainingPosition();
   const target=arrowsHome()?firstTarget():null;
   const twinTarget=twinArrow && target?firstTarget(target):null;
@@ -298,7 +333,10 @@ function paintCombat(effectTime) {
     }
   }
   for(const e of es){
-    if(e.hp<=0)continue;
+    if(e.hp<=0){
+      if(Number.isFinite(e.defeatedAt) && effectTime-e.defeatedAt<.22)drawEnemy(e,effectTime);
+      continue;
+    }
     const elite=e.boss || e.elite || (e.type>=6&&e.type<=8), r=enemySize(e)*(e.type===6?.37:elite?.41:.48);
     if(e.spawn>t){
       ctx.save();ctx.globalAlpha=.36;drawEnemy(e);ctx.restore();

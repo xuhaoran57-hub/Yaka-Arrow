@@ -1,11 +1,12 @@
 const homeView=$('#menu-home'), slotView=$('#menu-slot'), optionsView=$('#menu-options');
+const journalView=$('#journal-view'),journalSelect=$('#journal-select');
 let fromPause=false, slotAction='load', displayedSlot=null, replacementSeed;
 const focusButton=button=>button?.focus({preventScroll:true});
 
 function displayMenu(view){
   phase='menu';document.body.dataset.phase='menu';
   keys.clear();setBookOpen(false);
-  for(const page of [homeView,slotView,optionsView])page.hidden=page!==view;
+  for(const page of [homeView,slotView,optionsView,journalView])page.hidden=page!==view;
 }
 function savedPlace(data){
   const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data)),node=data.node===null?null:chart.nodes[data.node];
@@ -37,7 +38,7 @@ function refreshHome(){
   Object.assign(meta,readMeta()??meta);
   $('#menu-load').disabled=!ready;
   const echoes=meta.echoes || meta.unlocked.length?' · 可用残响 '+meta.echoes:'';
-  const trial=recallPlaytest?'跃标试玩 · 种子 29 · ':'';
+  const trial=trialMode==='recall'?'跃标试玩 · 种子 29 · ':trialMode==='random'?'自由试玩 · 随机种子 · ':'';
   $('#slot-status').textContent=trial+(ready?'本机存档 · '+placeName(slot.data)+' · '+voyageProgress(slot.data):slotMessages[slot.state])+echoes;
 }
 function showMainMenu(focusId='menu-start'){
@@ -45,6 +46,39 @@ function showMainMenu(focusId='menu-start'){
   const target=document.getElementById(focusId);
   focusButton(target.disabled?$('#menu-start'):target);
 }
+function showJournal(){
+  displayMenu(journalView);
+  const selected=journalSelect.value,entries=((readMeta()??meta).journal??[]).filter(entry=>entry.trails.every((trail,i)=>{
+    const map=generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout);
+    return trail.every((id,j)=>map.nodes[id] && (j?map.nodes[trail[j-1]].exits.includes(id):id===map.start));
+  }));
+  journalSelect.replaceChildren(...entries.map(entry=>{
+    const option=document.createElement('option');option.value=entry.id;
+    option.textContent=new Date(entry.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})+
+      ' · '+(entry.won?'返航':'战败')+' · '+entry.place+' · '+entry.arrow+'箭';
+    return option;
+  }));
+  if(entries.some(e=>e.id===selected))journalSelect.value=selected;
+  journalSelect.disabled=!entries.length;
+  journalSelect.onchange=()=>{
+    const entry=entries.find(e=>e.id===journalSelect.value),host=$('#journal-map');
+    $('#journal-details').open=false;$('#journal-details').hidden=!entry;
+    $('#journal-build').textContent=entry?'构筑 · '+(entry.owned.map(id=>moduleCatalog[id].name).join(' / ')||'无模块'):'';
+    $('#journal-records').textContent=entry?entry.logs.join('\n')||'未留下战斗记录。':'';
+    const trial=$('#journal-trial');trial.hidden=!entry?.trialText;trial.open=false;
+    $('#journal-trial-text').textContent=entry?.trialText?trialSummary(entry.trialText,entry.trialNote):'';
+    $('#journal-export').onclick=entry?.trialText?()=>downloadTrialReport(entry.seed,entry.id,entry.trialText,entry.trialNote,entry.logs):null;
+    if(!entry){host.replaceChildren();$('#journal-summary').textContent='完成或战败结算后，这里会保留最近 12 趟航次的战报。';return;}
+    const rooms=entry.trails.reduce((n,trail)=>n+trail.length,0);
+    const stats=entry.stats?voyageStatsText(entry.stats,entry.grade):'早期战报未记录整趟战斗统计';
+    $('#journal-summary').textContent='第 '+rooms+' 舱 · '+entry.elapsed+' 秒 · 残响 +'+entry.earned+' · 种子 '+entry.seed+'\n'+stats;
+    host.innerHTML=entry.trails.map((trail,i)=>sectorDiagram(generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout),trail,true,trail.at(-1))).join('');
+  };
+  journalSelect.onchange();
+  focusButton(entries.length?journalSelect:$('#journal-back'));
+}
+$('#menu-journal').onclick=showJournal;
+$('#journal-back').onclick=()=>showMainMenu('menu-journal');
 function showSlot(action,slot,runSeed){
   slotAction=action;displayedSlot=slot.raw;replacementSeed=runSeed;
   displayMenu(slotView);
@@ -57,7 +91,7 @@ function showSlot(action,slot,runSeed){
   const summary=$('#save-summary');summary.replaceChildren();
   if(ready){
     const d=slot.data;
-    const rows=[['保存位置',placeName(d)],['航次进度',voyageProgress(d)+' · 体力 '+d.pilot.hp+'/'+capacity(d.owned)+' · 频晶 '+d.crystals],
+    const rows=[['保存位置',placeName(d)],['航次进度',voyageProgress(d)+' · 体力 '+d.pilot.hp+'/'+capacity(d.owned,d.voyageMirror??[])+' · 频晶 '+d.crystals],
       ['箭型',(d.voyageArrow??'标准')+'箭'],['调音模块',d.owned.length?d.owned.length+' 件':'无'],['保存时间',new Date(d.savedAt).toLocaleString('zh-CN',{hour12:false})]];
     for(const [label,value] of rows){
       const dt=document.createElement('dt'),dd=document.createElement('dd');
@@ -102,7 +136,7 @@ $('#option-hints').onchange=event=>applyOption({hints:event.target.checked});
 $('#option-shake').onchange=event=>applyOption({shake:event.target.checked});
 $('#options-back').onclick=()=>{
   if(fromPause){
-    fromPause=false;showPause();focusButton(instruments.panel.querySelectorAll('button')[1]);
+    fromPause=false;showPause();focusButton(instruments.panel.querySelector('[aria-controls="menu-options"]'));
   }else showMainMenu('menu-settings');
 };
 function leaveVoyage(){
@@ -120,6 +154,7 @@ document.addEventListener('keydown',event=>{
     if(event.repeat)return;
     if(!optionsView.hidden)$('#options-back').click();
     else if(!slotView.hidden)$('#slot-back').click();
+    else if(!journalView.hidden)$('#journal-back').click();
     event.preventDefault();event.stopPropagation();return;
   }
   if(homeView.hidden || !['ArrowUp','ArrowDown'].includes(event.key))return;
@@ -135,13 +170,19 @@ window.addEventListener('storage',event=>{
     carrierVictory=event.key===heavyArrowKey && event.newValue==='1';
   }
   if(event.key===twinArrowKey || event.key===null)outerVictory=event.key===twinArrowKey && event.newValue==='1';
-  if(phase==='smith' && (event.key===heavyArrowKey || event.key===twinArrowKey || event.key===null))showSmith();
+  if(event.key===silentArrowKey || event.key===null)coreVictory=event.key===silentArrowKey && event.newValue==='1';
+  if(phase==='smith' && [heavyArrowKey,twinArrowKey,silentArrowKey,catchKey,null].includes(event.key))showSmith();
   if(event.key===metaKey || event.key===null){
-    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[]});
+    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[],mirror:[],journal:[]});
     if(phase==='tuning'){showTuning();draw();}
+    if(phase==='mirror'){showMirror();draw();}
+  }
+  if(event.key===outfitKey || event.key===null){
+    Object.assign(outfit,readOutfit());if(phase==='wardrobe')showWardrobe();
   }
   if(phase!=='menu'||(event.key!==voyageKey&&event.key!==metaKey&&event.key!==null))return;
   if(!homeView.hidden)refreshHome();
   else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed);
+  else if(!journalView.hidden)showJournal();
 });
 showMainMenu();

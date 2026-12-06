@@ -1,6 +1,6 @@
 const instruments = Object.fromEntries([
   'room','room-number','target-name','target-meter','wave-reserve','encounter','life-caption','life-value',
-  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close','crystals','frequency','swap-arrow','tuning-open','smith-open'
+  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close','crystals','frequency','swap-arrow','tuning-open','smith-open','mirror-open','wardrobe-open'
 ].map(id => [id,document.getElementById(id)]));
 
 // Rasterize the short HUD legends at their original pixel size. The same words remain
@@ -25,18 +25,40 @@ function hudText(id,text) {
 }
 function setBookOpen(open) {
   instruments.logbook.hidden=!open;
+  instruments.panel.hidden=open;
+  instruments.pause.inert=open;
+  trainingGuide.inert=open;
   instruments['log-toggle'].setAttribute('aria-expanded',String(open));
+  instruments.panel.querySelector('[aria-controls="logbook"]')?.setAttribute('aria-expanded',String(open));
   if (open) {
-    if (typeof renderRouteMap==='function') renderRouteMap();
-    instruments['log-close'].focus();
+    const lesson=document.getElementById('training-report'),close=instruments['log-close'];
+    lesson.hidden=!training;
+    document.getElementById('voyage-report').hidden=Boolean(training);
+    const stats=document.getElementById('voyage-stats');
+    stats.hidden=Boolean(training);
+    if(!training)stats.textContent=currentReportSummary();
+    document.getElementById('log-title').textContent=training?'训练战报':'航次战报';
+    if(training){
+      lesson.textContent='训练舱 · 第 '+(training.step+1)+'/'+trainingTitles.length+' 步 · '+trainingTitles[training.step]+
+        '\n回程命中 '+m.back+' 次 · 截频打断 '+m.breaks+' 次';
+    }else renderRouteMap();
+    renderTrialDraft();
+    close.textContent=phase==='paused'?'返回暂停菜单':'收起';
+    close.setAttribute('aria-label',phase==='paused'?'返回暂停菜单':'收起战报');
+    instruments.logbook.scrollTop=0;
+    close.focus({preventScroll:true});
   }
 }
 instruments['log-toggle'].onclick=()=>setBookOpen(instruments.logbook.hidden);
-instruments['log-close'].onclick=()=>{setBookOpen(false);instruments['log-toggle'].focus();};
+instruments['log-close'].onclick=()=>{
+  setBookOpen(false);
+  const trigger=instruments.panel.querySelector('[aria-controls="logbook"]')??instruments['log-toggle'];
+  trigger.focus({preventScroll:true});
+};
 document.addEventListener('keydown',event=>{
   if (event.key!=='Escape' || event.repeat) return;
   if (!instruments.logbook.hidden) instruments['log-close'].click();
-  else if (phase==='tuning' || phase==='smith')closeBaseFacility();
+  else if (Object.hasOwn(baseFacilities,phase))closeBaseFacility();
   else if (phase==='hub' || phase==='play' || phase==='paused') instruments.pause.click();
 });
 
@@ -103,10 +125,12 @@ function panel(message,actions=[]) {
     if(options.detail){
       const detail=document.createElement('small');detail.className='tuning-price';detail.textContent=options.detail;button.append(detail);
     }
+    if(options.controls)button.setAttribute('aria-controls',options.controls);
     button.disabled=Boolean(options.disabled);
     button.onclick=()=>{if(instruments.panel.contains(button))action();}; group.append(button);
   }
   instruments.panel.append(group);
+  if(phase==='end' && sector===finaleSector && pendingReward)updateSectorIntel();
 }
 function updateRoomHud() {
   setBookOpen(false);
@@ -125,6 +149,29 @@ function updateRoomHud() {
   hudText('build',(training?'标准':voyageArrow)+'箭 · 调音模块　'+(modules.join(' / ')||'无'));
 }
 const arrowCues={hand:'按住发箭',out:'松开召回',wait:'悬停收箭',back:'哨箭返航'};
+const sectorIntel=document.getElementById('sector-intel'),intelHome=sectorIntel.parentNode;
+const threatChip=document.getElementById('threat-chip');
+const bossSilhouettes=[
+  [[7,16,-1,48]],[[8,0,10,31],[8,49,10,31],[9,18,0,44]],
+  [[5,9,12,27],[5,44,12,27],[9,23,2,34]],[[9,17,0,46]]
+];
+function updateSectorIntel(){
+  const arrival=!training && nodeId===chart?.start && !doorway;
+  const prep=arrival && sector===finaleSector && phase==='end' && !!pendingReward;
+  const visible=prep || (arrival && phase==='play' && t<4.2);
+  const parent=prep?instruments.panel:intelHome;
+  if(sectorIntel.parentNode!==parent)parent.prepend(sectorIntel);
+  sectorIntel.hidden=!visible;
+  if(!visible)return;
+  const name=sectorPlans[sector].name+'首领 · '+sectorPlans[sector].bossName;
+  if(sectorIntel.lastElementChild.textContent!==name)sectorIntel.lastElementChild.textContent=name;
+  if(sectorIntel.dataset.sector===String(sector) || !actors.naturalWidth)return;
+  const canvas=sectorIntel.firstElementChild,g=canvas.getContext('2d'),cell=actors.naturalWidth/4;
+  g.clearRect(0,0,canvas.width,canvas.height);g.imageSmoothingEnabled=false;
+  for(const [tile,x,y,size] of bossSilhouettes[sector])g.drawImage(actors,tile%4*cell,Math.floor(tile/4)*cell,cell,cell,x,y,size,size);
+  g.globalCompositeOperation='source-in';g.fillStyle='#a3a1b7';g.fillRect(0,0,80,44);g.globalCompositeOperation='source-over';
+  sectorIntel.dataset.sector=String(sector);
+}
 function updateSwapTarget(){
   const button=instruments['swap-arrow'];
   button.hidden=!swapTargetVisible();
@@ -138,6 +185,13 @@ function updateSwapTarget(){
 }
 function updateBattleHud() {
   updateSwapTarget();
+  updateSectorIntel();
+  const threat=!training && !doorway && n>=0 && encounter?.threat;
+  threatChip.hidden=!threat || phase!=='play';
+  if(!threatChip.hidden){
+    const label=threat==='限时'?'限时 · '+(t>threatTime?'已超时':Math.ceil(threatTime-t)+' 秒'):threat;
+    if(threatChip.textContent!==label)threatChip.textContent=label;
+  }
   const max=capacity(), hp=Math.max(0,p.hp), pips=instruments['life-pips'];
   const waiting=waveReserve.length;
   instruments['wave-reserve'].hidden=waiting===0;
@@ -151,10 +205,9 @@ function updateBattleHud() {
   }
   const atBase=doorway?.kind==='base';
   hudText('crystals',atBase?'残响 '+meta.echoes:'频晶 '+crystals);
-  instruments['tuning-open'].hidden=!atBase || phase!=='hub';
-  instruments['smith-open'].hidden=instruments['tuning-open'].hidden;
+  for(const facility of Object.keys(baseFacilities))instruments[facility+'-open'].hidden=!atBase || phase!=='hub';
   if(atBase)hudText('smith-open',voyageArrow==='标准'?'箭匠':'箭匠 · '+voyageArrow+'箭');
-  instruments.crystals.hidden=!!training || phase==='tuning' || phase==='smith';
+  instruments.crystals.hidden=!!training || Object.hasOwn(baseFacilities,phase);
   instruments.frequency.hidden=!!doorway || n<0 || phase==='end';
   if(doorway || n<0){
     hudText('cast','进舱');

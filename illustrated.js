@@ -11,6 +11,8 @@ const roomDecks = [
   ['gantry',-1], ['observation',1], ['hive',-1], ['observation',-1], ['reactor',1]
 ];
 const actors = new Image();
+const scarfSprites=new Image();
+scarfSprites.src=new URL('scarves.png',arcadeRoot).href;
 const spriteShadow=document.createElement('canvas');
 const spriteFlash=document.createElement('canvas');
 actors.onload = () => {

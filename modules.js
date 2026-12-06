@@ -63,21 +63,23 @@ const moduleCatalog = [
 ].map(([name,quality,kind,roots,description,arrow],id)=>({id,name,quality,kind,roots,description,arrow}));
 
 const moduleEffects={jumpMark:22,cutJump:23,markCut:24,split:25,avalanche:26,tune:27,
-  pursuit:29,hoverBoost:31,sideMark:36,rewrite:37,releaseEnergy:41,silence:42,
+  pursuit:29,hoverBoost:31,longChain:32,sideMark:36,rewrite:37,pairedMark:38,releaseEnergy:41,silence:42,lateBeat:44,
   rebound:30,everring:33,etch:35,aftermark:39,quickdraw:40,bell:45,
-  openingBeat:28,longMark:34,returnCut:43,wideTrack:46,starRecall:47,seal:50,rest:51,momentum:52,swap:53,cross:54,merge:55,ballast:56,crush:57};
+  openingBeat:28,longMark:34,returnCut:43,wideTrack:46,starRecall:47,chase:48,stealBeat:49,seal:50,rest:51,momentum:52,swap:53,cross:54,merge:55,ballast:56,crush:57,harmony:58,silentLine:59};
 const tuningIds=[28,34,43,50,51];
 const tuningPrice={common:30,rare:60,legendary:120};
 const validTunings=ids=>Array.isArray(ids) && ids.length<=tuningIds.length &&
   new Set(ids).size===ids.length && ids.every(id=>tuningIds.includes(id));
 const cards=moduleCatalog.filter(card=>card.id<22 || Object.values(moduleEffects).includes(card.id));
 const dockUnlocks=new Set([30,33,35,39,40,45]);
-const currentPoolVersion=2;
+const currentPoolVersion=5;
+const introducedIn={46:2,47:2,32:3,38:3,44:3,48:4,49:4,58:5,59:5};
+const needsJumpTarget=new Set([1,2,9,18,29,30,32,48]);
 function inPoolVersion(id,version){
-  return version>=2 || (id!==moduleEffects.wideTrack && id!==moduleEffects.starRecall);
+  return version>=(introducedIn[id]??1);
 }
 function sectorCards(sector,tunings=[],arrow='标准',version=currentPoolVersion){
-  return cards.filter(card=>inPoolVersion(card.id,version) && (!card.arrow || card.arrow===arrow) && (sector!==0 || !dockUnlocks.has(card.id)) &&
+  return cards.filter(card=>inPoolVersion(card.id,version) && (!card.arrow || card.arrow===arrow) && (arrow!=='静默' || !needsJumpTarget.has(card.id)) && (sector!==0 || !dockUnlocks.has(card.id)) &&
     (!tuningIds.includes(card.id) || tunings.includes(card.id)));
 }
 const playableModuleIds=new Set(cards.map(card=>card.id));
@@ -103,6 +105,7 @@ function combosWith(id,build){
 
 function canTakeModule(card,build,arrow='标准',upgrade=false){
   if(card.arrow && card.arrow!==arrow)return false;
+  if(arrow==='静默' && needsJumpTarget.has(card.id))return false;
   if(card.kind==='basic'){
     const limit=(card.id===17?1:2)+Number(upgrade);
     return build.filter(id=>id===card.id).length<limit;
@@ -110,7 +113,8 @@ function canTakeModule(card,build,arrow='标准',upgrade=false){
   if(build.includes(card.id))return false;
   if(card.kind!=='root' && !card.roots.every(root=>build.includes(root)))return false;
   // Long Line disables recall detonations. Jump Mark can still start one outbound.
-  const recallLegends=[26,39,51];
+  const recallLegends=[26,38,39,51];
+  if((card.id===59 && build.includes(18)) || (card.id===18 && build.includes(59)))return false;
   if(build.includes(18) && (card.id===20 || card.id===moduleEffects.starRecall || card.id===moduleEffects.merge || card.id===moduleEffects.crush ||
      (recallLegends.includes(card.id) && !build.includes(moduleEffects.jumpMark))))return false;
   if(card.id===18 && (build.includes(20) || build.includes(moduleEffects.starRecall) || build.includes(moduleEffects.merge) || build.includes(moduleEffects.crush) ||
@@ -142,6 +146,7 @@ function drawModules(pool,build,source,rand,history,band=null,arrow='标准'){
   const roll=rand();
   let gold=.12, silver=.28;
   if(source==='fullNormal'){gold=.05;silver=.25;}
+  if(source==='threat'){gold+=silver;silver=1-gold;}
   if(source==='fullElite'){gold=.20;silver=.80;}
   if(source==='elite' || source==='boss'){gold=.30;silver=1-gold;}
   if(source==='rescue' || source==='prep'){gold=.20;silver=.80;}

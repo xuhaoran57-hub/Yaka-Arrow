@@ -20,7 +20,7 @@ function rememberTraining(){
 function startTraining(voyageSeed=null){
   training={voyageSeed,step:0,targets:[],missed:null,completedAt:null};
   n=0;doorway=null;setDoorway([]);resetSceneState();
-  encounter=null;owned=[];health=6;voyageArrow='标准';
+  encounter=null;owned=[];voyageMirror=[];health=6;voyageArrow='标准';
   trainingGuide.hidden=false;
   document.body.setAttribute('data-training','');
   instruments.encounter.dataset.phases='';

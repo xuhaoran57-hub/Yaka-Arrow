@@ -7,19 +7,22 @@ function loadRules(){
   for(const file of ['modules.js','voyage-map.js']){
     vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),env,{filename:file});
   }
-  return vm.runInContext('({moduleCatalog,currentPoolVersion,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart,sectorPlans})',env);
+  return vm.runInContext('({moduleCatalog,currentPoolVersion,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart,sectorPlans,threatFor})',env);
 }
-const {moduleCatalog:fullPool,currentPoolVersion,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart}=loadRules();
-const sectorPools=new Map();
+const {moduleCatalog:fullPool,currentPoolVersion,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart,threatFor}=loadRules();
+const sectorPools=new Map(),poolVersions=new Map();
 function voyageDeck(arrow,tunings,version){
   const pools=[0,1,2,3].map(sector=>sectorCards(sector,tunings,arrow,version));
   sectorPools.set(pools[1],pools);
+  poolVersions.set(pools[1],version);
   return pools[1];
 }
 const livePool=sectorCards(0,[],null,1),expandedPool=voyageDeck(null,[],1),tunedPool=voyageDeck(null,tuningIds,1);
 const arrowDecks=[];
-for(const version of [1,currentPoolVersion]){
-  for(const [arrow,tunings] of [['重鸣',tuningIds],['双生',tuningIds],['标准',[]],['标准',tuningIds]]){
+for(const version of [1,2,3,4,currentPoolVersion]){
+  const loadouts=version===3 || version===4?[['标准',tuningIds]]:[['重鸣',tuningIds],['双生',tuningIds],['标准',[]],['标准',tuningIds]];
+  if(version===currentPoolVersion)loadouts.push(['共振',tuningIds],['静默',tuningIds]);
+  for(const [arrow,tunings] of loadouts){
     arrowDecks.push({arrow,pool:voyageDeck(arrow,tunings,version)});
   }
 }
@@ -119,7 +122,10 @@ function runVoyage(route,seed,arrow,policy,finalPool){
   for(const {node,sector,step} of route){
     pool=sectorPools.get(finalPool)?.[sector]??finalPool;
     switch(node.type){
-      case 'battle': crystals+=2;deal(build.length?normal:'roots',node,step);break;
+      case 'battle': {
+        const threat=poolVersions.get(finalPool)>=3 && threatFor(node,seed,sector,1);
+        crystals+=2;deal(build.length?(threat?'threat':normal):'roots',node,step);break;
+      }
       case 'elite': crystals+=node.layer<4?5:4;deal(elite,node,step);break;
       case 'challenge': crystals+=3;deal(playable?'elite':'challenge',node,step);break;
       case 'prep':
@@ -212,7 +218,8 @@ for(let sample=0;sample<count;sample++){
   for(const {arrow,pool} of arrowDecks)for(const trail of [current,core,complete])comparisons.push([trail,pool,arrow]);
   for(const [trail,pool,arrow] of comparisons){
     for(const policy of policies){
-      const key=trail.length+'舱'+pool.length+'张·'+(arrow && arrow!=='重鸣'?arrow+'箭·':'')+policy;
+      const version=poolVersions.get(pool);
+      const key=trail.length+'舱'+pool.length+'张·'+(version>=3?'v'+version+'·':'')+(arrow && (arrow!=='重鸣' || version>=3)?arrow+'箭·':'')+policy;
       (playableSamples[key]??=[]).push(runVoyage(trail,seed,arrow??'标准',policy,pool));
     }
   }

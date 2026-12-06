@@ -33,6 +33,10 @@ function createDoor(spec,index,count) {
   const badge=document.createElement('b'); badge.textContent=spec.badge;
   const status=document.createElement('small'); status.className='door-status'; status.textContent=spec.status;
   plaque.append(badge,spec.title); button.append(plaque,status);
+  if(spec.threat){
+    const icon=document.createElement('b');icon.className='door-threat';icon.textContent=doorThreats[spec.threat].icon;
+    icon.setAttribute('aria-hidden','true');button.append(icon);
+  }
   const door={...spec,x:count===1?8:index===0?5:11,y:upperDoorY,style:nodeKinds[spec.kind].door,button,status};
   button.setAttribute('aria-label','前往'+spec.badge+' '+spec.title+(spec.status?'，'+spec.status:''));
   if(spec.hint)button.setAttribute('aria-description',spec.hint);
@@ -97,7 +101,7 @@ function tickHall(dt) {
   const towardsDoor=hall.target || manualY<0;
   if(towardsDoor && Math.abs(p.x-door.x)<.52 && Math.abs(p.y-door.y)<.40){
     hall.entering=door;hall.target=null;hall.entryTime=0;keys.clear();
-    sound.play('hatch');
+    if(door.kind==='launch')sound.doors(['launch']);else sound.play('hatch');
   }
 }
 function updateHallGuide() {

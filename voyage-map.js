@@ -45,6 +45,20 @@ const eliteAffixes=['加固','迅捷','召集'];
 const eventStories=['失真回波','求救信号','沉默的乘客','截获航标'];
 const challengeRules=['限时','无伤'];
 const challengeTime=45;
+const threatTime=60;
+const doorThreats={
+  '增援加倍':{icon:'＋',hint:'每波后援成对进场。'},
+  '精英随行':{icon:'◆',hint:'首波多一名加固的精英铁卫。'},
+  '限时':{icon:'◷',hint:'60 秒内清场可获得升档奖励，超时按普通舱结算。'},
+  '静默场':{icon:'◎',hint:'中央三格内命中后停止续跳，可以召回。'}
+};
+// A separate seeded stream keeps existing layouts, first rewards and old saves reproducible.
+function threatFor(node,seed,sector,version){
+  if(version!==1 || node?.type!=='battle' || node.layer<3)return null;
+  const roll=chartRandom(seed^0x93b71fc5,sector,node.id);
+  if(roll()>=.28)return null;
+  return Object.keys(doorThreats)[Math.floor(roll()*4)];
+}
 const supplyKinds=new Set(['shop','repair']);
 
 function chartRandom(seed,sector,attempt){

@@ -42,7 +42,8 @@ function flyMirrorBattle(){
   for(let step=0;step<240*90 && phase==='play';step++){
     let x,y,cast=true,release=volleyState()==='wait' || (volleyState()==='out' && Math.max(a.hops??0,twinArrow?.hops??0)>=4);
     if(n===galleryRoom){x=step%840<420?3.15:12.85;y=8.55;}
-    else if(longLine){
+    else if(longLine || voyageArrow==='静默'){
+      // Straight shots and Long Line can both attack the exposed core from behind.
       x=side(10.15);y=Math.abs(p.x-x)>.2?8.9:3.05;
       cast=p.y<4.2;release=a.state==='wait' || (a.state==='out' && a.hops>=1);
     }else if(has(24) && guard.hp>0 && m.firstUse[24]===undefined){
@@ -386,5 +387,32 @@ function runDockBalance(){
     }
   }
   if(Math.max(...starGains)<1.3)failures.push('群星归线在两种召回节奏下均未达到比宽轨高 30% 的密集舱前五秒伤害目标');
+  output.push('','新增模块与箭型 / 场景 / 构筑 / 通关 / 前 5 秒伤害 / 清舱秒数 / 新卡实际触发场数');
+  const groups=[
+    ...[null,32,38,44,48,49].map(id=>[13,'标准',id]),
+    ...[13,regentRoom,9].flatMap(room=>[['共振',58],['静默',59]].flatMap(([type,id])=>[[room,type,null],[room,type,id]]))
+  ];
+  for(const [room,type,id] of groups){
+    const times=[],opening=[];let uses=0;
+    for(const s of seeds){
+      const build=type==='标准'?[0,3,6,17]:[3,5,17];
+      if(id!==null)build.push(id);
+      if(room===13){
+        newRun(s);voyageArrow=type;owned=build;completedRoutes=[chartRoutes(chart)[0]];
+        sector=1;chart=generateChart(s,sector);enterNode(chart.start);
+      }else if(room===regentRoom)enterMirrorTrial(s,build,room,type);
+      else enterFinaleBattle(s,build,type);
+      setHealth(capacity());
+      if(room===regentRoom)flyMirrorBattle();
+      else if(type==='标准')flyDockBattle(false,6);
+      else flySweepBattle(type==='静默'?2:3);
+      if(phase==='end' && p.hp>0)times.push(t);
+      if(Number.isFinite(m.firstUse[id]))uses++;
+      opening.push(m.damage5);
+    }
+    const buildName=type+'箭'+(id===null?'':'＋'+moduleCatalog[id].name);
+    output.push(['新卡对照',names[room],buildName,times.length+'/'+seeds.length,display(median(opening)),display(median(times)),id===null?'—':uses+'/'+seeds.length].join(' / '));
+    if(times.length!==seeds.length)failures.push(names[room]+' · '+buildName+' 有未通关的回放');
+  }
   return {text:[...output,...failures].join('\n'),failures};
 }
