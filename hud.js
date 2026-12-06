@@ -36,8 +36,8 @@ function setBookOpen(open) {
     document.getElementById('voyage-report').hidden=Boolean(training);
     const stats=document.getElementById('voyage-stats');
     stats.hidden=Boolean(training);
-    if(!training)stats.textContent=currentReportSummary();
-    document.getElementById('log-title').textContent=training?'训练战报':'航次战报';
+    if(!training)stats.textContent=comparisonMode?comparisonReadout(comparisonResult(),voyageArrow,owned):currentReportSummary();
+    document.getElementById('log-title').textContent=training?'训练战报':comparisonMode?'箭型对照战报':'航次战报';
     if(training){
       lesson.textContent='训练舱 · 第 '+(training.step+1)+'/'+trainingTitles.length+' 步 · '+trainingTitles[training.step]+
         '\n回程命中 '+m.back+' 次 · 截频打断 '+m.breaks+' 次';
@@ -142,7 +142,7 @@ function updateRoomHud() {
   const title=n>=0?names[n]:node?nodeTitle(node):'中转舱';
   pixelLabel('room',training?'训练舱':sector===2?'内核·'+title:sector===1?'船坞·'+title:sector===finaleSector && n>=0?'终局·'+title:title);
   const progress=node && chartProgress(chart,node);
-  pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:progress?progress.step+'/'+progress.total:'');
+  pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:comparisonMode?'对照':progress?progress.step+'/'+progress.total:'');
   instruments.cast.setAttribute('aria-label',inHall?'进入附近舱门':'按住发箭，松开召回');
   pixelLabel('life-caption','体力');
   const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
@@ -156,7 +156,7 @@ const bossSilhouettes=[
   [[5,9,12,27],[5,44,12,27],[9,23,2,34]],[[9,17,0,46]]
 ];
 function updateSectorIntel(){
-  const arrival=!training && nodeId===chart?.start && !doorway;
+  const arrival=!training && !comparisonMode && nodeId===chart?.start && !doorway;
   const prep=arrival && sector===finaleSector && phase==='end' && !!pendingReward;
   const visible=prep || (arrival && phase==='play' && t<4.2);
   const parent=prep?instruments.panel:intelHome;

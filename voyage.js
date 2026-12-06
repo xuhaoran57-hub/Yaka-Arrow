@@ -45,7 +45,7 @@ function catchProgress(){
 function registerPerfectCatch(){
   if(training)return;
   voyageStats.perfect++;
-  if(voyagePerfect>=100)return;
+  if(comparisonMode || voyagePerfect>=100)return;
   const id=voyageId,count=++voyagePerfect;
   withEchoLock(()=>{
     const progress=catchProgress(),previous=progress.runs[id]??0;
@@ -93,7 +93,7 @@ const currentNode=()=>chart && nodeId!==null?chart.nodes[nodeId]:null;
 function gainCrystals(amount){crystals+=amount;if(amount>0)sound.play('coin');}
 function heal(amount){setHealth(Math.min(capacity(),health+amount));}
 
-function startVoyage(){
+function startVoyage(comparison){
   sector=0;dockLayout=2;coreLayout=2;chart=generateChart(seed,sector);nodeId=null;route=[];completedRoutes=[];
   voyageId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   rewardHistory=newRewardHistory();voyageTunings=[];voyageArrow='标准';standardExclusives=true;voyagePoolVersion=launchPoolVersion();
@@ -103,7 +103,8 @@ function startVoyage(){
   voyageStats=newVoyageStats();
   threatVersion=trialMode==='recall'?0:1;
   crystals=0;echoCharges=0;exitsEcho=false;runEchoes=0;revealed=false;encounter=null;bossPhase=0;
-  enterBase();
+  if(comparison)enterComparisonRoom(comparison);
+  else enterBase();
 }
 function enterBase(saved){
   n=-1;nodeId=null;resetSceneState();encounter=null;
@@ -204,6 +205,7 @@ function exitSpec(target,echo){
 }
 function openDoorway(state,specs,saved){
   doorway=state;
+  recordTrialDoors(specs);
   setDoorway(specs);
   if(state.kind==='base')prepareRoomDeck(-1);
   updateRoomHud();activateScene();resizeArcadeSurface();positionRoomDoors();
@@ -240,6 +242,7 @@ function prepareSceneDeck(node){
   else prepareRoomDeck(-2,nodeDecks[node.type]||['observation',1]);
 }
 function passDoor(door){
+  chooseTrialDoor(door.key);
   if(door.key==='launch'){
     const wallet=readMeta()??meta;
     voyageMirror=[...wallet.mirror];
@@ -291,6 +294,7 @@ function afterReward(returnHome=false){
   const node=currentNode();
   if(!node){enterBase();return;}
   runEchoes+=5;
+  finishTrialDoor();
   if(returnHome===true || (!node.exits.length && !warpFrom(chart,node)))endVoyage(true);
   else openExits();
 }
@@ -527,18 +531,20 @@ function validJournalEntry(e){
     typeof e.won==='boolean' && Number.isSafeInteger(e.at) && e.at>=0 && e.at<=8.64e15 &&
     Number.isFinite(e.elapsed) && e.elapsed>=0 && Number.isSafeInteger(e.earned) && e.earned>=0 && Object.hasOwn(arrowTypes,e.arrow) &&
     [1,2].includes(e.dockLayout) && [1,2].includes(e.coreLayout) &&
-    Array.isArray(e.trails) && e.trails.length>0 && e.trails.length<=4 && e.trails.every(trail=>
+    Array.isArray(e.trails) && (e.trails.length>0 || e.comparison!==undefined) && e.trails.length<=4 && e.trails.every(trail=>
       Array.isArray(trail) && trail.length<=8 && trail.every(id=>Number.isInteger(id) && id>=0 && id<64)) &&
     Array.isArray(e.owned) && e.owned.every(id=>Number.isInteger(id) && !!moduleCatalog[id]) &&
     Array.isArray(e.logs) && e.logs.every(line=>typeof line==='string') && typeof e.place==='string' &&
     (e.stats===undefined || (validVoyageStats(e.stats) && (e.grade===null || ['S','A','B','C'].includes(e.grade)))) &&
+    (e.comparison===undefined || validComparisonResult(e.comparison)) &&
     (e.trialText===undefined || (typeof e.trialText==='string' && typeof e.trialNote==='string'));
 }
 function journalEntry(won,earned){
   return {id:voyageId,seed,won,earned,at:Date.now(),elapsed:Math.round(elapsed),arrow:voyageArrow,
     stats:{...voyageStats},grade:voyageGrade(voyageStats,won),
+    ...(comparisonMode?{comparison:comparisonResult()}:{}),
     place:currentNode()?nodeTitle(currentNode()):'中转舱',dockLayout,coreLayout,
-    trails:[...completedRoutes,route].map(trail=>[...trail]),owned:[...owned],logs:[...logs],
+    trails:comparisonMode?[]:[...completedRoutes,route].map(trail=>[...trail]),owned:[...owned],logs:[...logs],
     ...(trialDraft?{trialText:trialDraftText(),trialNote:trialDraft.note}:{})};
 }
 
@@ -569,7 +575,7 @@ function sectorDiagram(map,trail,showAll,currentId){
 function renderRouteMap(){
   const host=document.getElementById('route-map'),caption=document.getElementById('route-caption');
   if(!host)return;
-  if(!chart){host.replaceChildren();if(caption)caption.textContent='';return;}
+  if(!chart || comparisonMode){host.replaceChildren();if(caption)caption.textContent='';return;}
   const maps=completedRoutes.map((trail,i)=>sectorDiagram(generateChart(seed,i,dockLayout,coreLayout),trail,true,null));
   const showAll=revealed || doorway?.kind==='warp';
   maps.push(sectorDiagram(chart,route,showAll,nodeId));host.innerHTML=maps.join('');

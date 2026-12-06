@@ -61,6 +61,22 @@ body:not([data-phase="end"]) #to-menu { display: none; }
 .icon-gear { clip-path: polygon(37% 0,63% 0,63% 15%,77% 22%,90% 13%,100% 34%,85% 44%,85% 57%,100% 68%,89% 88%,74% 79%,63% 86%,63% 100%,37% 100%,37% 85%,24% 78%,10% 87%,0 67%,15% 57%,15% 43%,0 32%,11% 13%,25% 22%,37% 15%,37% 0,44% 0,44% 35%,34% 44%,34% 56%,44% 66%,57% 66%,66% 56%,66% 44%,56% 35%,44% 35%,44% 0); }
 .slot-status { margin: 14px 0 0; color: #d4c9e2; font: 500 13px/1.6 var(--body-type); }
 .slot-status:empty { display: none; }
+.trial-link { display: inline-flex; align-items: center; min-height: 32px; color: #afe6da; font-size: 14px; text-underline-offset: .22em; }
+#menu-compare { margin-top: 5px; }
+.front-content:has(#comparison-view:not([hidden])) { width: min(560px,87cqw); }
+.front-content:has(#comparison-view:not([hidden])) .game-title { display: none; }
+#comparison-view { max-height: 88cqh; overflow: auto; }
+#comparison-title { margin: 0; }
+.compare-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 14px; }
+.compare-fields label { color: #d5c9df; font-size: 13px; }
+.compare-fields select { display: block; width: 100%; min-height: 33px; margin-top: 3px; background: #262038; border: 1px solid #827799; color: #fff0ce; font: inherit; }
+#comparison-view #compare-hint { margin: 10px 0; }
+.compare-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#compare-start { background: #e7d1a8; color: #261e33; }
+#compare-history { margin-top: 12px; }
+#compare-export { margin-top: 6px; }
+#compare-rows { padding-left: 1.6em; font-size: 13px; line-height: 1.5; }
+#compare-rows li { margin-bottom: 8px; white-space: pre-line; }
 .front-panel {
   padding: 20px 22px; background: #171427f5; border: 1px solid #827799; border-top: 3px solid #d9968d;
   box-shadow: 4px 5px #100d1d9c;

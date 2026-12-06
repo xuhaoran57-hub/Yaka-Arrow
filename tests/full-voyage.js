@@ -67,6 +67,13 @@ function runFullVoyage(){
   const entry=readMeta()?.journal.find(row=>row.id===voyageId);
   if(!entry?.won || trail.length!==25 || resumes<4)throw Error('未完成全航次 · '+trail.at(-1));
   if(entry.stats?.partial || !entry.stats?.longest || !entry.stats.fights || !['S','A','B'].includes(entry.grade))throw Error('完整航次缺少连锁统计或评级');
+  if(trialDraft){
+    const doors=trialDraft.doors;
+    if(doors.length!==trail.length || doors.filter(d=>d.chosen==='warp').length!==3 ||
+       doors.some(d=>d.chosen===null || !d.after) || trialDraft.doorsPartial)throw Error('选门记录缺少已通过的舱室或跃迁');
+    if(doors.reduce((sum,d)=>sum+d.after.echoes-d.echoes,0)!==entry.earned)throw Error('逐舱残响和整趟结算不符');
+    if(!entry.trialText.includes(trialDoorText()))throw Error('归档缺少实际选门与结算结果');
+  }
   showMainMenu();document.getElementById('menu-journal').click();
   if(document.querySelectorAll('#journal-map svg').length!==4)throw Error('结算战报缺少星区航图');
   const totals=voyageStatsText(entry.stats,entry.grade);

@@ -4,13 +4,20 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>哨箭战斗回归</title>
 <h1>哨箭战斗回归</h1>
-<p><a href="../index.html?trial=recall">试玩宽轨与群星归线（种子 29）</a> · <a href="../index.html?trial=random">随机种子试玩</a> · <a href="?voyage">25 舱实跑</a> · <a href="?balance">船坞、内核与终局战斗对照</a> · <a href="regression.html">全部回归</a></p>
+<p><a href="../index.html?trial=recall">试玩宽轨与群星归线（种子 29）</a> · <a href="../index.html?trial=random">随机种子试玩</a> · <a href="arrow-comparison.html">箭型对照试玩</a> · <a href="?trial=compare">箭型试玩回归</a> · <a href="?voyage">25 舱实跑</a> · <a href="?balance">船坞、内核与终局战斗对照</a> · <a href="regression.html">全部回归</a></p>
 <pre id="results">正在运行…</pre>
 <div hidden>
   <div id="menu-home"><button id="menu-start"></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
   <div id="menu-slot"><b id="slot-title"></b><p id="slot-message"></p><dl id="save-summary"></dl><button id="slot-accept"></button><button id="slot-back"></button></div>
   <button id="menu-journal"></button><div id="journal-view" hidden><select id="journal-select"></select><p id="journal-summary"></p><div id="journal-map"></div><p id="journal-build"></p><details id="journal-details"><p id="journal-records"></p></details><button id="journal-back"></button></div>
   <details id="journal-trial" hidden><button id="journal-export"></button><p id="journal-trial-text"></p></details>
+  <section id="comparison-view" hidden>
+    <select id="compare-room"><option value="13">蜂群</option><option value="20">执政官</option></select>
+    <select id="compare-arrow"><option>共振</option><option>静默</option></select><select id="compare-seed"></select>
+    <select id="compare-card"><option value="on"></option><option value="off"></option></select><p id="compare-hint"></p>
+    <button id="compare-start"></button><button id="compare-resume"></button>
+    <details id="compare-history"><summary id="compare-history-title"></summary><button id="compare-export"></button><ol id="compare-rows"></ol></details>
+  </section>
   <div id="menu-options"><input id="option-sound"><input id="option-volume"><output id="volume-value"></output><input id="option-hints"><input id="option-shake"><p id="options-status"></p><button id="options-back"></button></div>
   <button id="to-menu"></button><button id="tuning-open" hidden>调音台</button><button id="smith-open" hidden>箭匠</button>
   <button id="mirror-open" hidden>镜舱</button><button id="wardrobe-open" hidden>衣柜</button>
@@ -28,7 +35,7 @@
   <small id="threat-chip" hidden></small><aside id="sector-intel" hidden><canvas width="80" height="44"></canvas><span></span></aside>
   <div id="room-doors" hidden></div><p id="navigation-hint" hidden></p>
   <div id="panel"></div>
-  <details id="trial-report" hidden><summary>试玩选牌记录</summary><textarea id="trial-note" maxlength="300"></textarea><button id="trial-export">导出试玩战报</button><p id="trial-offers"></p></details>
+  <details id="trial-report" hidden><summary>试玩选门与选牌记录</summary><textarea id="trial-note" maxlength="300"></textarea><button id="trial-export">导出试玩战报</button><p id="trial-offers"></p></details>
   <div id="stick"><span id="knob"></span></div><button id="cast"></button>
 </div>
 <script>
@@ -46,6 +53,7 @@
 <script src="../modules.js"></script>
 <script src="../storage.js"></script>
 <script src="../playtest.js"></script>
+<script src="../comparison.js"></script>
 <script src="../sound.js"></script>
 <script src="../mirror-wall.js"></script>
 <script src="../illustrated.js"></script>
@@ -65,7 +73,10 @@
 <script src="full-voyage.js"></script>
 <script>
   try {
-    if(new URLSearchParams(location.search).has('voyage')){
+    if(comparisonMode){
+      document.querySelector('#results').textContent=runArrowComparisonRegressions();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('voyage')){
       document.querySelector('#results').textContent=runFullVoyage();
       document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('balance')){

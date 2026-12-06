@@ -1,6 +1,7 @@
 const requestedTrial=new URLSearchParams(location.search).get('trial');
 const trialMode=['recall','random'].includes(requestedTrial)?requestedTrial:null;
-const progressPrefix=trialMode?'whistle-arrow.'+trialMode+'-trial.':'whistle-arrow.';
+const comparisonMode=requestedTrial==='compare';
+const progressPrefix=comparisonMode?'whistle-arrow.compare-trial.':trialMode?'whistle-arrow.'+trialMode+'-trial.':'whistle-arrow.';
 const voyageKey=progressPrefix+'voyage.1', preferencesKey='whistle-arrow.preferences.1';
 const preferences={muted:false,volume:100,hints:true,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches};
 try {
@@ -185,6 +186,7 @@ function validVoyage(data) {
   if(!b || !between(b.wave,1,waves[data.room].length) || typeof b.mirror!=='boolean' ||
     ![b.inv,b.fast,b.remainder,b.endEffectTime].every(positive) || !b.metrics ||
     !['hurt','fire','active','back','passive','returnActive','boosts','breaks'].every(k=>uint(b.metrics[k])) ||
+    (b.metrics.comparisonUses!==undefined && !uint(b.metrics.comparisonUses)) ||
     (b.metrics.mainHit!==undefined && typeof b.metrics.mainHit!=='boolean') ||
     (b.metrics.damage5!==undefined && !positive(b.metrics.damage5)) ||
     (b.metrics.starBursts!==undefined && (!data.owned.includes(moduleEffects.starRecall) || !list(b.metrics.starBursts,4,uint) || b.metrics.starBursts.length!==4)) ||
@@ -381,9 +383,15 @@ function settleVoyageEchoes(earned,won){
   try{checkpoint=localStorage.getItem(voyageKey);}
   catch{
     if(meta.lastPaid===voyageId)return 0;
-    meta.echoes+=earned;meta.lastPaid=voyageId;return earned;
+    meta.echoes+=earned;meta.lastPaid=voyageId;
+    if(comparisonMode){
+      meta.journal=[journalEntry(won,earned),...meta.journal].slice(0,12);
+      saveIssue='本场对照记录暂存在本页。';
+    }
+    return earned;
   }
   const balance=readMeta()??meta;
+  if(comparisonMode)balance.journal=recentComparisons(balance.journal);
   if(checkpoint!==(slotBaseline??null)){
     Object.assign(meta,balance);saveIssue='另一页已更新航次。';return 0;
   }
@@ -394,7 +402,7 @@ function settleVoyageEchoes(earned,won){
   }
   Object.assign(meta,receipt);
   try{localStorage.setItem(metaKey,JSON.stringify(receipt));}
-  catch{saveIssue='残响暂存于本页，航次存档已保留。';return paid;}
+  catch{saveIssue=comparisonMode?'本场对照记录暂存在本页。':'残响暂存于本页，航次存档已保留。';return paid;}
   writeVoyage(true);return paid;
 }
 function restoreVoyage(slot) {

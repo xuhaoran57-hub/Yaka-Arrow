@@ -416,3 +416,52 @@ function runDockBalance(){
   }
   return {text:[...output,...failures].join('\n'),failures};
 }
+
+function runArrowComparisonRegressions(){
+  function expect(ok,message){if(!ok)throw Error(message);}
+  const otherKeys=['whistle-arrow.voyage.1','whistle-arrow.meta.1','whistle-arrow.random-trial.voyage.1','whistle-arrow.recall-trial.meta.1'];
+  for(const key of otherKeys)localStorage.setItem(key,'保留原数据');
+  expect(!$('#comparison-view').hidden && $('#compare-resume').hidden,'独立入口应直接显示配置');
+  let fights=0,hiveUses=0,mirrorUses=0;
+  for(const room of [13,regentRoom])for(const arrow of ['共振','静默'])for(const card of ['off','on'])for(const s of [0,1,2,3,4,5,6,7]){
+    $('#compare-room').value=String(room);$('#compare-arrow').value=arrow;$('#compare-arrow').onchange();
+    $('#compare-card').value=card;$('#compare-seed').value=String(s);$('#compare-start').click();
+    expect(phase==='play' && n===room && voyageArrow===arrow && seed===s && health===8 && p.hp===8,'开场未按配置准备');
+    expect(JSON.stringify(owned)===JSON.stringify(card==='on'?[3,5,17,comparisonCards[arrow]]:[3,5,17]),'对照底牌不同');
+    expect(readVoyage().state==='ready' && trialDraft===null,'独立单场存档应可读取');
+    if(s===0){
+      for(let step=0;step<240;step++)tick(simulationStep);
+      instruments.pause.click();instruments.panel.querySelector('[aria-controls="logbook"]').click();
+      expect($('#log-title').textContent==='箭型对照战报' && !$('#route-map').textContent,'暂停应显示本场统计');
+      instruments['log-close'].click();instruments.panel.querySelector('button:last-child').click();
+      const saved=readVoyage(),id=voyageId;expect(!$('#compare-resume').hidden,'可继续未结束的对照');
+      $('#compare-resume').click();expect(phase==='play' && t===saved.data.time && id===voyageId,'续场更换了时钟或场次');
+    }
+    if(room===13)flySweepBattle(arrow==='静默'?2:3);else flyMirrorBattle();
+    expect(phase==='end' && p.hp>0,'对照未通关 '+[room,arrow,card,s].join('/'));
+    const entry=readMeta().journal[0],r=entry.comparison;
+    expect(entry.id===voyageId && entry.earned===0 && !entry.trails.length && !pendingReward && readVoyage().state==='empty','单场结算或归档异常');
+    expect(validComparisonResult(r) && r.room===room && r.seconds===t && r.damage5===m.damage5,'对照统计与实战不同');
+    if(card==='off')expect(r.uses===0 && r.first===null,'未配专属不能计作触发');
+    if(card==='on' && room===13)expect(r.uses>0 && r.first!==null,'蜂群未观察到专属的实际触发');
+    if(r.uses>0){if(room===13)hiveUses++;else mirrorUses++;}
+    fights++;instruments.panel.querySelector('button:nth-child(2)').click();
+  }
+  expect($('#compare-rows').children.length===12,'回看应保留最近十二场');
+  let exported='';const originalDownload=downloadReportText;
+  try{downloadReportText=(file,text)=>{exported=file+'\n'+text;};$('#compare-export').click();}
+  finally{downloadReportText=originalDownload;}
+  expect(exported.includes('哨箭-箭型对照-') && exported.includes('无声折线触发') && exported.includes('前 5 秒伤害'),'导出缺少对照数据');
+  $('#compare-start').click();const firstId=voyageId,firstSeed=seed,firstBuild=JSON.stringify(owned);
+  p.hp=0;tick(simulationStep);expect(!readMeta().journal[0].won,'战败也应保存');
+  instruments.panel.querySelector('button').click();
+  expect(phase==='play' && voyageId!==firstId && seed===firstSeed && firstBuild===JSON.stringify(owned) && m.hurt===0 && t===0,'同配置重试未重置战场');
+  expect(otherKeys.every(key=>localStorage.getItem(key)==='保留原数据'),'单场试玩污染了其他入口');
+  const get=localStorage.getItem;
+  try{
+    localStorage.getItem=()=>{throw Error('storage unavailable');};
+    const last=voyageId;p.hp=0;tick(simulationStep);instruments.panel.querySelector('button:nth-child(2)').click();
+    expect(meta.journal[0].id===last && !$('#compare-export').disabled && saveIssue.includes('暂存'),'本地存储不可用时本页可回看与导出');
+  }finally{localStorage.getItem=get;}
+  return fights+' 场通过 · 两箭型 × 两场景 × 两配装 × 八种子\n装备专属并实际触发 · 蜂群 '+hiveUses+'/16，镜面议厅 '+mirrorUses+'/16。已检查暂停续玩、胜败归档、同配置重试和导出。';
+}

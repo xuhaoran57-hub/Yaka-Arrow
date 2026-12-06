@@ -3,6 +3,22 @@ let trialDraft=null;
 const trialSources=['舱室奖励','商店','隐藏商人','失真回波'];
 const trialNote=document.getElementById('trial-note');
 
+function validTrialDoor(row){
+  const count=n=>Number.isSafeInteger(n) && n>=0;
+  const build=ids=>Array.isArray(ids) && ids.length<=60 && ids.every(id=>playableModuleIds.has(id));
+  const key=id=>count(id) || id==='launch' || id==='warp';
+  return row && count(row.sector) && !!sectorPlans[row.sector] && (row.from===null || count(row.from)) &&
+    count(row.layer) && count(row.hp) && count(row.crystals) && count(row.echoes) && build(row.build) && Array.isArray(row.options) &&
+    row.options.length>=1 && row.options.length<=2 && row.options.every(o=>o && key(o.key) && Object.hasOwn(nodeKinds,o.kind) &&
+      (o.band===null || (count(o.band) && o.band<bands.length)) && (o.affix===null || eliteAffixes.includes(o.affix)) &&
+      (o.rule===null || challengeRules.includes(o.rule)) &&
+      typeof o.label==='string' && (o.threat===null || Object.hasOwn(doorThreats,o.threat))) &&
+    (row.chosen===null || row.options.some(o=>o.key===row.chosen)) &&
+    (row.battle===null || (row.battle && Number.isFinite(row.battle.seconds) && row.battle.seconds>=0 &&
+      count(row.battle.hurt) && typeof row.battle.won==='boolean' && typeof row.battle.reward==='string')) &&
+    (row.after===null || (row.after && count(row.after.hp) && count(row.after.crystals) && count(row.after.echoes) &&
+      build(row.after.gained) && build(row.after.removed)));
+}
 function loadTrialDraft(saved,partial=false){
   if(!trialMode)return null;
   const cardList=ids=>Array.isArray(ids) && ids.length<=3 && ids.every(id=>playableModuleIds.has(id));
@@ -10,10 +26,79 @@ function loadTrialDraft(saved,partial=false){
     Number.isInteger(row.layer) && row.layer>0 && typeof row.closed==='boolean' &&
     cardList(row.offered) && cardList(row.available) && row.available.every(id=>row.offered.includes(id)) &&
     cardList(row.picked) && row.picked.every(id=>row.available.includes(id));
-  if(saved && typeof saved.partial==='boolean' && Array.isArray(saved.offers) && saved.offers.every(validOffer)){
-    return {partial:saved.partial,offers:saved.offers,note:typeof saved.note==='string'?saved.note.slice(0,trialNote.maxLength):''};
+  const hasOffers=typeof saved?.partial==='boolean' && Array.isArray(saved.offers) && saved.offers.every(validOffer);
+  const hasDoors=Array.isArray(saved?.doors) && saved.doors.length<=25 && saved.doors.every(validTrialDoor);
+  return {partial:hasOffers?saved.partial:partial,offers:hasOffers?saved.offers:[],
+    note:typeof saved?.note==='string'?saved.note.slice(0,trialNote.maxLength):'',
+    doors:hasDoors?saved.doors:[],doorsPartial:hasDoors?Boolean(saved.doorsPartial):partial};
+}
+
+function recordTrialDoors(specs){
+  if(!trialDraft)return;
+  const last=trialDraft.doors.at(-1);
+  if(last && last.sector===sector && last.from===nodeId)return;
+  const options=specs.map(s=>{
+    const target=Number.isInteger(s.key)?chart.nodes[s.key]:null;
+    return {key:s.key,kind:s.kind,band:s.band??null,affix:target?.affix??null,rule:target?.rule??null,
+      threat:s.threat??null,label:[s.badge,s.title,s.status].filter(Boolean).join(' · ')};
+  });
+  trialDraft.doors.push({sector,from:nodeId,layer:currentNode()?.layer??0,hp:health,crystals,echoes:runEchoes,build:[...owned],
+    options,chosen:null,battle:null,after:null});
+}
+function chooseTrialDoor(key){
+  const row=trialDraft?.doors.at(-1);
+  if(row && row.sector===sector && row.from===nodeId && row.chosen===null && row.options.some(o=>o.key===key))row.chosen=key;
+}
+function trialArrival(){
+  const row=trialDraft?.doors.at(-1);
+  if(!row || row.chosen===null || row.sector+Number(row.chosen==='warp')!==sector)return null;
+  const target=Number.isInteger(row.chosen)?row.chosen:chart.start;
+  return target===nodeId?row:null;
+}
+function recordTrialBattle(won,reward){
+  const row=trialArrival();
+  if(!row)return;
+  row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
+  if(!won)finishTrialDoor();
+}
+function finishTrialDoor(){
+  const row=trialArrival();
+  if(!row)return;
+  const removed=[...row.build],gained=[];
+  for(const id of owned){
+    const index=removed.indexOf(id);
+    if(index<0)gained.push(id);else removed.splice(index,1);
   }
-  return {partial,offers:[],note:''};
+  row.after={hp:health,crystals,echoes:runEchoes,gained,removed};
+}
+function trialDoorText(){
+  const {doors,doorsPartial}=trialDraft;
+  const forks=doors.filter(d=>d.options.length===2 && d.chosen!==null);
+  const optional=forks.filter(d=>d.options.some(o=>o.threat) && d.options.some(o=>!o.threat));
+  const taken=optional.filter(d=>d.options.find(o=>o.key===d.chosen).threat);
+  const lines=['选门明细','已选择双门 '+forks.length+' 次，其中威胁可避开 '+optional.length+' 次，主动进入威胁 '+taken.length+' 次。'];
+  if(doorsPartial)lines.push('选门记录从本次续玩开始。');
+  for(const d of doors){
+    const place=d.from===null?'中转舱':sectorPlans[d.sector].name+' L'+d.layer;
+    const list=d.options.map((o,i)=>(d.options.length===2?['左','右'][i]+'门 · ':'')+o.label);
+    const picked=d.options.findIndex(o=>o.key===d.chosen);
+    lines.push(place+' · '+(list.length===1?'单门':'双门')+' · 体力 '+d.hp+' · 频晶 '+d.crystals,
+      list.join(' ｜ ')+' → '+(picked===-1?'待选':list.length===1?'已进入':'进入'+['左','右'][picked]+'门'));
+    if(picked===-1)continue;
+    const outcome=[];
+    if(d.battle){
+      outcome.push(d.battle.won?'清场':'战败',d.battle.seconds+' 秒','受击 '+d.battle.hurt+' 次');
+      if(d.battle.reward)outcome.push(d.battle.reward);
+    }
+    if(d.after){
+      const {gained,removed}=d.after;
+      if(gained.length)outcome.push('取得 '+gained.map(id=>moduleCatalog[id].name).join('、'));
+      if(removed.length)outcome.push('换出 '+removed.map(id=>moduleCatalog[id].name).join('、'));
+      outcome.push('结算体力 '+d.after.hp,'频晶 '+d.after.crystals,'本舱残响 +'+(d.after.echoes-d.echoes));
+    }
+    lines.push('进门后 · '+(outcome.join(' · ')||'进行中'));
+  }
+  return lines.join('\n');
 }
 
 function recordTrialOffer(source,offered,available=offered){
@@ -59,7 +144,7 @@ function trialDraftText(){
     '持有且尚未触发的传说　'+(inactive.map(label).join('、')||'无')
   ];
   if(partial)lines.push('本航次从续玩时开始记录牌面。');
-  lines.push('','选牌明细');
+  lines.push('',trialDoorText(),'','选牌明细');
   for(const row of offers){
     const names=row.offered.map(id=>label(id)+'（'+qualityNames[moduleCatalog[id].quality]+(row.available.includes(id)?'':'，当时不可选')+'）');
     const picked=row.picked.map(label).join('、') || (row.closed?'未选取':'待选');
@@ -93,13 +178,16 @@ trialNote.onchange=()=>{
 function trialSummary(draft,note){
   return draft+(note.trim()?'\n\n试玩者的收箭说明\n'+note.trim():'');
 }
-function downloadTrialReport(runSeed,id,draft,note,records){
-  const text=trialSummary(draft,note)+'\n\n战斗战报\n'+(records.join('\n')||'尚无战斗记录。');
+function downloadReportText(filename,text){
   const url=URL.createObjectURL(new Blob(['\uFEFF',text],{type:'text/plain;charset=utf-8'}));
   const link=document.createElement('a');
-  link.href=url;link.download='哨箭-试玩-'+runSeed+'-'+id+'.txt';
+  link.href=url;link.download=filename;
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function downloadTrialReport(runSeed,id,draft,note,records){
+  const text=trialSummary(draft,note)+'\n\n战斗战报\n'+(records.join('\n')||'尚无战斗记录。');
+  downloadReportText('哨箭-试玩-'+runSeed+'-'+id+'.txt',text);
 }
 document.getElementById('trial-export').onclick=()=>{
   if(trialDraft && !training)downloadTrialReport(seed,voyageId,trialDraftText(),trialDraft.note,logs);

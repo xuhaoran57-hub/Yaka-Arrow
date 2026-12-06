@@ -6,7 +6,7 @@ const focusButton=button=>button?.focus({preventScroll:true});
 function displayMenu(view){
   phase='menu';document.body.dataset.phase='menu';
   keys.clear();setBookOpen(false);
-  for(const page of [homeView,slotView,optionsView,journalView])page.hidden=page!==view;
+  for(const page of [homeView,slotView,optionsView,journalView,$('#comparison-view')])page.hidden=page!==view;
 }
 function savedPlace(data){
   const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data)),node=data.node===null?null:chart.nodes[data.node];
@@ -42,6 +42,7 @@ function refreshHome(){
   $('#slot-status').textContent=trial+(ready?'本机存档 · '+placeName(slot.data)+' · '+voyageProgress(slot.data):slotMessages[slot.state])+echoes;
 }
 function showMainMenu(focusId='menu-start'){
+  if(comparisonMode){showComparisonSetup();return;}
   fromPause=false;displayMenu(homeView);refreshHome();
   const target=document.getElementById(focusId);
   focusButton(target.disabled?$('#menu-start'):target);
@@ -158,7 +159,7 @@ document.addEventListener('keydown',event=>{
     event.preventDefault();event.stopPropagation();return;
   }
   if(homeView.hidden || !['ArrowUp','ArrowDown'].includes(event.key))return;
-  const choices=[...homeView.querySelectorAll('button:enabled')];
+  const choices=[...homeView.querySelectorAll('button:enabled,a[href]')];
   const direction=event.key==='ArrowDown'?1:-1;
   const current=choices.indexOf(document.activeElement);
   const next=current<0?(direction>0?0:choices.length-1):(current+direction+choices.length)%choices.length;
@@ -181,7 +182,8 @@ window.addEventListener('storage',event=>{
     Object.assign(outfit,readOutfit());if(phase==='wardrobe')showWardrobe();
   }
   if(phase!=='menu'||(event.key!==voyageKey&&event.key!==metaKey&&event.key!==null))return;
-  if(!homeView.hidden)refreshHome();
+  if(comparisonMode && !$('#comparison-view').hidden)showComparisonSetup(false);
+  else if(!homeView.hidden)refreshHome();
   else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed);
   else if(!journalView.hidden)showJournal();
 });

@@ -788,6 +788,29 @@ function runCombatRegressions() {
       }finally{rollStock=originalRoll;}
     }));
 
+    check('试玩门牌快照、改选、穿门读档、限时结算和旧档接续',()=>{
+      newRun(6);threatVersion=1;owned=[0];route=[chart.start,1];nodeId=1;setHealth(4);crystals=7;openExits();
+      if(!trialMode){equal('trialDraft' in readVoyage().data,false,'正式航次不写试玩门牌');return;}
+      const last=()=>trialDraft.doors.at(-1);
+      equal([last().chosen,last().hp,last().crystals,last().options.map(o=>o.threat)],[null,4,7,['限时',null]],'门打开时记录两个实际门牌和资源');
+      equal(last().options.map(o=>o.kind),['battle','event'],'保留候选门型以便按类型汇总');
+      equal(trialDoorText().includes('结果未知'),true,'保留未知事件的公开线索');
+      const lastCount=trialDraft.doors.length;
+      hallDoors[1].button.click();writeVoyage();const openSlot=readVoyage();restoreVoyage(openSlot);
+      equal([trialDraft.doors.length,last().chosen],[lastCount,null],'尚在自动走门时可读回或改选');
+      hallDoors[0].button.click();arrive();restoreVoyage(readVoyage());
+      equal([last().chosen,last().battle,trialDoorText().includes('主动进入威胁 1 次')],[3,null,true],'只记实际进入的门');
+      t=61;hurt();finish();const settled=readVoyage();equal(settled.state,'ready','待领奖的战报可读');
+      restoreVoyage(settled);const decision=last();
+      equal([decision.battle.seconds,decision.battle.hurt,decision.battle.won,decision.battle.reward.includes('普通舱奖励')],[61,1,true,true],'选中的门带回超时奖励、用时和有效受击');
+      panelButtons()[0].click();equal([decision.after.hp,decision.after.crystals,decision.after.echoes-decision.echoes],[3,9,5],'领奖后记录离舱资源');
+      equal(trialDoorText().includes('取得 '+moduleCatalog[owned.at(-1)].name),true,'门记录关联实领模块');
+      const old=JSON.parse(openSlot.raw);delete old.trialDraft.doors;delete old.trialDraft.doorsPartial;old.trialDraft.note='原说明';
+      restoreVoyage(savedSlot(JSON.stringify(old)));
+      equal([trialDraft.partial,trialDraft.doorsPartial,trialDraft.note,trialDraft.doors.length],[false,true,'原说明',1],'旧档保留选牌数据，从当前可见门牌开始记录');
+      hallDoors[1].button.click();arrive();
+      equal(trialDoorText().includes('威胁可避开 1 次，主动进入威胁 0 次'),true,'避开威胁也进入分母');
+    });
     check('事件：失真回波、航标与回声探路', () => withExampleChart(() => {
       newRun(runSeed);
       route=[chart.start];nodeId=chart.start;
@@ -1350,6 +1373,7 @@ function runCombatRegressions() {
           equal([readMeta().journal[0].id,readMeta().journal.length,readMeta().journal[0].won],[id,i+1,false],'战败结算后自动归档');
           equal([readMeta().journal[0].stats.fights,readMeta().journal[0].grade],[1,'C'],'已结束的战斗只结算一次，并保存当次评级');
           if(trialDraft){
+            equal(['选门明细','单门','出航','战败'].every(s=>readMeta().journal[0].trialText.includes(s)),true,'已结算战报保留实际穿门和战败结果');
             trialNote.value='两靶对齐';trialNote.dispatchEvent(new Event('input'));trialNote.dispatchEvent(new Event('change'));
             equal(readMeta().journal[0].trialNote,'两靶对齐','结算页追加的试玩说明进入本趟历史');
           }

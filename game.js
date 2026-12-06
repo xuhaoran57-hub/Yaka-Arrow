@@ -26,11 +26,11 @@ function requestNewVoyage(runSeed=trialMode==='recall'?29:crypto.getRandomValues
  else if(!knowsTraining() && !meta.echoes && !meta.unlocked.length)startTraining(runSeed);
  else newRun(runSeed);
 }
-function newRun(s){
+function newRun(s,comparison){
  rememberTraining();
  claimVoyageSlot();
  seed=s;rng=s;health=6;elapsed=0;owned=[];logs=[];
- $('#records').textContent='';startVoyage();
+ $('#records').textContent='';startVoyage(comparison);
 }
 function spawn(type,x,y,delay=.8,atSource=false){
  if(!atSource && !training && n!==carrierRoom && dist(p,{x,y})<2){x=x<8?14:2;if(dist(p,{x,y})<2)y=y<5?8:2}
@@ -156,8 +156,10 @@ function finish(){
  }
  logs.push(report);
  $('#records').innerText=logs.join('\n');
- if(!won){bossPhase=boss?.boss?boss.phase:0;endVoyage(false);return;}
+ if(comparisonMode){finishComparison(won);return;}
+ if(!won){recordTrialBattle(false,null);bossPhase=boss?.boss?boss.phase:0;endVoyage(false);return;}
  pendingReward=encounterReward();
+ recordTrialBattle(true,pendingReward);
  // A manual recall can land the final blow between two simulation steps.
  if(arrowBursts.some(burst=>burst.kind==='shatter' && t-burst.at<=simulationStep+1e-9)){
   clearTimeLeft=clearSlowMotion;
@@ -385,6 +387,7 @@ function hitReturningEnemies(fromX, fromY, arrow=a) {
 
 function recordModuleUse(id){
  if(m.firstUse && m.firstUse[id]===undefined)m.firstUse[id]=t;
+ if(comparisonMode && id===comparisonCards[voyageArrow])m.comparisonUses=(m.comparisonUses??0)+1;
 }
 function playLegend(id,enemy,detail=''){
  recordModuleUse(id);
@@ -1007,7 +1010,7 @@ function showPause(){
   [training?'继续训练':'继续游戏',()=>{activateScene();draw();}],
   ['查看战报',()=>setBookOpen(true),{controls:'logbook'}],
   ['设置',()=>openOptions(true),{controls:'menu-options'}],
-  training?[trainingSkip.textContent,leaveTraining]:['保存并返回主菜单',()=>leaveVoyage()]
+  training?[trainingSkip.textContent,leaveTraining]:[comparisonMode?'保存并返回对照设置':'保存并返回主菜单',()=>leaveVoyage()]
  ]);
  draw();
  if(document.hasFocus())instruments.panel.querySelector('button').focus({preventScroll:true});

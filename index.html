@@ -26,7 +26,23 @@
         <button class="menu-button" id="menu-journal" type="button"><i class="icon-journal" aria-hidden="true"></i>航海日志</button>
         <button class="menu-button" id="menu-settings" type="button"><i class="icon-gear" aria-hidden="true"></i>设置</button>
       </nav>
+      <a id="menu-compare" class="trial-link" href="?trial=compare">箭型对照试玩</a>
       <p class="slot-status" id="slot-status" aria-live="polite"></p>
+    </section>
+    <section class="front-panel" id="comparison-view" aria-labelledby="comparison-title" hidden>
+      <div class="journal-heading"><h2 id="comparison-title">箭型对照试玩</h2><a class="trial-link" href="index.html">返回正式游戏</a></div>
+      <p>每场满体力出战，固定携带标频、扩幅和加压服。同一种子可重复挑战相同阵型。</p>
+      <div class="compare-fields">
+        <label>场景<select id="compare-room"><option value="13">蜂群卸载桥</option><option value="20">镜面议厅 · 执政官</option></select></label>
+        <label>箭型<select id="compare-arrow"><option>共振</option><option>静默</option></select></label>
+        <label>种子<select id="compare-seed"></select></label>
+        <label>专属模块<select id="compare-card"><option value="on"></option><option value="off">不装备专属</option></select></label>
+      </div>
+      <p id="compare-hint"></p>
+      <div class="compare-actions"><button class="menu-back" id="compare-start" type="button">开始试玩</button><button class="menu-back" id="compare-resume" type="button" hidden>继续上场</button></div>
+      <details id="compare-history" hidden><summary id="compare-history-title">最近的对照记录</summary>
+        <button class="menu-back" id="compare-export" type="button">导出对照记录</button><ol id="compare-rows"></ol>
+      </details>
     </section>
     <section class="front-panel" id="journal-view" aria-labelledby="journal-title" hidden>
       <div class="journal-heading"><h2 id="journal-title">航海日志</h2><button type="button" class="menu-back" id="journal-back">返回主菜单</button></div>
@@ -34,7 +50,7 @@
       <select id="journal-select"></select>
       <p id="journal-summary"></p>
       <p id="journal-build"></p><details id="journal-details"><summary>逐舱战报</summary><p id="journal-records"></p></details>
-      <details id="journal-trial" hidden><summary>试玩选牌记录</summary><button type="button" class="menu-back" id="journal-export">导出试玩战报</button><p id="journal-trial-text"></p></details>
+      <details id="journal-trial" hidden><summary>试玩选门与选牌记录</summary><button type="button" class="menu-back" id="journal-export">导出试玩战报</button><p id="journal-trial-text"></p></details>
       <div id="journal-map" class="route-map"></div>
     </section>
     <section class="front-panel" id="menu-slot" aria-labelledby="slot-title" hidden>
@@ -110,7 +126,7 @@
     <p id="training-report" hidden></p>
     <p id="voyage-stats" hidden></p>
     <details id="trial-report" hidden>
-      <summary>试玩选牌记录</summary>
+      <summary>试玩选门与选牌记录</summary>
       <label for="trial-note">当时为什么松手收箭？（选填）</label>
       <textarea id="trial-note" rows="2" maxlength="300"></textarea>
       <button type="button" class="action" id="trial-export">导出试玩战报</button>
@@ -128,6 +144,7 @@
 <script src="modules.js"></script>
 <script src="storage.js"></script>
 <script src="playtest.js"></script>
+<script src="comparison.js"></script>
 <script src="sound.js"></script>
 <script src="mirror-wall.js"></script>
 <script src="illustrated.js"></script>
