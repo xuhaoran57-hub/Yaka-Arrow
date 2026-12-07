@@ -121,8 +121,14 @@ const waves=[
   ]
 ];
 
-function planWave(room,index,cleared,mirrored=false,escortBerth=false){
-  const group=waves[room][index];
+function roomWaves(room,formation){
+  return room<templateRoomStart?waves[room]:sectorFormations[room-templateRoomStart][formation].waves;
+}
+function roomMirrored(seed,room){
+  return room>0 && room!==2 && ((Math.imul(seed^(room*2654435761),1597334677)>>>0)%65536)<32768;
+}
+function planWave(room,index,cleared,mirrored=false,escortBerth=false,formation){
+  const group=roomWaves(room,formation)[index];
   const base=(escortBerth && group.berthOpening) || (mirrored && group.mirroredOpening) || group.opening;
   if(!group.support || cleared<2)return {opening:base,reserve:[]};
 

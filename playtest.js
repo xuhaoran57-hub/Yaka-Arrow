@@ -26,7 +26,9 @@ function loadTrialDraft(saved,partial=false){
   const validOffer=row=>row && trialSources.includes(row.source) && Number.isInteger(row.sector) && sectorPlans[row.sector] &&
     Number.isInteger(row.layer) && row.layer>0 && typeof row.closed==='boolean' &&
     cardList(row.offered) && cardList(row.available) && row.available.every(id=>row.offered.includes(id)) &&
-    cardList(row.picked) && row.picked.every(id=>row.available.includes(id));
+    cardList(row.picked) && row.picked.every(id=>row.available.includes(id)) &&
+    (row.edit===undefined || (row.closed && ['reroll','banish'].includes(row.edit) && !row.picked.length &&
+      (row.edit!=='banish' || row.offered.includes(row.banished))));
   const hasOffers=typeof saved?.partial==='boolean' && Array.isArray(saved.offers) && saved.offers.every(validOffer);
   const hasDoors=Array.isArray(saved?.doors) && saved.doors.length<=25 && saved.doors.every(validTrialDoor);
   return {partial:hasOffers?saved.partial:partial,offers:hasOffers?saved.offers:[],
@@ -41,7 +43,7 @@ function recordTrialDoors(specs){
   const last=trialDraft.doors.at(-1);
   if(last && last.sector===sector && last.from===nodeId)return;
   const options=specs.map(s=>{
-    const target=Number.isInteger(s.key)?chart.nodes[s.key]:null;
+    const target=Number.isInteger(s.key) && s.kind!=='noise'?chart.nodes[s.key]:null;
     return {key:s.key,kind:s.kind,band:s.band??null,affix:target?.affix??null,rule:target?.rule??null,
       threat:s.threat??null,label:[s.badge,s.title,s.status].filter(Boolean).join(' · ')};
   });
@@ -161,7 +163,7 @@ function trialDraftText(){
   lines.push('',trialDoorText(),'','选牌明细');
   for(const row of offers){
     const names=row.offered.map(id=>label(id)+'（'+qualityNames[moduleCatalog[id].quality]+(row.available.includes(id)?'':'，当时不可选')+'）');
-    const picked=row.picked.map(label).join('、') || (row.closed?'未选取':'待选');
+    const picked=row.picked.map(label).join('、') || (row.edit==='reroll'?'重抽（2 频晶）':row.edit==='banish'?'放逐 '+label(row.banished)+'（4 频晶）':row.closed?'未选取':'待选');
     lines.push(sectorPlans[row.sector].name+' L'+row.layer+' · '+row.source+'　'+(names.join('、')||'无可展示模块')+' → '+picked);
   }
   if(!offers.length)lines.push('尚无牌面。');

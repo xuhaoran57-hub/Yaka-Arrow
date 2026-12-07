@@ -1,7 +1,7 @@
 // Random-playtest measurements stay in this browser and can be exported from the journal.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-07.1';
+const trialBuild='2026-12-07.4';
 const unsavedSample=new Map();
 let lastSampleDay;
 
@@ -50,7 +50,7 @@ function storeTrialRun(won){
     after:after && {hp:after.hp,crystals:after.crystals-crystals,echoes:after.echoes-echoes,
       gained:after.gained.map(id=>moduleCatalog[id].name)}
   }));
-  storeSample(key,{id:voyageId,build:trialDraft.build??null,seed,startedAt:trialDraft.startedAt,endedAt:typeof won==='boolean'?Date.now():null,
+  storeSample(key,{id:voyageId,build:trialDraft.build??null,seed,silenceLevel,arrow:voyageArrow,form:voyageForm,startedAt:trialDraft.startedAt,endedAt:typeof won==='boolean'?Date.now():null,
     doors,doorsPartial:trialDraft.doorsPartial,
     won:won??null,recalls,choices:{legendBeforeBoss,dualAvailable:available,dualPicked:picked,threatOffered:optional,threatTaken:taken}});
 }

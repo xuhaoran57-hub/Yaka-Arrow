@@ -1,6 +1,6 @@
 const homeView=$('#menu-home'), slotView=$('#menu-slot'), optionsView=$('#menu-options');
 const journalView=$('#journal-view'),journalSelect=$('#journal-select');
-let fromPause=false, slotAction='load', displayedSlot=null, replacementSeed;
+let fromPause=false,journalAtBase=false,slotAction='load',displayedSlot=null,replacementSeed,replacementDifficulty=0;
 const focusButton=button=>button?.focus({preventScroll:true});
 
 function displayMenu(view){
@@ -9,8 +9,8 @@ function displayMenu(view){
   for(const page of [homeView,slotView,optionsView,journalView,$('#comparison-view')])page.hidden=page!==view;
 }
 function savedPlace(data){
-  const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data)),node=data.node===null?null:chart.nodes[data.node];
-  return {chart,node,title:data.room>=0?names[data.room]:node?nodeTitle(node):'中转舱'};
+  const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data),data.roomVersion??0,data.silenceLevel??0),node=data.node===null?null:chart.nodes[data.node];
+  return {chart,node,title:roomTitle(data.room,node)};
 }
 function placeName(data){
   const {node,title}=savedPlace(data);
@@ -42,6 +42,7 @@ function refreshHome(){
   $('#slot-status').textContent=trial+(ready?'本机存档 · '+placeName(slot.data)+' · '+voyageProgress(slot.data):slotMessages[slot.state])+echoes;
 }
 function showMainMenu(focusId='menu-start'){
+  journalAtBase=false;
   if(comparisonMode){showComparisonSetup();return;}
   fromPause=false;displayMenu(homeView);refreshHome();
   const target=document.getElementById(focusId);
@@ -49,14 +50,16 @@ function showMainMenu(focusId='menu-start'){
 }
 function showJournal(){
   displayMenu(journalView);
+  $('#journal-back').textContent=journalAtBase?'返回中转舱':'返回主菜单';
+  $('#archive-status').textContent='';
   const selected=journalSelect.value,entries=((readMeta()??meta).journal??[]).filter(entry=>entry.trails.every((trail,i)=>{
-    const map=generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout);
+    const map=generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0);
     return trail.every((id,j)=>map.nodes[id] && (j?map.nodes[trail[j-1]].exits.includes(id):id===map.start));
   }));
   journalSelect.replaceChildren(...entries.map(entry=>{
     const option=document.createElement('option');option.value=entry.id;
     option.textContent=new Date(entry.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})+
-      ' · '+(entry.won?'返航':'战败')+' · '+entry.place+' · '+entry.arrow+'箭';
+      ' · '+(entry.won?'返航':'战败')+' · '+entry.place+' · '+equippedArrowName(entry.arrow,entry.form??0)+(entry.silenceLevel?' · 静默 '+entry.silenceLevel:'');
     return option;
   }));
   if(entries.some(e=>e.id===selected))journalSelect.value=selected;
@@ -73,15 +76,22 @@ function showJournal(){
     const rooms=entry.trails.reduce((n,trail)=>n+trail.length,0);
     const stats=entry.stats?voyageStatsText(entry.stats,entry.grade):'早期战报未记录整趟战斗统计';
     $('#journal-summary').textContent='第 '+rooms+' 舱 · '+entry.elapsed+' 秒 · 残响 +'+entry.earned+' · 种子 '+entry.seed+'\n'+stats;
-    host.innerHTML=entry.trails.map((trail,i)=>sectorDiagram(generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout),trail,true,trail.at(-1))).join('');
+    host.innerHTML=entry.trails.map((trail,i)=>sectorDiagram(generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0),trail,true,trail.at(-1))).join('');
   };
-  journalSelect.onchange();
+  journalSelect.onchange();renderArchive(entries);
   focusButton(entries.length?journalSelect:$('#journal-back'));
 }
 $('#menu-journal').onclick=showJournal;
-$('#journal-back').onclick=()=>showMainMenu('menu-journal');
-function showSlot(action,slot,runSeed){
-  slotAction=action;displayedSlot=slot.raw;replacementSeed=runSeed;
+$('#archive-open').onclick=()=>{
+  if(!archiveEnabled || phase!=='hub' || doorway?.kind!=='base' || hall.entering)return;
+  resetHallDoors();writeVoyage();journalAtBase=true;showJournal();
+};
+$('#journal-back').onclick=()=>{
+  if(!journalAtBase){showMainMenu('menu-journal');return;}
+  journalAtBase=false;activateScene();updateRoomHud();draw();focusButton($('#archive-open'));
+};
+function showSlot(action,slot,runSeed,difficulty=0){
+  slotAction=action;displayedSlot=slot.raw;replacementSeed=runSeed;replacementDifficulty=difficulty;
   displayMenu(slotView);
   const replace=action==='replace',ready=slot.state==='ready';
   $('#slot-title').textContent=replace?'开始新航次':'读取存档';
@@ -93,7 +103,8 @@ function showSlot(action,slot,runSeed){
   if(ready){
     const d=slot.data;
     const rows=[['保存位置',placeName(d)],['航次进度',voyageProgress(d)+' · 体力 '+d.pilot.hp+'/'+capacity(d.owned,d.voyageMirror??[])+' · 频晶 '+d.crystals],
-      ['箭型',(d.voyageArrow??'标准')+'箭'],['调音模块',d.owned.length?d.owned.length+' 件':'无'],['保存时间',new Date(d.savedAt).toLocaleString('zh-CN',{hour12:false})]];
+      ['箭型',equippedArrowName(d.voyageArrow??'标准',d.voyageForm??0)],['调音模块',d.owned.length?d.owned.length+' 件':'无'],['保存时间',new Date(d.savedAt).toLocaleString('zh-CN',{hour12:false})]];
+    if(d.silenceLevel)rows.push(['静默等级',d.silenceLevel]);
     for(const [label,value] of rows){
       const dt=document.createElement('dt'),dd=document.createElement('dd');
       dt.textContent=label;dd.textContent=value;summary.append(dt,dd);
@@ -106,8 +117,8 @@ $('#menu-training').onclick=()=>startTraining();
 $('#menu-load').onclick=()=>showSlot('load',readVoyage());
 $('#slot-accept').onclick=()=>{
   const slot=readVoyage();
-  if(slot.raw!==displayedSlot){showSlot(slotAction,slot,replacementSeed);return;}
-  if(slotAction==='replace')newRun(replacementSeed);
+  if(slot.raw!==displayedSlot){showSlot(slotAction,slot,replacementSeed,replacementDifficulty);return;}
+  if(slotAction==='replace')newRun(replacementSeed,undefined,replacementDifficulty);
   else if(!restoreVoyage(slot))showSlot('load',slot);
 };
 $('#slot-back').onclick=()=>showMainMenu(slotAction==='replace'?'menu-start':'menu-load');
@@ -167,6 +178,12 @@ document.addEventListener('keydown',event=>{
   event.preventDefault();
 },true);
 window.addEventListener('storage',event=>{
+  if(event.key===null){archiveFacts.clear();unsavedDiscoveries.clear();}
+  else if(event.key.startsWith(archivePrefix)){
+    const key=event.key.slice(archivePrefix.length);
+    if(event.newValue==='1')archiveFacts.add(key);else archiveFacts.delete(key);
+    if(phase==='menu' && !journalView.hidden)showJournal();
+  }
   if(event.key===heavyArrowKey || event.key===null){
     carrierVictory=event.key===heavyArrowKey && event.newValue==='1';
   }
@@ -174,7 +191,7 @@ window.addEventListener('storage',event=>{
   if(event.key===silentArrowKey || event.key===null)coreVictory=event.key===silentArrowKey && event.newValue==='1';
   if(phase==='smith' && [heavyArrowKey,twinArrowKey,silentArrowKey,catchKey,null].includes(event.key))showSmith();
   if(event.key===metaKey || event.key===null){
-    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[],mirror:[],journal:[]});
+    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[],mirror:[],journal:[],claimed:[]});
     if(phase==='tuning'){showTuning();draw();}
     if(phase==='mirror'){showMirror();draw();}
   }
@@ -184,7 +201,7 @@ window.addEventListener('storage',event=>{
   if(phase!=='menu'||(event.key!==voyageKey&&event.key!==metaKey&&event.key!==null))return;
   if(comparisonMode && !$('#comparison-view').hidden)showComparisonSetup(false);
   else if(!homeView.hidden)refreshHome();
-  else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed);
+  else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed,replacementDifficulty);
   else if(!journalView.hidden)showJournal();
 });
 showMainMenu();

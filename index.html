@@ -46,6 +46,11 @@
     </section>
     <section class="front-panel" id="journal-view" aria-labelledby="journal-title" hidden>
       <div class="journal-heading"><h2 id="journal-title">航海日志</h2><button type="button" class="menu-back" id="journal-back">返回主菜单</button></div>
+      <section id="journal-archive" aria-label="跨航次记录" hidden>
+        <details><summary id="story-count">航站拾遗</summary><p>轨道站失去了通讯。击破星区首领、换一支箭再出航，或听一位乘客讲完往事，都可能找回一段记录。</p><div id="archive-stories"></div></details>
+        <details><summary>遭遇图鉴</summary><label>类别 <select id="codex-kind"><option value="enemy">敌人与装置</option><option value="module">调音模块</option><option value="arrow">出航箭型</option><option value="phase">首领阶段</option></select></label> <small id="codex-count" aria-live="polite"></small><div id="archive-codex"></div></details>
+        <details><summary id="achievement-count">成就</summary><div id="archive-achievements"></div><p id="archive-status" role="status"></p></details>
+      </section>
       <label for="journal-select">最近结算的航次</label>
       <select id="journal-select"></select>
       <p id="journal-summary"></p>
@@ -111,6 +116,7 @@
       <button id="smith-open" type="button" hidden>箭匠</button>
       <button id="mirror-open" type="button" hidden>镜舱</button>
       <button id="wardrobe-open" type="button" hidden>衣柜</button>
+      <button id="archive-open" type="button" hidden>航海日志</button>
     </div>
     <aside id="sector-intel" role="status" hidden><canvas width="80" height="44" aria-hidden="true"></canvas><span></span></aside>
     <div id="room-doors" role="group" aria-label="选择下一扇门" hidden></div>
@@ -158,13 +164,19 @@
 <script src="atelier.js"></script>
 <script src="arrow-flight.js"></script>
 <script src="hud.js"></script>
+<script src="reward-preview.js"></script>
 <script src="doors.js"></script>
+<script src="room-templates.js"></script>
+<script src="room-terrain.js"></script>
 <script src="encounters.js"></script>
 <script src="voyage-map.js"></script>
+<script src="reward-actions.js"></script>
+<script src="progression.js"></script>
 <script src="voyage.js"></script>
 <script src="training.js"></script>
 <script src="game.js"></script>
 <script src="mobile.js"></script>
+<script src="archive-journal.js"></script>
 <script src="menu.js"></script>
 </body>
 </html>

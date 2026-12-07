@@ -5,6 +5,21 @@ const arrowTypes={
   共振:{jumpRadius:3,outDamage:2,speedScale:1,recallRadius:.6,recallDamage:2,description:'连跳半径 3 格，挂标时向周围 1.5 格内的敌人传一次标记。'},
   静默:{jumpRadius:0,outDamage:2,speedScale:1,recallRadius:.6,recallDamage:2,description:'朝首个目标直线贯穿，抵达舱壁后悬停，松手召回。'}
 };
+// Each alternate form overrides one rule of its arrow. Profiles are built once for the simulation.
+const arrowForms=Object.fromEntries(Object.entries({
+  标准:[{name:'长翎',description:'基础续跳半径从 4 格增至 5 格。',jumpRadius:5},
+    {name:'回环',description:'基础回程命中半径从 0.6 格增至 0.9 格。',recallRadius:.9}],
+  双生:[{name:'远应',description:'两支箭的基础续跳半径从 3 格增至 4 格。',jumpRadius:4},
+    {name:'齐鸣',description:'每支箭的基础去程伤害从 1 增至 2。',outDamage:2}],
+  重鸣:[{name:'轻轴',description:'飞行速度从标准箭的 70% 提至 85%。',speedScale:.85},
+    {name:'阔刃',description:'基础回程命中半径从 1.2 格增至 1.6 格。',recallRadius:1.6}],
+  共振:[{name:'传声',description:'挂标的传播半径从 1.5 格增至 2 格。',markReach:2},
+    {name:'余韵',description:'本箭写下和传播的标记多持续 1 秒。',markExtension:1}],
+  静默:[{name:'穿云',description:'直线贯穿的基础去程伤害从 2 增至 3。',outDamage:3},
+    {name:'归帆',description:'回程飞行速度提高 25%。',returnScale:1.25}]
+}).map(([type,variants])=>[type,[{...arrowTypes[type],name:'原型'},...variants.map(v=>({...arrowTypes[type],...v}))]]));
+function arrowProfile(type=voyageArrow,form=voyageForm){return arrowForms[type][form];}
+function equippedArrowName(type=voyageArrow,form=voyageForm){return type+'箭'+(form?' · '+arrowProfile(type,form).name:'');}
 function silentEndpoint(origin,heading){
   const dx=Math.cos(heading),dy=Math.sin(heading);
   const tx=Math.abs(dx)<1e-9?Infinity:((dx>0?15.92:.08)-origin.x)/dx;
@@ -12,14 +27,15 @@ function silentEndpoint(origin,heading){
   const distance=Math.max(0,Math.min(tx,ty));
   return deckPoint(origin.x+distance*dx,origin.y+distance*dy);
 }
-function recallRadius(modules=owned,type=voyageArrow,targets=a?.recallTargets?.size??0){
+function recallRadius(modules=owned,type=voyageArrow,targets=a?.recallTargets?.size??0,form=voyageForm){
   const extra=modules.includes(moduleEffects.wideTrack)?Math.min(3,targets)*.25:0;
-  return arrowTypes[type].recallRadius+(modules.includes(5)?.5:0)+extra;
+  return arrowProfile(type,form).recallRadius+(modules.includes(5)?.5:0)+extra;
 }
 function recallSpeed(arrow=a){
   const quick=arrow.state==='back'?arrow.quick:has(8)&&fast>t;
   const ballast=arrow.state==='back'?arrow.ballast:has(moduleEffects.ballast);
-  return (quick?24:12)*arrowTypes[voyageArrow].speedScale*(1+.25*level(14))*(ballast?1.25:1);
+  const profile=arrowProfile();
+  return (quick?24:12)*profile.speedScale*(profile.returnScale??1)*(1+.25*level(14))*(ballast?1.25:1)*(ventVelocity()?1.5:1);
 }
 
 // Control points stay aboard the deck, even on a U-turn at the hull.
@@ -75,6 +91,8 @@ function measuredBend(arrow,target,near,far){
 function flyArrow(target,distance,dt,wall=null,arrow=a) {
   const x=arrow.x, y=arrow.y;
   let bend=arrow.bend;
+  const suction=ventVelocity();
+  if(suction)bend=arrow.bend=null;
   // Large jumps include the boss changing stations. Reacquire from the current tangent.
   if(bend&&dist(target,bend.end)>1.5)bend=arrow.bend=makeArrowBend(arrow,target);
   let arrived;
@@ -90,6 +108,14 @@ function flyArrow(target,distance,dt,wall=null,arrow=a) {
   }else{
     arrived=move(arrow,target,distance)
   }
+  if(suction && !arrived)arrow.x=deckPoint(arrow.x+suction*dt,arrow.y).x;
+  const plate=arrow.state==='out' && roomTerrain.length && plateContact({x,y},arrow);
+  if(plate){
+    arrow.x=plate.x;arrow.y=plate.y;arrow.goal=null;arrow.bend=null;arrived=false;
+    if(arrow.silentEnd)arrow.silentEnd=plate.end;
+    else arrow.plateEnd=plate.end;
+    arrowImpact(arrow,'echo',arrow);
+  }
   if(wall){
     const entry=wallEntry({x,y},arrow,wall);
     if(entry!==null){
@@ -103,6 +129,7 @@ function flyArrow(target,distance,dt,wall=null,arrow=a) {
     arrow.heading=Math.atan2(arrow.y-y,arrow.x-x);
     recordArrowWake(x,y,dt,arrived,arrow)
   }
+  if(plate)arrow.heading=plate.heading;
   return arrived
 }
 function chargeFromPillars(from,to,arrow=a){

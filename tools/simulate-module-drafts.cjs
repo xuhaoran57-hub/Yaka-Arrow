@@ -7,9 +7,9 @@ function loadRules(){
   for(const file of ['modules.js','voyage-map.js']){
     vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),env,{filename:file});
   }
-  return vm.runInContext('({moduleCatalog,currentPoolVersion,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart,sectorPlans,threatFor})',env);
+  return vm.runInContext('({moduleCatalog,currentPoolVersion,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,voyageDraftTier,drawModules,drawStock,drawDistortions,generateChart,sectorPlans,threatFor})',env);
 }
-const {moduleCatalog:fullPool,currentPoolVersion,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,drawModules,drawStock,drawDistortions,generateChart,threatFor}=loadRules();
+const {moduleCatalog:fullPool,currentPoolVersion,sectorCards,tuningIds,dockUnlocks,moduleRoots,dualLegendCombos,voyageDraftTier,drawModules,drawStock,drawDistortions,generateChart,threatFor}=loadRules();
 const sectorPools=new Map(),poolVersions=new Map();
 function voyageDeck(arrow,tunings,version){
   const pools=[0,1,2,3].map(sector=>sectorCards(sector,tunings,arrow,version));
@@ -57,9 +57,9 @@ function routeFor(seed,full=false,dockLayout=2,coreLayout,toFinale=false){
   if(route.length!==(full || toFinale?25:coreLayout===2?23:coreLayout===1?17:dockLayout===1?10:15))throw Error('航线节点数异常');
   return route;
 }
-function runVoyage(route,seed,arrow,policy,finalPool){
+function runVoyage(route,seed,arrow,policy,finalPool,expanded=false){
   const draw=randomStream(seed),picks=randomStream(seed^0x173896b7);
-  const build=[],history={screens:0,seenLegendary:false};
+  const build=[],history={screens:0,seenLegendary:false,version:expanded?1:0};
   const playable=finalPool!==fullPool, normal=playable?'normal':'fullNormal',elite=playable?'elite':'fullElite';
   const exclusive=Object.fromEntries(finalPool.filter(card=>card.arrow===arrow).map(card=>[card.id,{seen:0,taken:0,source:''}]));
   let firstStarOffer=0,firstStars=0,firstWide=0;
@@ -101,7 +101,8 @@ function runVoyage(route,seed,arrow,policy,finalPool){
     pairs.forEach((pair,i)=>{if(!firstPairs[i] && pair.every(card=>build.includes(card)))firstPairs[i]=step;});
   }
   function deal(source,node,step){
-    const options=drawModules(pool,build,source,draw,history,node.band,arrow);
+    const tier=playable?voyageDraftTier(source,expanded):source;
+    const options=drawModules(pool,build,tier,draw,history,node.band,arrow);
     see(options,step);freeDraws++;
     if(source!=='roots' && source!=='prep')history.screens++;
     if(options.some(id=>fullPool[id].quality==='legendary')){
@@ -127,7 +128,7 @@ function runVoyage(route,seed,arrow,policy,finalPool){
         crystals+=2;deal(build.length?(threat?'threat':normal):'roots',node,step);break;
       }
       case 'elite': crystals+=node.layer<4?5:4;deal(elite,node,step);break;
-      case 'challenge': crystals+=3;deal(playable?'elite':'challenge',node,step);break;
+      case 'challenge': crystals+=3;deal('challenge',node,step);break;
       case 'prep':
         if(playable && sector===0)deal('prep',node,step);
         if(playable && sector===3)deal('boss',node,step);
@@ -205,7 +206,7 @@ function results(samples){
     单系集齐航次数:samples.filter(s=>s.completeBand).length,单系集齐百分比:percent(samples.filter(s=>s.completeBand).length)};
 }
 const samples=Object.fromEntries(policies.map(key=>[key,[]]));
-const playableSamples={},outerSamples=[],outerDualPicks=[];
+const playableSamples={},currentRewards={},outerSamples=[],outerDualPicks=[];
 for(let sample=0;sample<count;sample++){
   // Spread nearby sample indices across 32-bit RNG states, including the first draw.
   const seed=Math.imul(sample,0x9e3779b1)>>>0;
@@ -221,6 +222,7 @@ for(let sample=0;sample<count;sample++){
       const version=poolVersions.get(pool);
       const key=trail.length+'舱'+pool.length+'张·'+(version>=3?'v'+version+'·':'')+(arrow && (arrow!=='重鸣' || version>=3)?arrow+'箭·':'')+policy;
       (playableSamples[key]??=[]).push(runVoyage(trail,seed,arrow??'标准',policy,pool));
+      if(version===currentPoolVersion && trail===complete)(currentRewards[key]??=[]).push(runVoyage(trail,seed,arrow,policy,pool,true));
     }
   }
 }
@@ -232,4 +234,5 @@ report.外环试玩={航次数:count,通关节点:7,平均免费选卡屏数:res
   首领前拿到双频百分比:outerRate(outerSamples,s=>s.firstDual>0),任一单系集齐五张百分比:outerRate(outerSamples,s=>s.completeBand),
   双频优先时首领前拿到双频百分比:outerRate(outerDualPicks,s=>s.firstDual>0)};
 report.航线对照=Object.fromEntries(Object.entries(playableSamples).map(([key,list])=>[key,results(list)]));
+report.新航次免费选卡=Object.fromEntries(Object.entries(currentRewards).map(([key,list])=>[key,results(list)]));
 console.log(JSON.stringify(report,null,2));

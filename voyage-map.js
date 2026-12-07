@@ -1,6 +1,7 @@
 // Sector charts are layered routes in the spirit of Slay the Spire, but the player never
 // sees them: each finished chamber only opens the one or two doors that lead onwards.
 const nodeKinds={
+  noise:{label:'杂波',short:'？',door:6,signal:'#c2bcca'},
   warp:{label:'跃迁',short:'跃',door:8,signal:'#b3e1ff'},
   battle:{label:'战斗',short:'战',door:0,signal:'#8ff7d4'},
   elite:{label:'精英',short:'精',door:1,signal:'#ffca78'},
@@ -14,6 +15,7 @@ const nodeKinds={
 };
 // 7×7 plaque glyphs drawn above each door. Battle doors show a band lamp instead.
 const doorIcons={
+  noise:['.X..XX.','XX...X.','...XX..','.X..X.X','X..X...','..X..XX','.XX.X..'],
   warp:['..XXX..','.X...X.','X..X..X','X.XXX.X','X..X..X','.X...X.','..XXX..'],
   elite:['X.....X','.X...X.','..X.X..','...X...','..X.X..','.X...X.','X.....X'],
   boss:['..XXX..','.X...X.','X..X..X','X.XXX.X','X..X..X','.X...X.','..XXX..'],
@@ -41,7 +43,9 @@ const sectorPlans=[{
   weights:[['battle',40],['elite',18],['event',15],['shop',10],['repair',9],['challenge',8]],
   openingRoom:19,openingBand:1,battleRooms:[21,22,19],eliteRooms:[23],bossRoom:20,bossName:'镜面执政官'
 },{name:'终局',width:1,bossRoom:9,bossName:'静默核心'}];
-const eliteAffixes=['加固','迅捷','召集'];
+const originalAffixes=['加固','迅捷','召集'];
+const eliteAffixes=[...originalAffixes,'共鸣','静默'];
+const eliteTactics={共鸣:'共鸣精英被击破时，3 格内的敌人各得 2 点护盾。',静默:'在精英的 1.5 格静默圈外续跳，圈内可直接发箭或收箭。'};
 const eventStories=['失真回波','求救信号','沉默的乘客','截获航标'];
 const challengeRules=['限时','无伤'];
 const challengeTime=45;
@@ -76,8 +80,35 @@ function shuffledBy(rand,items){
   for(let i=items.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[items[i],items[j]]=[items[j],items[i]]}
   return items;
 }
-function generateChart(seed,sector=0,dockLayout=2,coreLayout=2){
-  const plan=sectorPlans[sector];
+function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence=0){
+  const map=baseChart(seed,sector,dockLayout,coreLayout,silence);
+  if(!version || sector===finaleSector || (sector===1 && dockLayout===1) || (sector===2 && coreLayout===1))return map;
+  if(silence>=10){
+    const candidates=map.nodes.filter(node=>node.layer>1 && node.layer<map.steps-1);
+    const shuffled=shuffledBy(chartRandom(seed^0xabd3147,sector,0),candidates);
+    for(const node of shuffled.slice(0,2))node.scrambled=true;
+  }
+  const authored=new Set();
+  for(const node of map.nodes){
+    const roll=chartRandom(seed^0x713ac40b,sector,node.id);
+    const eventFight=node.type==='event' && (node.event.kind==='ambush' || (node.event.kind==='story' && node.event.story===1));
+    if(!eventFight && !['elite','battle','challenge'].includes(node.type))continue;
+    if(node.type==='elite')node.affix=eliteAffixes[Math.floor(roll()*eliteAffixes.length)];
+    const signature=node.type+'-'+node.room;
+    const fixed=node.layer===1 || (sector===1 && node.layer===2);
+    const compose=!fixed && (eventFight || node.type==='challenge' || node.room===7 || authored.has(signature) ||
+      (sector===0 && node.type==='battle' && roll()<.65));
+    if(compose){
+      const fight=eventFight?node.event:node;
+      fight.room=templateRoomStart+sector;
+      fight.formation=Math.floor(roll()*sectorFormations[sector].length);
+      fight.terrain=Math.floor(roll()*sectorTerrains[sector].length);
+    }else authored.add(signature);
+  }
+  return map;
+}
+function baseChart(seed,sector,dockLayout,coreLayout,silence){
+  const plan=silence>=14?{...sectorPlans[sector],singleElite:true}:sectorPlans[sector];
   if(sector===finaleSector)return finaleChart();
   if(sector===2 && coreLayout===1)return coreTrialChart(sector);
   const berths=plan.fixedBerths?shipyardBerths(seed,sector):null;
@@ -91,7 +122,7 @@ function generateChart(seed,sector=0,dockLayout=2,coreLayout=2){
 function shipyardBerths(seed,sector){
   const rand=chartRandom(seed,sector,0),eliteId=rand()<.5?1:2;
   const band=Math.floor(rand()*bands.length);
-  const affix=eliteAffixes[Math.floor(rand()*eliteAffixes.length)];
+  const affix=originalAffixes[Math.floor(rand()*originalAffixes.length)];
   return [1,2].map(id=>id===eliteId?{type:'elite',room:15,affix}:{type:'battle',room:14,band});
 }
 // Old saves already in the dock keep their original doors all the way to settlement.
@@ -175,6 +206,7 @@ function buildChart(plan,rand,sector,berths){
     }
   }
   const chart=finishChart(nodes,sector);
+  if(plan.singleElite)chart.singleElite=true;
   // Every route needs at least one supply stop; convert a plain chamber where that fits.
   for(let guard=0;guard<12;guard++){
     const dry=chartRoutes(chart).find(route=>!route.some(id=>supplyKinds.has(byId(id).type)));
@@ -194,8 +226,7 @@ function buildChart(plan,rand,sector,berths){
 function fits(node,type,byId,plan){
   const parents=node.parents.map(byId),children=node.exits.map(byId);
   if((type==='elite'||type==='challenge')&&node.layer<plan.eliteFrom)return false;
-  // An elite is never the only way forward, and two elites never follow each other.
-  if(type==='elite'&&parents.some(parent=>parent.exits.length<2||parent.type==='elite'))return false;
+  if(type==='elite'&&parents.some(parent=>(!plan.singleElite && parent.exits.length<2)||parent.type==='elite'))return false;
   if(type==='elite'&&children.some(child=>child.type==='elite'))return false;
   if(supplyKinds.has(type)&&[...parents,...children].some(other=>supplyKinds.has(other.type)))return false;
   if(type==='repair'&&node.layer===plan.randomLayers+1)return false;
@@ -227,7 +258,7 @@ function dressNode(node,type,rand,plan,byId){
     traits.band=pick(free);traits.room=freshRoom(plan.battleRooms);
   }else if(type==='elite'){
     traits.room=freshRoom(plan.eliteRooms);
-    if(traits.room>=10)traits.affix=pick(eliteAffixes);
+    if(traits.room>=10)traits.affix=pick(originalAffixes);
   }else if(type==='challenge'){
     traits.room=freshRoom(plan.battleRooms);traits.rule=pick(challengeRules);
   }else if(type==='event'){
@@ -290,7 +321,7 @@ function chartProblems(chart){
     if(node.layer<lastRandom&&node.exits.some(id=>Math.abs(byId(id).col-node.col)>1))problems.push('节点 '+node.id+' 跨列连线');
     if(node.layer===lastRandom&&(node.exits.length!==1||node.exits[0]!==chart.prep))problems.push('节点 '+node.id+' 应只通往整备');
     if((node.type==='elite'||node.type==='challenge')&&node.layer<plan.eliteFrom)problems.push('节点 '+node.id+' 过早');
-    if(node.type==='elite'&&parents.some(parent=>parent.exits.length<2))problems.push('单门通向精英 '+node.id);
+    if(!chart.singleElite && node.type==='elite'&&parents.some(parent=>parent.exits.length<2))problems.push('单门通向精英 '+node.id);
     if(supplyKinds.has(node.type)&&parents.some(parent=>supplyKinds.has(parent.type)))problems.push('补给相邻 '+node.id);
     if(node.type==='repair'&&node.layer===lastRandom)problems.push('整备前修理 '+node.id);
     if(node.exits.length===2){
@@ -350,6 +381,7 @@ function exampleChart(sector=0,seed=0){
   return finishChart(nodes,sector);
 }
 function nodeTitle(node){
+  if(node.formation!==undefined)return sectorFormations[node.room-templateRoomStart][node.formation].name;
   switch(node.type){
     case 'event':return '信号异常';
     case 'shop':return '流动商人';
@@ -357,6 +389,11 @@ function nodeTitle(node){
     case 'prep':return node.title??'整备舱';
     default:return names[node.room];
   }
+}
+function roomTitle(room,node){
+  const fight=node?.type==='event'?node.event:node;
+  if(room>=templateRoomStart && fight?.room===room)return sectorFormations[room-templateRoomStart][fight.formation].name;
+  return room>=0?names[room]:node?nodeTitle(node):'中转舱';
 }
 function doorDetails(node){
   switch(node.type){
@@ -366,12 +403,17 @@ function doorDetails(node){
     case 'event':return '结果未知';
     case 'shop':return '用频晶购买';
     case 'repair':return '回复或强化';
-    case 'challenge':return (node.rule==='限时'?'限时 '+challengeTime+' 秒':'无伤通过')+' · 稀有奖励';
+    case 'challenge':return (node.rule==='限时'?'限时 '+challengeTime+' 秒':'无伤通过')+(rewardHistory.version===1?' · 传说优先':' · 稀有奖励');
     case 'prep':return '首领前最后一站';
   }
   return '';
 }
 function doorHint(node){
+  if(node.terrain!==undefined){
+    const terrain=sectorTerrains[node.room-templateRoomStart][node.terrain];
+    return doorDetails(node)+' · '+terrain[0]+'。'+(eliteTactics[node.affix]??terrain[1]);
+  }
+  if(eliteTactics[node.affix])return eliteTactics[node.affix];
   switch(node.type){
     case 'battle':return '普通舱室，奖励偏向'+bands[node.band].name+'。';
     case 'elite':return '精英'+(node.affix?'（'+node.affix+'）':'')+'带护卫，击破后得稀有模块和频晶。';

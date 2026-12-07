@@ -923,7 +923,8 @@ function runCombatRegressions() {
       room(12,0,'elite',{affix:'召集'});inv=Infinity;
       const bees=()=>es.filter(e=>e.type===0).length,before=bees();
       seconds(5.5);
-      equal(bees(),before+2,'召集：四秒后带来两只侦察蜂');
+      equal(bees(),before+(roomVersion?0:2),'首轮召集依航次版本计时');
+      if(roomVersion){seconds(4);equal(bees(),before+2,'召集进场八秒后带来两只侦察蜂');}
     });
 
     check('首领：二阶段、清弹与破绽', () => {
@@ -946,6 +947,7 @@ function runCombatRegressions() {
 
     check('旧 v2 首领奖励只领取一次，四十残响随航次跃迁',()=>{
       newRun(runSeed);
+      rewardHistory=newRewardHistory();
       route=chartRoutes(chart)[0].slice(0,-1);nodeId=route.at(-1);
       runEchoes=13;
       const balance=meta.echoes;
@@ -1022,8 +1024,10 @@ function runCombatRegressions() {
         {seed:9,path:[0,2,4,8,10,11,12],picks:[3,'shop',6,14,27,24],pair:[24,27]}
       ];
       for(const fixture of fixtures){
-        newRun(fixture.seed);hallDoors[0].button.click();arrive();
-        voyagePoolVersion=2;threatVersion=0; // Published 53-card routes.
+        newRun(fixture.seed);
+        roomVersion=0;chart=voyageChart(0);rewardHistory=newRewardHistory();
+        hallDoors[0].button.click();arrive();
+        voyagePoolVersion=2;threatVersion=0; // Published 53-card routes and their original reward odds.
         for(const [step,pick] of fixture.picks.entries()){
           equal(nodeId,fixture.path[step],'已穿过本层正确的门');
           if(phase==='play'){
@@ -1316,7 +1320,7 @@ function runCombatRegressions() {
         if(kind==='静默场')equal([inSilenceField({x:11,y:5}),inSilenceField({x:11.1,y:5})],[true,false],'静默范围三格');
         if(kind==='精英随行')equal(es.filter(e=>e.elite==='加固' && e.ward===1).length,1,'额外精英有护盾');
         if(kind==='增援加倍'){
-          const base=planWave(n,0,encounter.density,mirror).reserve;
+          const base=planWave(n,0,encounter.density,mirror,false,encounter.formation).reserve;
           equal(waveReserve.length,2*Math.max(1,base.length),'候场数量加倍');
           const count=es.length,total=waveReserve.length;deployWaveReserve();equal(es.length,count+total,'后援实际进场');
         }
@@ -1619,7 +1623,7 @@ function runCombatRegressions() {
     });
 
     check('双炉错时蓄力、独立打断与读档后的增援',()=>{
-      newRun(runSeed);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(seed,sector);
+      newRun(runSeed);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
       const node=chart.nodes.find(n=>n.room===18 && n.type==='battle');
       const trail=chartRoutes(chart).find(trail=>trail.includes(node.id));route=trail.slice(0,trail.indexOf(node.id));
       owned=[6];enterNode(node.id);
@@ -1866,10 +1870,11 @@ function runCombatRegressions() {
       equal(turret.x,mirrorWallAt(t,wallEnemyMargin).left,'牵引炮台同样止于墙面');
     });
 
-    function boardShipyard(s,arrow='标准',build=[]){
+    function boardShipyard(s,arrow='标准',build=[],legacy=false){
       newRun(s);voyageArrow=arrow;
+      if(legacy)roomVersion=0;
       if(arrow==='静默' || arrow==='共振')voyagePoolVersion=currentPoolVersion;
-      completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(seed,sector);
+      completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
       owned=[...build];route=[chart.start];nodeId=chart.start;
     }
     function enterTetherBerth(arrow='标准',build=[]){
@@ -1941,7 +1946,7 @@ function runCombatRegressions() {
       const old=savedSlot(JSON.stringify(legacy));equal(old.state,'ready','旧版已入泊位的战斗可读');restoreVoyage(old);
       equal(es.map(e=>e.type),[7,0,0,1],'旧档保持当时的两只侦察蜂');
       for(const [s,id,kind] of [[0,7,'battle'],[4,13,'challenge'],[7,3,'ambush'],[13,13,'distress']]){
-        boardShipyard(s);
+        boardShipyard(s,'标准',[],true);
         const path=chartRoutes(chart).find(trail=>trail.includes(id));route=path.slice(0,path.indexOf(id));
         enterNode(id);if(currentNode().type==='event')fightHere(kind);
         equal([n,encounter.type,encounter.layer>2,es.filter(e=>e.type===0).length,es.some(e=>e.type===tetherType)],
@@ -2061,7 +2066,7 @@ function runCombatRegressions() {
 
     function enterFreight(arrow='标准'){
       // Both seeds produce a regular freight battle, on opposite sides of the deck.
-      boardShipyard(runSeed?3:0,arrow);
+      boardShipyard(runSeed?3:0,arrow,[],true);
       const node=chart.nodes.find(v=>v.type==='battle' && v.room===freightRoom && !threatFor(v,seed,sector,threatVersion));
       const path=chartRoutes(chart).find(trail=>trail.includes(node.id));
       route=path.slice(0,path.indexOf(node.id));enterNode(node.id);syncClock();
@@ -2780,8 +2785,8 @@ function runCombatRegressions() {
       equal([has(53),crystals,pendingReward.stock[index].sold],[true,0,true],'购入后续档保留价格和已售标记');
       equal([canTakeModule(moduleCatalog[20],[53]),canTakeModule(moduleCatalog[53],[20])],[false,false],'失真静默与换位双向互斥');
 
-      launchVoyage();owned=[3];standardExclusives=false;
-      pendingReward={kind:'module',options:offerModules('normal'),note:'舱室已清'};phase='end';showReward();writeVoyage();
+      launchVoyage();owned=[3];standardExclusives=false;rewardHistory=newRewardHistory();
+      pendingReward=moduleReward('normal','舱室已清');phase='end';showReward();writeVoyage();
       const old=JSON.parse(readVoyage().raw);delete old.standardExclusives;
       const expected=pulls();const slot=savedSlot(JSON.stringify(old));equal(slot.state,'ready','旧版待选牌面可读');restoreVoyage(slot);
       equal([pendingReward.options,rng,pulls()],[old.reward.options,old.rng,expected],'旧档牌面与后续奖励、商店随机序列保留');

@@ -78,7 +78,7 @@ const legendGlyphs={
   47:['0000010','0000111','0101010','1110000','0100010','0010111','0001010'],
   51:['0011000','0001100','0011000','0110000','0011100','0000110','0001100']
 };
-function renderModuleCard(button,card){
+function renderModuleCard(button,card,options){
   const label=document.createElement('small');
   const bandNames=card.roots.map(id=>moduleCatalog[id].name);
   label.textContent=qualityNames[card.quality]+' · '+(card.arrow?card.arrow+'箭专属':bandNames.join('＋')||(card.kind==='distortion'?'失真':'通用'));
@@ -98,11 +98,29 @@ function renderModuleCard(button,card){
   button.dataset.module=card.id;button.dataset.quality=card.quality;
   button.classList.add('module-card');button.append(label,icon,title,description);
   const [pair]=combosWith(card.id,owned);
-  if(pair){
-    const combo=document.createElement('small');combo.className='combo';combo.textContent=pair[2];button.append(combo);
+  let comboText=pair?.[2];
+  if(rewardHistory.version===1 && phase==='end'){
+    if(card.kind==='basic' && has(card.id))title.textContent=card.name+' · '+level(card.id)+' → '+(level(card.id)+1)+' 级';
+    if(card.kind==='root' && !has(card.id)){
+      const open=voyagePool().filter(c=>c.kind==='dual' && c.roots.includes(card.id) && canTakeModule(c,[...owned,card.id],poolArrow()));
+      if(open.length)comboText='可解锁双频模块「'+open.map(c=>c.name).join('」「')+'」。';
+    }
+    const tags=[options.fresh?'新':'',card.kind==='dual' || comboText?'联动':'',options.locked?'已锁定':''].filter(Boolean);
+    if(tags.length){
+      const flags=document.createElement('small');flags.className='card-flags';flags.textContent=tags.join(' · ');label.append(' ',flags);
+    }
+    if(options.locked)button.dataset.locked='true';
+    const band=bands.find(b=>b.root===card.roots[0]);
+    button.style.setProperty('--card-band',band?.color??'#9bbac5');
+    const stat=document.createElement('small');stat.className='card-stat';stat.textContent=rewardMagnitude(card);button.append(stat);
+    attachCardDemo(button,icon,card);
+  }
+  if(comboText){
+    const combo=document.createElement('small');combo.className='combo';combo.textContent=comboText;button.append(combo);
   }
 }
 function panel(message,actions=[]) {
+  stopCardDemo?.();
   document.body.dataset.phase=phase;
   doorLayer.inert=phase!=='hub';
   const pause=instruments.pause;
@@ -116,7 +134,7 @@ function panel(message,actions=[]) {
   for (const [label,action,options={}] of actions) {
     const button=document.createElement('button'); button.className='action'; button.type='button';
     const split=label.indexOf('　');
-    if(options.card)renderModuleCard(button,options.card);
+    if(options.card)renderModuleCard(button,options.card,options);
     else if (split<0) button.textContent=label;
     else {
       const description=document.createElement('span'); description.textContent=label.slice(split+1);
@@ -139,14 +157,14 @@ function updateRoomHud() {
   doorLayer.hidden=!inHall;
   playCanvas.setAttribute('aria-label',inHall?'舱门已开启，使用方向键或摇杆走进舱门，也可以选中舱门前往':'使用 WASD 或方向键移动，按住空格发箭，松开召回');
   if(arenaElement)arenaElement.setAttribute('aria-label',inHall?(doorway.kind==='base'?'中转舱':'舱室出口'):'战场');
-  const title=n>=0?names[n]:node?nodeTitle(node):'中转舱';
+  const title=activeRoomTitle();
   pixelLabel('room',training?'训练舱':sector===2?'内核·'+title:sector===1?'船坞·'+title:sector===finaleSector && n>=0?'终局·'+title:title);
   const progress=node && chartProgress(chart,node);
   pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:comparisonMode?'对照':progress?progress.step+'/'+progress.total:'');
   instruments.cast.setAttribute('aria-label',inHall?'进入附近舱门':'按住发箭，松开召回');
   pixelLabel('life-caption','体力');
   const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
-  hudText('build',(training?'标准':voyageArrow)+'箭 · 调音模块　'+(modules.join(' / ')||'无'));
+  hudText('build',equippedArrowName()+' · 调音模块　'+(modules.join(' / ')||'无'));
 }
 const arrowCues={hand:'按住发箭',out:'松开召回',wait:'悬停收箭',held:'松手硬拽',back:'哨箭返航'};
 const sectorIntel=document.getElementById('sector-intel'),intelHome=sectorIntel.parentNode;
@@ -206,6 +224,8 @@ function updateBattleHud() {
   const atBase=doorway?.kind==='base';
   hudText('crystals',atBase?'残响 '+meta.echoes:'频晶 '+crystals);
   for(const facility of Object.keys(baseFacilities))instruments[facility+'-open'].hidden=!atBase || phase!=='hub';
+  document.getElementById('archive-open').hidden=!archiveEnabled || !atBase || phase!=='hub';
+  if(atBase)hudText('mirror-open',silenceLevel?'镜舱 · 静默 '+silenceLevel:'镜舱');
   if(atBase)hudText('smith-open',voyageArrow==='标准'?'箭匠':'箭匠 · '+voyageArrow+'箭');
   instruments.crystals.hidden=!!training || Object.hasOwn(baseFacilities,phase);
   instruments.frequency.hidden=!!doorway || n<0 || phase==='end';
@@ -238,11 +258,11 @@ function updateBattleHud() {
   const chargingFurnace=n===18 && es.find(e=>e.type===7 && e.hp>0 && e.charge);
   const lead=chargingFurnace || es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8))) ||
     es.find(e=>e.hp>0 && e.spawn<=t && (e.type===beaconType || e.type===hiveType || e.type===catcherType || e.type===jammerType || e.type===tetherType || e.type===reflectorType || e.type===mirrorMachineType));
-  let label=lead?(lead.elite?lead.elite+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+waves[n].length;
+  let label=lead?(lead.elite?lead.elite+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+roomWaves(n,encounter?.formation).length;
   if(n===18 && lead?.type===7)label=(lead.x<8?'左炉':'右炉')+(lead.charge?' · '+lead.action:'装配台');
   if(lead?.type===mirrorMachineType && lead.replay)label+=t<lead.replay.start?' · 即将重放':' · 重放中';
-  const value=lead?Math.max(0,lead.hp):es.reduce((count,e)=>count+Number(e.hp>0),waiting);
-  const total=lead?lead.maxHp:es.length+waiting;
+  const value=lead?Math.max(0,lead.hp):es.reduce((count,e)=>count+Number(e.hp>0 && !e.relayPost),waiting);
+  const total=lead?lead.maxHp:es.reduce((count,e)=>count+Number(!e.relayPost),waiting);
   instruments.encounter.dataset.phases=lead?.boss?'2':'';
   updateTargetMeter(label,value,total,Boolean(lead),lead?label+'体力':'本舱敌机存量（含待援）');
 }

@@ -140,13 +140,36 @@ function drawDistortions(pool,build,rand){
 
 // Each roll sets the highest quality of the entire offer. The other slots can
 // introduce a second root or support the current build, without duplicating a card.
-function drawModules(pool,build,source,rand,history,band=null,arrow='标准'){
+function voyageDraftTier(tier,expanded){
+  if(expanded)return ({normal:'fullNormal',elite:'fullElite',threat:'fullThreat'})[tier]??tier;
+  return tier==='challenge'?'elite':tier;
+}
+function fitsOffer(card,chosen,build){
+  if(chosen.includes(card))return false;
+  if(card.quality==='legendary' && chosen.some(c=>c.quality==='legendary'))return false;
+  return !(card.kind==='basic' && build.includes(card.id) && chosen.some(c=>c.kind==='basic' && build.includes(c.id)));
+}
+function pickOfferCard(options,chosen,build,quality,rand,band,prefer,avoid=[]){
+  const grades={legendary:['legendary','rare','common'],rare:['rare','common'],common:['common']};
+  for(const grade of grades[quality]){
+    let choices=options.filter(card=>card.quality===grade && fitsOffer(card,chosen,build));
+    if(!choices.length)continue;
+    const fresh=choices.filter(card=>!avoid.includes(card.id));
+    if(fresh.length)choices=fresh;
+    const preferred=prefer?choices.filter(prefer):[];
+    if(preferred.length)choices=preferred;
+    const weighted=choices.concat(choices.filter(card=>card.roots.includes(moduleRoots[band])));
+    return weighted[Math.floor(rand()*weighted.length)];
+  }
+}
+function drawModules(pool,build,source,rand,history,band=null,arrow='标准',previous=[],locked=null){
   if(source==='roots')return [...moduleRoots];
-  const options=moduleOptions(pool,build,arrow), chosen=[];
+  const options=moduleOptions(pool,build,arrow),chosen=locked===null?[]:[moduleCatalog[locked]];
   const roll=rand();
   let gold=.12, silver=.28;
   if(source==='fullNormal'){gold=.05;silver=.25;}
   if(source==='threat'){gold+=silver;silver=1-gold;}
+  if(source==='fullThreat'){gold=.30;silver=.70;}
   if(source==='fullElite'){gold=.20;silver=.80;}
   if(source==='elite' || source==='boss'){gold=.30;silver=1-gold;}
   if(source==='rescue' || source==='prep'){gold=.20;silver=.80;}
@@ -154,18 +177,9 @@ function drawModules(pool,build,source,rand,history,band=null,arrow='标准'){
   if(source==='challenge'){gold=1;silver=0;}
   const peak=roll<gold?'legendary':roll<gold+silver?'rare':'common';
   function take(quality,prefer){
-    const grades={legendary:['legendary','rare','common'],rare:['rare','common'],common:['common']};
-    for(const grade of grades[quality]){
-      let choices=options.filter(card=>card.quality===grade && !chosen.includes(card) &&
-        !(card.kind==='basic' && build.includes(card.id) && chosen.some(c=>c.kind==='basic' && build.includes(c.id))));
-      if(!choices.length)continue;
-      const preferred=prefer?choices.filter(prefer):[];
-      if(preferred.length)choices=preferred;
-      const root=moduleRoots[band];
-      const weighted=choices.concat(choices.filter(card=>card.roots.includes(root)));
-      chosen.push(weighted[Math.floor(rand()*weighted.length)]);
-      return;
-    }
+    if(chosen.length===3)return;
+    const card=pickOfferCard(options,chosen,build,quality,rand,band,prefer,previous);
+    if(card)chosen.push(card);
   }
   take(peak);
   const offerRoot=history.screens===0 && moduleRoots.filter(id=>build.includes(id)).length===1 &&
@@ -174,6 +188,17 @@ function drawModules(pool,build,source,rand,history,band=null,arrow='标准'){
   if(offerRoot)take('common',card=>card.kind==='root');
   else take(sideQuality(),card=>card.roots.some(id=>build.includes(id)));
   take(sideQuality(),card=>card.kind==='root' || !card.roots.length);
+  if(history.version===1){
+    while(chosen.length<3){
+      const card=pickOfferCard(options,chosen,build,'legendary',rand,band,null,previous);
+      if(!card)break;
+      chosen.push(card);
+    }
+  }
+  if(locked!==null){
+    const pinned=chosen.shift();
+    chosen.splice(previous.indexOf(locked),0,pinned);
+  }
   return chosen.map(card=>card.id);
 }
 

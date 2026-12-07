@@ -50,8 +50,8 @@ function unpackArrow(stored,enemies) {
 }
 function captureVoyage() {
   const stage=doorway?'hub':pendingReward?'reward':'battle';
-  const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,voyageStats:{...voyageStats},
-    sector,dockLayout,coreLayout,threatVersion,voyageTunings,voyageMirror,voyageArrow,voyagePerfect,standardExclusives,voyagePoolVersion,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
+  const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,voyageStats:{...voyageStats},silenceLevel,sectorClean,
+    sector,dockLayout,coreLayout,roomVersion,threatVersion,voyageTunings,voyageMirror,voyageArrow,voyageForm,voyagePerfect,standardExclusives,voyagePoolVersion,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
   if(trialDraft)data.trialDraft=trialDraft;
   if(stage==='hub'){
     data.hall={target:hall.target?.key??null,entering:hall.entering?.key??null,entryTime:hall.entryTime};
@@ -78,7 +78,8 @@ function savedCoreLayout(data){
 }
 function recoverArrowUnlocks(data){
   const outerReceipt=data.stage==='hub' || (data.stage==='reward' && ['module','notice'].includes(data.reward.kind));
-  const pastOuter=data.sector>0 || (outerReceipt && data.room===sectorPlans[0].bossRoom && data.node===generateChart(data.seed,0).boss);
+  const pastOuter=data.sector>0 || (outerReceipt && data.room===sectorPlans[0].bossRoom &&
+    data.node===generateChart(data.seed,0,savedDockLayout(data),savedCoreLayout(data),data.roomVersion??0,data.silenceLevel??0).boss);
   if((pastOuter || data.voyageArrow==='双生') && !knowsTwinArrow())rememberOuterVictory();
   const pastCarrier=data.sector>=2 || (data.sector===1 && data.room===carrierRoom && data.stage!=='battle');
   if((pastCarrier || data.voyageArrow==='重鸣') && !knowsHeavyArrow())rememberCarrierVictory();
@@ -109,27 +110,39 @@ function validVoyage(data) {
     !point(data.pilot) || typeof data.facingLeft!=='boolean')return false;
   if(!validMirror(data.voyageMirror??[]))return false;
   if(data.voyageStats!==undefined && !validVoyageStats(data.voyageStats))return false;
-  if(![0,1].includes(data.threatVersion??0))return false;
+  const versionedRooms=data.roomVersion??0,composed=data.room>=templateRoomStart;
+  const silence=data.silenceLevel??0;
+  const form=data.voyageForm??0;
+  if(!index(form,arrowForms[type].length) || !validSilence(silence) || ((silence>0 || form>0) && (!archiveEnabled || versionedRooms!==1)) ||
+    (data.sectorClean!==undefined && typeof data.sectorClean!=='boolean'))return false;
+  if(![0,1].includes(data.threatVersion??0) || ![0,1].includes(versionedRooms))return false;
   const maxHp=capacity(data.owned,data.voyageMirror??[]);
   const history=data.rewardHistory;
+  const distinct=(ids,limit,test)=>list(ids,limit,test) && new Set(ids).size===ids.length;
   if(history!==undefined && (!history || !uint(history.screens) || typeof history.seenLegendary!=='boolean' ||
     typeof history.prepClaimed!=='boolean' || !list(history.activated,cards.filter(c=>c.quality==='legendary').length,id=>playableModuleIds.has(id) && inPoolVersion(id,version) && moduleCatalog[id].quality==='legendary') ||
     new Set(history.activated).size!==history.activated.length))return false;
+  if(history?.version!==undefined && history.version!==1)return false;
+  if(history?.version===1 && (!distinct(history.seen,cards.length,allowed) ||
+    !distinct(history.banished,cards.length,id=>history.seen.includes(id))))return false;
+  if(history?.version!==1 && (history?.seen!==undefined || history?.banished!==undefined))return false;
   if(!between(data.health,1,maxHp) || !between(data.pilot.hp,1,maxHp))return false;
-  if(data.room>=galleryRoom && data.sector!==2)return false;
+  if(composed?(versionedRooms!==1 || data.room!==templateRoomStart+data.sector):data.room>=galleryRoom && data.sector!==2)return false;
   // The route has to follow the hidden chart, door by door, from the sector entrance.
   if(data.dockLayout!==undefined && ![1,2].includes(data.dockLayout))return false;
   if(data.coreLayout!==undefined && ![1,2].includes(data.coreLayout))return false;
-  const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data));
+  const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence);
   const validRoute=(map,trail)=>list(trail,map.steps,(id,i)=>index(id,map.nodes.length) &&
     (i===0?id===map.start:map.nodes[trail[i-1]].exits.includes(id)));
   if(!validRoute(chart,data.route))return false;
   const prior=data.completedRoutes===undefined?[]:data.completedRoutes;
   if(!Array.isArray(prior) || prior.length!==data.sector || !prior.every((trail,i)=>{
-    const previous=generateChart(data.seed,i,savedDockLayout(data),savedCoreLayout(data));
+    const previous=generateChart(data.seed,i,savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence);
     return validRoute(previous,trail) && previous.boss!==null && trail.at(-1)===previous.boss;
   }))return false;
   const node=data.route.length?chart.nodes[data.route.at(-1)]:null;
+  const fight=node?.type==='event'?node.event:node;
+  if((composed || node?.formation!==undefined) && data.room!==fight?.room)return false;
   if(data.sector>=2 && savedDockLayout(data)!==2)return false;
   if(data.sector===finaleSector && savedCoreLayout(data)!==2)return false;
   if(data.node!==(node?node.id:null) || (data.sector>0 && !node))return false;
@@ -144,24 +157,35 @@ function validVoyage(data) {
     if(data.encounter && data.encounter.layer!==node.layer)return false;
   }
   const validEncounter=e=>e && ['battle','elite','challenge','boss','ambush','distress'].includes(e.type) &&
+    e.formation===fight?.formation && e.terrain===fight?.terrain &&
+    (!composed || (e.layer===node.layer && (node.type==='event'?e.type===(fight.kind==='ambush'?'ambush':'distress'):e.type===node.type) && e.affix===(node.affix??null))) &&
     (e.threat==null || (e.type==='battle' && e.threat===threatFor(node,data.seed,data.sector,data.threatVersion))) &&
-    between(e.layer,1,chart.steps) && (e.affix===null||eliteAffixes.includes(e.affix)) &&
+    between(e.layer,1,chart.steps) && (e.affix===null||(versionedRooms?eliteAffixes:originalAffixes).includes(e.affix)) &&
     (e.rule===null||challengeRules.includes(e.rule)) && (e.band===null||index(e.band,bands.length)) &&
     between(e.density,0,Math.max(12,prior.reduce((sum,trail)=>sum+trail.length,chart.steps-1))) && Number.isFinite(e.hpScale) && e.hpScale>0 && e.hpScale<=3;
   const validChoice=c=>{
     if(!c || typeof c!=='object')return false;
+    const visible=c.kind==='shop' && Array.isArray(c.stock)?c.stock.map(item=>item?.id):c.options;
+    if(c.fresh!==undefined && (history?.version!==1 || !Array.isArray(visible) ||
+      !distinct(c.fresh,3,id=>visible.includes(id) && history.seen.includes(id))))return false;
+    const available=id=>allowed(id) && !history?.banished?.includes(id);
     switch(c.kind){
-      case 'module':return list(c.options,3,allowed) && (c.note===undefined||typeof c.note==='string') &&
+      case 'module':return distinct(c.options,3,available) && (c.note===undefined||typeof c.note==='string') &&
+        (history?.version===1 ? (Array.isArray(c.fresh) && c.options.every(id=>history.seen.includes(id)) &&
+          rewardTiers.includes(c.tier) && (c.band===null || index(c.band,bands.length)) &&
+          (c.tier!=='roots' || (c.options.length===3 && moduleRoots.every((id,i)=>c.options[i]===id)))) : c.tier===undefined) &&
+        (c.locked===undefined || (c.tier && c.tier!=='roots' && c.options.includes(c.locked))) &&
         (c.final===undefined||(c.final===true&&node.type==='boss')) &&
         (c.next===undefined||(c.next==='prep'&&node.type==='prep'));
       case 'notice':return typeof c.text==='string' && (c.final===undefined||(c.final===true&&node.type==='boss'));
       case 'shop':return (node.type==='shop'||node.type==='event') && typeof c.healed==='boolean' && (c.merchant===undefined||c.merchant===true) &&
-        list(c.stock,3,item=>item && allowed(item.id) && between(item.price,1,20) && typeof item.sold==='boolean');
+        list(c.stock,3,item=>item && available(item.id) && between(item.price,1,20) && typeof item.sold==='boolean');
       case 'repair':case 'prep':return node.type===c.kind;
       case 'upgrade':return c.back===node.type && ['repair','prep'].includes(c.back);
-      case 'retune':return c.back==='prep' && node.type==='prep' && (c.from===undefined||playableModuleIds.has(c.from));
+      case 'retune':return c.back==='prep' && node.type==='prep' && (c.from===undefined||data.owned.includes(c.from));
       case 'story':return node.type==='event' && index(c.story,eventStories.length) &&
-        (c.options===undefined || (c.story===0 && list(c.options,2,id=>playableModuleIds.has(id) &&
+        (c.fragment===undefined || (c.story===2 && index(c.fragment,loreLines.length))) &&
+        (c.options===undefined || (c.story===0 && list(c.options,2,id=>(history?.version===1?available(id):playableModuleIds.has(id)) &&
           moduleCatalog[id].kind==='distortion' && canTakeModule(moduleCatalog[id],data.owned)) && new Set(c.options).size===c.options.length));
       case 'ambush':case 'crate':return node.type==='event';
     }
@@ -184,7 +208,8 @@ function validVoyage(data) {
   }
   if(data.stage!=='battle' || !validEncounter(data.encounter) || !index(data.room,names.length))return false;
   const b=data.battle;
-  if(!b || !between(b.wave,1,waves[data.room].length) || typeof b.mirror!=='boolean' ||
+  const groups=roomWaves(data.room,data.encounter.formation);
+  if(!b || !between(b.wave,1,groups.length) || typeof b.mirror!=='boolean' || (composed && b.mirror!==roomMirrored(data.seed,data.room)) ||
     ![b.inv,b.fast,b.remainder,b.endEffectTime].every(positive) || !b.metrics ||
     !['hurt','fire','active','back','passive','returnActive','boosts','breaks'].every(k=>uint(b.metrics[k])) ||
     (b.metrics.system!==undefined && !uint(b.metrics.system)) ||
@@ -219,21 +244,28 @@ function validVoyage(data) {
       (e.aftermarks===undefined||list(e.aftermarks,128,(at,i)=>positive(at) && at>=data.time-1e-8 && at<=data.time+.4+1e-8 && (!i || at>=e.aftermarks[i-1]))) &&
       (e.rests===undefined||(data.owned.includes(moduleEffects.rest) && list(e.rests,512,(at,i)=>positive(at) &&
         at>=data.time-1e-8 && at<=data.time+2+1e-8 && (!i || at>=e.rests[i-1])))) &&
-      (e.type!==hiveType || data.room===hatcheryRoom || data.room===lockdownRoom) &&
-      (e.type!==beaconType || data.room===beaconRoom || data.room===lockdownRoom) &&
+      (e.elite===undefined || (versionedRooms?eliteAffixes:originalAffixes).includes(e.elite)) &&
+      (e.silenceWing===undefined || (e.silenceWing===true && silence>=3 && e.type===0 && !e.bay && !e.elite && !e.boss)) &&
+      (e.resonanceShield===undefined || (versionedRooms===1 && !e.prism && !e.pillar && positive(e.resonanceShield))) &&
+      (e.type!==hiveType || data.room===hatcheryRoom || data.room===lockdownRoom || (composed && data.sector===2)) &&
+      (e.type!==beaconType || data.room===beaconRoom || data.room===lockdownRoom || (composed && data.sector===2)) &&
       (e.type!==catcherType || (data.sector===2 && data.room===galleryRoom)) &&
       (e.type!==jammerType || (data.sector===1 && data.room===freightRoom)) &&
       (e.type!==reflectorType || (data.sector===1 && data.room===reflectorRoom)) &&
       (e.shieldDown===undefined || (e.type===reflectorType && e.shieldDown===true && data.owned.includes(18))) &&
       (e.pillar===undefined || (data.sector===finaleSector && between(e.pillar,1,2))) &&
       (e.rangAt===undefined || (e.pillar && positive(e.rangAt) && e.rangAt>=e.spawn && e.rangAt<=data.time)) &&
-      ((e.type!==regentType && e.prism===undefined) || data.room===regentRoom) &&
+      (e.relayPost===undefined || (composed && e.relayPost===true && e.prism===true && e.type===9 && e.spawn===0 && e.hp===1 && e.maxHp===1)) &&
+      ((e.type!==regentType && (e.prism===undefined || e.relayPost)) || data.room===regentRoom) &&
       ((e.type!==carrierType && e.bay===undefined) || data.room===carrierRoom)) ||
     !list(b.shots,256,e=>point(e)&&Number.isFinite(e.angle)&&positive(e.speed)) ||
     !list(b.fx,256,e=>point(e)&&typeof e.msg==='string'&&positive(e.end)) ||
     !list(b.wake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))) ||
     !list(b.bursts,24,e=>point(e)&&Number.isFinite(e.at)&&Number.isFinite(e.heading) &&
       (!['splitRay','starRay'].includes(e.kind)||(Number.isFinite(e.fromX)&&Number.isFinite(e.fromY)))))return false;
+  const tiles=composed?terrainElements(data.sector,data.encounter.terrain,b.mirror):[];
+  const posts=b.enemies.filter(e=>e.relayPost),anchors=tiles.filter(tile=>tile.kind==='relay');
+  if(posts.length!==anchors.length || !anchors.every(anchor=>posts.some(e=>e.x===anchor.x && e.y===anchor.y)))return false;
   const machines=b.enemies.filter(e=>e.type===mirrorMachineType);
   function validMirrorPath(path,minimum){
     return Array.isArray(path) && path.length>=minimum && path.length<=8192 &&
@@ -249,28 +281,32 @@ function validVoyage(data) {
       typeof echo.hit!=='boolean' || segmentDistance(echo,echo.path[echo.index-1],echo.path[echo.index])>1e-7)return false;
   }
   const tethered=b.enemies.filter(e=>e.type===tetherType);
+  const wings=b.enemies.filter(e=>e.silenceWing);
+  if(wings.length>b.wave)return false;
+  const echoSalvo=action=>silence>=8 && action==='回声齐射';
   if(tethered.length && (tethered.length!==2 || !isEscortBerth(data.sector,data.room,node)))return false;
   if(data.room===carrierRoom){
     const ships=b.enemies.filter(e=>e.type===carrierType),ship=ships[0];
     if(data.sector!==1 || node.type!=='boss' || ships.length!==1 || !ship.boss || ship.hp<=0 ||
        ship.maxHp!==carrierHealth || !between(ship.phase,1,2) || !uint(ship.turn) || !positive(ship.immune) ||
        typeof ship.charge!=='boolean' || (ship.shieldUntil!==undefined && !positive(ship.shieldUntil)) ||
-       (ship.charge && (!['装配','扇射'].includes(ship.action) || !positive(ship.until) || ship.interruptible!==(ship.action==='装配'))))return false;
-    const bees=b.enemies.filter(e=>e!==ship),occupied=bees.filter(e=>e.hp>0).map(e=>e.bay);
+       (ship.charge && ((!['装配','扇射'].includes(ship.action) && !echoSalvo(ship.action)) || !positive(ship.until) ||
+         ship.interruptible!==(ship.action==='装配' || echoSalvo(ship.action)))))return false;
+    const bees=b.enemies.filter(e=>e!==ship && !e.silenceWing),occupied=bees.filter(e=>e.hp>0).map(e=>e.bay);
     if(bees.some(e=>e.boss || e.type!==0 || !carrierBees.some(member=>member[3]===e.bay)) ||
        new Set(occupied).size!==occupied.length)return false;
   }
   if(data.room===regentRoom){
     const ruler=b.enemies.find(e=>e.type===regentType),prism=b.enemies.find(e=>e.prism===true);
     const guard=b.enemies.find(e=>e.type===2);
-    if(b.enemies.length!==3 || !guard || guard.boss || guard.prism!==undefined || guard.maxHp!==12 || !ruler?.boss || ruler.prism!==undefined ||
+    if(b.enemies.length-wings.length!==3 || !guard || guard.boss || guard.prism!==undefined || guard.maxHp!==12 || !ruler?.boss || ruler.prism!==undefined ||
        !prism || prism.boss || prism.type!==9 || prism.hp!==1 || prism.maxHp!==1 ||
        ruler.x!==8 || ruler.y!==5.05 || prism.x!==(b.mirror?16-8.55:8.55) || prism.y!==2.72 ||
        ruler.maxHp!==regentHealth || ruler.hp<=0 || ruler.hp>regentHealth || ruler.phase!==(ruler.hp<=regentHealth/2?2:1) ||
        typeof ruler.charge!=='boolean' || !uint(ruler.turn) || !positive(ruler.immune) ||
        (ruler.phase===1?ruler.shieldUntil!==undefined:!positive(ruler.shieldUntil) || ruler.shieldUntil<wallShiftTime || ruler.shieldUntil>data.time+wallShiftTime+1e-8) ||
        (ruler.shieldFlash!==undefined && !positive(ruler.shieldFlash)) ||
-       (ruler.charge && (!['点射','扇射','重炮'].includes(ruler.action) || !positive(ruler.until))))return false;
+       (ruler.charge && ((!['点射','扇射','重炮'].includes(ruler.action) && !echoSalvo(ruler.action)) || !positive(ruler.until))))return false;
   }
   if(data.sector===finaleSector){
     const cores=b.enemies.filter(e=>e.type===8),core=cores[0];
@@ -279,7 +315,8 @@ function validVoyage(data) {
       core.x!==(core.phase===1?8:coreStationX(b.mirror)) || core.y!==(core.phase===1?5:3.2) ||
       typeof core.charge!=='boolean' || !uint(core.turn) || !positive(core.immune) ||
       (core.phase===1?core.shieldUntil!==undefined:!positive(core.shieldUntil) || core.shieldUntil>data.time+1.5+1e-8) ||
-      (core.charge && (!['重炮','扫射'].includes(core.action) || core.interruptible!==(core.action==='重炮') || !positive(core.until))))return false;
+      (core.charge && ((!['重炮','扫射'].includes(core.action) && !echoSalvo(core.action)) ||
+        core.interruptible!==(core.action==='重炮' || echoSalvo(core.action)) || !positive(core.until))))return false;
     const pillars=b.enemies.filter(e=>e.pillar),others=b.enemies.filter(e=>e!==core && !e.pillar);
     if(core.pillar!==undefined || others.some(e=>e.boss || (e.type!==0 && !(e.type===9 && coreRelays.some(slot=>slot[3]===e.relaySlot)))) ||
       pillars.length!==(core.phase===3?2:0) || new Set(pillars.map(e=>e.pillar)).size!==pillars.length ||
@@ -294,7 +331,7 @@ function validVoyage(data) {
       Number.isFinite(v[1])&&v[1]>=0&&v[1]<=16&&Number.isFinite(v[2])&&v[2]>=0&&v[2]<=10;
     const doubled=data.encounter.threat==='增援加倍';
     if(!list(b.reserve,doubled?8:4,member))return false;
-    if(b.reserve.length && !doubled && (data.encounter.density<6||!waves[data.room][b.wave-1].support))return false;
+    if(b.reserve.length && !doubled && (data.encounter.density<6||!groups[b.wave-1].support))return false;
   }
   const enemyId=id=>index(id,b.enemies.length);
   if((b.catchStreak!==undefined&&!between(b.catchStreak,0,2)) ||
@@ -306,6 +343,9 @@ function validVoyage(data) {
       !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
     if(arrow.mirrorTrace!==undefined && (!machines.length || !validMirrorPath(arrow.mirrorTrace,1) ||
       (arrow.state!=='back' && !(type==='双生' && arrow.state==='hand'))))return false;
+    if(arrow.plateEnd!==undefined && (arrow.state!=='out' || type==='静默' || arrow.goal!=null || arrow.bend!=null ||
+      !tiles.some(tile=>tile.kind==='plate') || !point(arrow.plateEnd) || arrow.plateEnd.x<0 || arrow.plateEnd.x>16 ||
+      arrow.plateEnd.y<0 || arrow.plateEnd.y>10))return false;
     if(arrow.deflectTo!==undefined && (!point(arrow.deflectTo) || data.room!==reflectorRoom ||
       arrow.deflectTo.x<0 || arrow.deflectTo.x>16 || arrow.deflectTo.y<0 || arrow.deflectTo.y>10 ||
       !['out','wait'].includes(arrow.state) || arrow.goal!=null || b.enemies[arrow.last]?.type!==reflectorType ||
@@ -325,6 +365,7 @@ function validVoyage(data) {
       }
     }
     if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
+      (arrow.archiveMarks!==undefined && (arrow!==b.arrow || !uint(arrow.archiveMarks))) ||
       (arrow.recallKind!==undefined && (arrow!==b.arrow || !['active','passive','system'].includes(arrow.recallKind) || !(b.metrics[arrow.recallKind]>0))) ||
       (arrow.silentEnd!==undefined && (type!=='静默' || !point(arrow.silentEnd) || arrow.silentEnd.x<0 || arrow.silentEnd.x>16 || arrow.silentEnd.y<0 || arrow.silentEnd.y>10)) ||
       (type==='静默' && (arrow.state==='out' || arrow.state==='held') && !arrow.silentEnd) ||
@@ -355,11 +396,11 @@ function validVoyage(data) {
       !(data.owned.includes(moduleEffects.wideTrack) || data.owned.includes(moduleEffects.starRecall)) ||
       new Set(arrow.recallTargets).size!==arrow.recallTargets.length ||
       arrow.recallTargets.some(i=>b.enemies[i].prism || b.enemies[i].pillar)))return false;
-    if(arrow.state==='back' && (type!=='标准' || data.owned.includes(moduleEffects.wideTrack))){
+    if(arrow.state==='back' && (form || type!=='标准' || data.owned.includes(moduleEffects.wideTrack))){
       const seen=Math.min(3,b.arrow.recallTargets?.length??0);
       // With twins one arrow can auto-recall before the other lands its next hit.
       let count=type==='双生'?0:seen;
-      while(count<=seen && arrow.returnRadius!==recallRadius(data.owned,type,count))count++;
+      while(count<=seen && arrow.returnRadius!==recallRadius(data.owned,type,count,form))count++;
       if(count>seen)return false;
     }
     const bend=arrow.bend;
@@ -403,7 +444,7 @@ function writeVoyage(remove=false) {
     }
     const raw=remove?null:JSON.stringify(captureVoyage());
     if(remove)localStorage.removeItem(voyageKey);else localStorage.setItem(voyageKey,raw);
-    slotBaseline=raw;saveIssue='';saved=true;
+    slotBaseline=raw;saveIssue='';saved=true;retryDiscoveries();
   }catch{
     saveIssue='本次进度未能保存，请检查浏览器的本地存储空间或权限。';
   }
@@ -471,8 +512,11 @@ function restoreVoyage(slot) {
   slotBaseline=slot.raw;saveIssue='';
   seed=data.seed;rng=data.rng;elapsed=data.elapsed;health=data.health;owned=data.owned;logs=data.logs;
   voyageId=data.voyageId??('v2-'+data.seed+'-'+data.savedAt);
-  sector=data.sector;dockLayout=savedDockLayout(data);coreLayout=savedCoreLayout(data);
-  chart=generateChart(seed,sector,dockLayout,coreLayout);route=data.route;nodeId=data.node;
+  sector=data.sector;dockLayout=savedDockLayout(data);coreLayout=savedCoreLayout(data);roomVersion=data.roomVersion??0;
+  silenceLevel=data.silenceLevel??0;
+  sectorClean=data.sectorClean??(!data.route.length || (data.route.length===1 && data.stage==='battle' && data.battle.metrics.hurt===0) ||
+    (data.voyageStats?.partial===false && data.voyageStats.hurt===0 && !data.battle?.metrics.hurt));
+  chart=voyageChart(sector);route=data.route;nodeId=data.node;
   completedRoutes=data.completedRoutes??[];
   rewardHistory=data.rewardHistory??newRewardHistory();
   trialDraft=loadTrialDraft(data.trialDraft,nodeId!==null);
@@ -481,12 +525,22 @@ function restoreVoyage(slot) {
   voyagePerfect=data.voyagePerfect??0;
   voyageStats=data.voyageStats?{...data.voyageStats}:newVoyageStats(nodeId!==null);
   threatVersion=data.threatVersion??0;
-  voyageArrow=data.voyageArrow??'标准';standardExclusives=data.standardExclusives??false;voyagePoolVersion=data.voyagePoolVersion??1;
+  voyageArrow=data.voyageArrow??'标准';voyageForm=data.voyageForm??0;
+  standardExclusives=data.standardExclusives??false;voyagePoolVersion=data.voyagePoolVersion??1;
+  if(voyageForm>0)discover('memory/'+voyageArrow);
+  if(voyageForm===2)discover('core-arrow/'+voyageArrow);
   recoverArrowUnlocks(data);
   crystals=data.crystals;echoCharges=data.echoCharges;exitsEcho=data.exitsEcho;runEchoes=data.runEchoes;
   revealed=false;bossPhase=0;encounter=data.encounter??null;
   document.getElementById('records').textContent=logs.join('\n');
   const node=currentNode();
+  if(node && archiveEnabled){
+    const cleared=sector+Number(node.type==='boss' && data.stage!=='battle');
+    recoverArchive(voyageArrow,[...owned,...(rewardHistory.seen??[])],cleared,logs,silenceLevel);
+    if(cleared>sector && sectorClean)discover('achievement/clean');
+    if(voyageStats.longest>=12)discover('achievement/chain');
+    if(data.reward?.kind==='module')rememberModules(data.reward.options);
+  }
   if(data.stage==='hub'){
     if(!node)enterBase(data);
     else{n=data.room;prepareSceneDeck(node);openExits(data);}
@@ -500,7 +554,7 @@ function restoreVoyage(slot) {
       if(readMeta()?.lastPaid===voyageId){
         runEchoes+=5;endVoyage(true);return true;
       }
-      pendingReward={kind:'module',options:offerModules(node.type==='elite'?'elite':'normal',node.band),note:data.reward.text};
+      pendingReward=moduleReward(node.type==='elite'?'elite':'normal',data.reward.text,node.band??null);
       writeVoyage();
     }
     showReward();draw();
@@ -509,6 +563,7 @@ function restoreVoyage(slot) {
     const b=data.battle;
     t=data.time;p=data.pilot;pilotFacingLeft=data.facingLeft;
     wave=b.wave;waveReserve=b.reserve??[];mirror=b.mirror;inv=b.inv;fast=b.fast;es=b.enemies;shots=b.shots;
+    if(encounter.terrain!==undefined)roomTerrain=terrainElements(sector,encounter.terrain,mirror);
     catchStreak=b.catchStreak??0;resonanceUntil=b.resonanceUntil??0;hitstopRemaining=b.hitstopRemaining??0;
     a=unpackArrow(b.arrow,es);twinArrow=b.twinArrow?unpackArrow(b.twinArrow,es):null;m=b.metrics;fx=b.fx;boss=es.find(e=>e.type===8||e.boss)??null;
     arrowWake.push(...b.wake);if(b.twinWake)twinWake.push(...b.twinWake);arrowBursts.push(...b.bursts);endEffectTime=b.endEffectTime;

@@ -112,6 +112,7 @@ const sound = (() => {
   if(!gain() || context?.state!=='running')return;
   [...new Set(kinds)].forEach((kind,i)=>{
    const at=context.currentTime+i*.38,phrase=doorPhrases[kind]??doorPhrases.battle;
+   if(kind==='noise'){air(at,.23,1900);return;}
    for(const [lo,hi,len,delay] of phrase)tone(at+delay,lo,hi,len,.28,kind==='elite'?'triangle':'sine');
    if(kind==='event' || kind==='repair')air(at,kind==='repair'?.3:.16,kind==='repair'?1350:3100);
   });

@@ -8,7 +8,8 @@ const roomDecks = [
   ['reactor',-1], ['gantry',-1], ['hive',1], ['reactor',1], ['reactor',1],
   ['drydock',1], ['hive',-1], ['observation',-1],
   ['drydock',-1], ['hive',1], ['hive',-1], ['hive',1], ['drydock',1], ['reactor',-1],
-  ['gantry',-1], ['observation',1], ['hive',-1], ['observation',-1], ['reactor',1]
+  ['gantry',-1], ['observation',1], ['hive',-1], ['observation',-1], ['reactor',1],
+  ['observation',1], ['drydock',1], ['reactor',1]
 ];
 const actors = new Image();
 const scarfSprites=new Image();

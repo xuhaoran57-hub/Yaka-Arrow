@@ -68,7 +68,11 @@ function drawEnemy(e,now=t) {
   }
   if(e.prism){
     ctx.save();screenAxes();groundShadow(e.x,e.y+.22,.3,.05);
-    mirrorGem(e.x,e.y,.35+.025*Math.sin(t*4),'#c7a9ff');ctx.restore();return;
+    if(e.relayPost){
+      pixelLine(e.x,e.y+.34,e.x,e.y,'#62cbbc',4);
+      dial(e.x,e.y,.36,'#91f4d9');
+    }
+    mirrorGem(e.x,e.y,e.relayPost?.21:.35+.025*Math.sin(t*4),e.relayPost?'#abffe3':'#c7a9ff');ctx.restore();return;
   }
   if(e.type===mirrorMachineType){
     const {x,y}=e,light=e.flashUntil>t?'#fff7de':e.replay?'#ff98c8':'#bda1ff';
@@ -278,7 +282,9 @@ function drawWarnings(e,r) {
     const spread=e.action==='扫射'?.6:e.action==='扇射'?(e.type===carrierType && e.phase===2?.57:.38)
       :e.action==='重炮'?.09:e.action==='装配' && e.phase===2?.18:0;
     ctx.save();ctx.setLineDash([.14,.14]);
-    for(const direction of spread?[e.angle-spread,e.angle+spread]:[e.angle]){
+    const offsets=e.action==='回声齐射'?[-.6,-.3,0,.3,.6]:spread?[-spread,spread]:[0];
+    for(const offset of offsets){
+      const direction=e.angle+offset;
       line(e.x,e.y,e.x+20*Math.cos(direction),e.y+20*Math.sin(direction),color,1/pixelsPerUnit);
     }
     ctx.restore();
@@ -287,6 +293,8 @@ function drawWarnings(e,r) {
 }
 function drawEnemyStatus(e,elite,r) {
   const size=enemySize(e);
+  if(e.resonanceShield>0){dial(e.x,e.y,r+.19,'#8ee7ff');caption('盾 '+Math.ceil(e.resonanceShield),e.x,e.y-r-.34,.27,'#c2f1ff');}
+  if(e.elite==='共鸣')mirrorGem(e.x+r*.8,e.y-r*.8,.14,'#8ee7ff');
   if(e.listenUntil>t)dial(e.x,e.y,r+.11,'#ffd78b');
   if(preferences.hints && e.knot>t){
     const y=Math.max(.36,e.y-size*.5-.27);
@@ -328,7 +336,9 @@ function drawChainGuides(target,arrow=a) {
   if(target && voyageArrow==='静默'){
     const aim=outboundAim(target,p),end=silentEndpoint(p,Math.atan2(aim.y-p.y,aim.x-p.x));
     const stop=wall?wallEntry(p,end,wall)??1:1;
-    line(p.x,p.y,p.x+(end.x-p.x)*stop,p.y+(end.y-p.y)*stop,'#deb56d70',1/pixelsPerUnit);
+    const tip={x:p.x+(end.x-p.x)*stop,y:p.y+(end.y-p.y)*stop},plate=plateContact(p,tip);
+    line(p.x,p.y,plate?.x??tip.x,plate?.y??tip.y,'#deb56d70',1/pixelsPerUnit);
+    if(plate)line(plate.x,plate.y,plate.end.x,plate.end.y,'#f8c77799',1/pixelsPerUnit);
   }else if(target){
     let frontier=[target];
     const seen=new Set(frontier);
@@ -340,7 +350,7 @@ function drawChainGuides(target,arrow=a) {
         const reach=jumpReach(false,from,m.chaseLinks>hop && m.chaseUntil>t?2:0);
         for(const to of standing){
           if(inSilenceField(from) && !(from.pillar && to===boss))continue;
-          if((from.prism && to.boss) || seen.has(to)||dist(from,to)>reach || (wall && wallEntry(from,outboundAim(to,from),wall)!==null))continue;
+          if((from.prism && !from.relayPost && to.boss) || seen.has(to)||dist(from,to)>reach || (wall && wallEntry(from,outboundAim(to,from),wall)!==null))continue;
           seen.add(to);reached.push(to);
           line(from.x,from.y,to.x,to.y,color,1/pixelsPerUnit);
         }
@@ -398,6 +408,7 @@ function drawMirrorReplay(echo){
 }
 function paintCombat(effectTime) {
   beginArcadeFrame();
+  if(roomTerrain.length)drawRoomTerrain();
   const wall=mirrorWallAt(t);
   if(wall)drawMirrorWall(wall);
   if(isFinalCore(boss) && boss.phase===3){
@@ -409,13 +420,15 @@ function paintCombat(effectTime) {
     }
     ctx.restore();
   }
-  function drawSilenceField(x,y){
+  function drawSilenceField(x,y,radius=beaconRadius){
     ctx.save();ctx.fillStyle='#aa93df15';ctx.strokeStyle='#d9b4ff9c';
     ctx.lineWidth=1/pixelsPerUnit;ctx.setLineDash([.20,.14]);ctx.lineDashOffset=-t*.24;
-    ctx.beginPath();ctx.arc(x,y,beaconRadius,0,Math.PI*2);ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();ctx.stroke();
     ctx.restore();
   }
-  if(encounter?.threat==='静默场')drawSilenceField(8,5);
+  const central=centralSilence();
+  if(central)drawSilenceField(central.x,central.y);
+  for(const e of es)if(e.elite==='静默' && e.hp>0 && e.spawn<=t)drawSilenceField(e.x,e.y,1.5);
   for(const e of es)if((e.type===beaconType || (isFinalCore(e) && e.phase===2)) && e.hp>0 && e.spawn<=t)drawSilenceField(e.x,e.y);
   if(n===freightRoom)for(const e of es)if(activeJammer(e)){
     ctx.save();ctx.fillStyle='#e19a4216';ctx.strokeStyle='#ffc16eaa';

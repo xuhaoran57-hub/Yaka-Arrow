@@ -1,0 +1,202 @@
+function runProgressionRegressions(){
+  let checks=0;
+  function check(value,message){if(!value)throw Error(message);checks++;}
+  function equal(a,b,message){check(JSON.stringify(a)===JSON.stringify(b),message+'，实际 '+JSON.stringify(a));}
+  const byName=name=>[...instruments.panel.querySelectorAll('button')].find(b=>b.textContent.startsWith(name));
+  function enter(door){door.button.click();for(let i=0;i<500 && phase==='hub';i++)tickHall(1/60);}
+  function visit(s,nodeIdFor){
+    completedRoutes=Array.from({length:s},(_,i)=>chartRoutes(voyageChart(i))[0]);
+    sector=s;chart=voyageChart(s);
+    const id=nodeIdFor(chart),trail=chartRoutes(chart).find(row=>row.includes(id));
+    route=trail.slice(0,trail.indexOf(id));nodeId=route.at(-1)??null;enterNode(id);
+  }
+  function save(){
+    check(writeVoyage(),'写入存档');const slot=readVoyage();
+    equal(slot.state,'ready','可续读 '+n+' / '+silenceLevel+' / '+phase);
+    check(restoreVoyage(slot),'加载存档');return slot;
+  }
+  function selectLevel(value){
+    instruments['mirror-open'].click();byName('静默等级').click();
+    const select=document.getElementById('silence-level');
+    check([...select.options].some(o=>o.value===String(value)),'进入已解锁等级 '+value);
+    select.value=String(value);select.onchange();byName('应用到本次出航').click();byName('返回中转舱').click();
+    equal(silenceLevel,value,'镜舱应用难度');
+  }
+  function openForms(){
+    instruments['smith-open'].click();byName('选择形态').click();
+  }
+  function equipType(type){
+    if(voyageArrow===type)return;
+    instruments['smith-open'].click();byName(type+'箭').click();
+  }
+  function tickFor(seconds){for(let i=0;i<Math.ceil(seconds/simulationStep) && phase==='play';i++)tick(simulationStep);}
+  function seedFor(predicate,difficulty=0){
+    for(let value=0;value<4096;value++)if(generateChart(value,0,2,2,1,difficulty).nodes.some(predicate))return value;
+    throw Error('未找到目标舱室种子');
+  }
+  function finishFight(){
+    for(let i=0;i<1500 && phase==='play';i++){for(const e of es)e.hp=0;tick(simulationStep);}
+    check(phase==='end' && pendingReward,'实装清场结算');showReward();
+  }
+  function coreAt(level){
+    newRun(5);selectLevel(level);enter(hallDoors[0]);
+    equal([health,es.filter(e=>e.silenceWing).length],[level===20?4:6,Number(level>=3)],'出航体力与首波增援');
+    visit(3,map=>map.boss);tickFor(.9);
+    const checkpoint=save();
+    equal(checkpoint.data.silenceLevel,level,'等级随航次恢复');
+    if(level===10 || level===20){
+      for(const threshold of [.5,.3]){
+        loseEnemyHealth(boss,boss.maxHp);t=boss.shieldUntil+.01;
+        equal(boss.hp,boss.maxHp*threshold,'真实伤害触发阈值');save();
+      }
+    }
+    finishFight();byName('返航结算').click();
+    equal(readMeta().journal[0].silenceLevel,level,'战报保存实际难度');
+    equal(unlockedSilence(),Math.min(20,level+1),'逐级解锁');
+  }
+  newRun(5);
+  if(!archiveEnabled){
+    equal(silenceLevel,0,'固定试玩使用常规难度');
+    check(!discover('ending') && !archiveFacts.size,'固定试玩和对照不收录档案');
+    return checks+' 项隔离检查通过';
+  }
+  equal(unlockedSilence(),0,'新档从常规航次起步');
+  openForms();check(byName('长翎').disabled && byName('回环').disabled,'新档的两种标准箭形态有明确门槛');
+  byName('返回箭匠').click();byName('返回中转舱').click();
+  document.getElementById('archive-open').click();
+  check(!document.getElementById('journal-archive').hidden && document.getElementById('archive-achievements').children.length===4,'未结算也能查看档案');
+  document.getElementById('journal-back').click();equal([phase,doorway.kind],['hub','base'],'航海日志返回出航前的中转舱');
+  selectLevel(0);enter(hallDoors[0]);tickFor(.9);
+  check(archiveFacts.has('arrow/标准') && archiveFacts.has('enemy/0') && !archiveFacts.has('enemy/'+regentType),'首次实际遭遇收录，未来首领保密');
+  const enemy=es[0];enemy.hp=enemy.maxHp=80;
+  a=launchedArrow(enemy,false,false);
+  for(let i=0;i<11;i++)strikeOutbound(enemy,true,p);
+  check(!archiveFacts.has('achievement/chain'),'十一跳未达成');
+  strikeOutbound(enemy,true,p);check(archiveFacts.has('achievement/chain'),'同一次主箭命中十二跳');
+  grant(3);recall(true);
+  for(let i=0;i<5;i++){enemy.knot=t+5;detonateMark(enemy,true);}
+  check(!archiveFacts.has('achievement/marks'),'五枚标记未达成');
+  save();const target=es[0];target.knot=t+5;detonateMark(target,true);
+  check(archiveFacts.has('achievement/marks'),'一趟召回在存读档两侧累计六印');
+  hurt();save();check(!sectorClean,'本区受击跨存档生效');
+  visit(0,map=>map.boss);tickFor(.9);boss.hp=boss.maxHp/2;tickFor(.6);
+  check(archiveFacts.has('phase/0/1') && archiveFacts.has('phase/0/2'),'实战两阶段均收录');finishFight();
+  check(archiveFacts.has('sector/0') && archiveFacts.has('memory/标准') && !archiveFacts.has('achievement/clean'),'外环首次日志和箭型回忆，受伤后无无伤成就');
+  instruments.panel.querySelector('[data-module]').click();enter(hallDoors[0]);check(sectorClean,'跃迁后重算本区无伤');
+  visit(1,map=>map.boss);finishFight();check(archiveFacts.has('achievement/clean'),'本区无伤击破首领');
+  byName('返航结算').click();check(!archiveFacts.has('ending') && unlockedSilence()===0,'船坞提前返航不解锁阶梯或结局');
+  showMainMenu();document.getElementById('menu-journal').click();
+  const credit=readMeta().echoes,claim=document.querySelector('[data-claim="marks"]');
+  claim.click();claim.click();claimAchievement('marks');
+  equal([readMeta().echoes,readMeta().claimed],[credit+60,['marks']],'多次点击及旧按钮只发一次成就残响');
+  equal(readMeta().journal[0].earned,credit,'成就残响独立于本次航次结算');
+  const select=document.getElementById('codex-kind');select.value='phase';select.onchange();
+  check(document.getElementById('archive-codex').textContent.includes('裂刃守卫') && !document.getElementById('archive-codex').textContent.includes('静默核心'),'图鉴只展示已出现的阶段');
+  for(let level=0;level<=20;level++){
+    coreAt(level);
+    equal(archiveFacts.has('ending'),level>=10,'真结局门槛 '+level);
+    equal(archiveFacts.has('achievement/summit'),level===20,'满级成就门槛 '+level);
+    if(level===10)check(instruments.panel.textContent.includes(trueEnding[1]),'终局显示真结局正文');
+  }
+  byName('相同种子重开').click();equal([seed,silenceLevel],[5,20],'同种子重开保留上趟难度');
+  newRun(5);
+  for(let i=0;i<100;i++)registerPerfectCatch();
+  for(const type of ['双生','重鸣','共振','静默']){
+    newRun(5);equipType(type);enter(hallDoors[0]);
+    check(archiveFacts.has('arrow/'+type) && !archiveFacts.has('memory/'+type),'出航时先收录箭型 '+type);
+    visit(0,map=>map.boss);finishFight();check(archiveFacts.has('memory/'+type),'首次用该箭型击破首领 '+type);
+  }
+  for(const type of Object.keys(arrowTypes))for(const i of [1,2]){
+    newRun(5);equipType(type);openForms();
+    const form=arrowForms[type][i];
+    if(i===1 && type!=='标准')check(byName(arrowForms[type][2].name).disabled,'星区胜利尚未开放核心形态 '+type);
+    byName(form.name).click();save();equal([voyageArrow,voyageForm],[type,i],'中转舱保留装备 '+form.name);
+    enter(hallDoors[0]);tickFor(.9);
+    if(form.jumpRadius!==arrowTypes[type].jumpRadius)equal(jumpReach(false),form.jumpRadius,'续跳范围 '+form.name);
+    if(form.recallRadius!==arrowTypes[type].recallRadius)equal(recallRadius(),form.recallRadius,'回程范围 '+form.name);
+    if(form.speedScale!==arrowTypes[type].speedScale || form.returnScale)check(Math.abs(recallSpeed()-12*form.speedScale*(form.returnScale??1))<1e-9,'实际回程速度 '+form.name);
+    if(form.outDamage!==arrowTypes[type].outDamage){
+      const target=es[0];target.hp=target.maxHp=30;launch();strikeOutbound(target,true,p);
+      equal(30-target.hp,form.outDamage,'实际去程伤害 '+form.name);
+    }
+    if(type==='共振'){
+      const source=spawn(1,8,3,0,true),other=spawn(1,i===1?9.8:9.2,3,0,true);markEnemy(source,true);
+      equal([source.knot,other.knot],[t+(i===1?5:6),t+(i===1?5:6)],'传播和计时 '+form.name);
+    }
+    if(arrowsHome())launch();recall(true);
+    const saved=save();voyageForm=0;
+    check(validVoyage(saved.data) && restoreVoyage(saved) && voyageForm===i,'读档按保存的箭型形态还原在途箭');
+    visit(3,map=>map.boss);finishFight();byName('返航结算').click();
+    equal(readMeta().journal[0].form,i,'归档保留形态 '+form.name);
+  }
+  const passenger=node=>node.type==='event' && node.event.kind==='story' && node.event.story===2;
+  const passengerSeed=seedFor(passenger),heard=new Set();
+  for(let i=0;i<loreLines.length;i++){
+    newRun(passengerSeed);enter(hallDoors[0]);visit(0,map=>map.nodes.find(passenger).id);
+    check(byName('支付 3 频晶').disabled,'频晶不足不能购买录音');
+    crystals=3;showReward();
+    const fragment=pendingReward.fragment;save();
+    equal(pendingReward.fragment,fragment,'乘客的芯片跨读档保留');
+    const buy=byName('支付 3 频晶'),echoes=runEchoes;buy.click();buy.click();
+    equal([crystals,runEchoes,logs.at(-1)],[0,echoes+20,loreLines[fragment]],'一次购买仅扣费与记账一次');
+    save();check(pendingReward.text.includes(loreLines[fragment]) && archiveFacts.has('passenger/'+fragment),'读档保留购买回执与碎片');
+    heard.add(fragment);
+  }
+  equal(heard.size,4,'相同种子的乘客优先给四段未读录音');
+  showMainMenu();showJournal();
+  check(document.getElementById('archive-stories').children.length===14 && document.getElementById('archive-stories').textContent.includes(trueEnding[1]) && readMeta().journal.length===12,'十二趟战报之外，十四段拾遗均可阅读');
+  const oldFacts=[...archiveFacts].sort();archiveFacts.clear();loadArchive();
+  equal([...archiveFacts].sort(),oldFacts,'永久档案可从浏览器存储完整重建');
+  newRun(5);selectLevel(20);enter(hallDoors[0]);
+  check(centralSilence() && inSilenceField({x:8,y:5}),'普通战斗的中央静默场');
+  save();check(navigationHint.textContent.includes('静默圈'),'重读普通舱后仍能看到静默圈的提示');
+  const pilot=p.hp;hurt();equal([p.hp,inv],[pilot-1,t+.7],'受击保护时长');
+  catchArrow();equal(a.catchRemaining,.12,'高静默完美接箭窗口');
+  const foe=es[0];const hp=foe.maxHp;makeElite(foe);equal(foe.maxHp,Math.round(hp*3*1.4),'累计精英体力加成');
+  volley(foe,1,0,5);equal(shots.at(-1).speed,6,'累计弹速加成');
+  a={...p,x:p.x+2,state:'wait',waitSince:t,energy:0,visited:new Set(),chain:new Set()};t+=2.001;
+  stepArrow(a,simulationStep,null);equal([a.state,m.system],['back',1],'二秒悬停系统召回');
+  for(const s of [0,1,2]){
+    const map=voyageChart(s),scrambled=map.nodes.filter(node=>node.scrambled);
+    equal(scrambled.length,2,'每个常规星区两处杂波');
+    for(const node of scrambled){const door=exitSpec(node,true);equal([door.kind,door.band,door.threat],['noise',undefined,undefined],'探路也不透露门后身份');}
+  }
+  let single=false;
+  for(let k=0;k<150 && !single;k++){
+    const map=generateChart(k,0,2,2,1,14);
+    check(!chartProblems(map).length,'高静默航图仍满足路线约束');
+    single=map.nodes.some(node=>node.type==='elite' && node.parents.some(id=>map.nodes[id].exits.length===1));
+  }
+  check(single,'静默 14 实际生成单门精英');
+  visit(1,map=>map.nodes.find(node=>isEscortBerth(1,node.room,node)).id);tickFor(.9);
+  const pair=es.filter(e=>e.type===tetherType);
+  check(pair.length===2 && pair.every(e=>!inSilenceField(e)),'中央静默场保留标准箭击中两名系链守卫的路线');
+  for(const s of [0,1,2,3]){
+    visit(s,map=>map.boss);tickFor(.9);t=Math.max(t,boss.spawn+.51);boss.turn=3;boss.next=t;boss.charge=false;enemyStep(boss,.01);
+    equal([boss.action,canInterrupt(boss)],['回声齐射',true],'第四次首领蓄力可读可打断');
+    if(s===1)check(interruptTarget(es.find(e=>e.bay))===boss,'可经装配蜂打断母舰齐射');
+    save();const previous=m.fire;attack(boss);equal(m.fire-previous,5,'读档后齐射五发');
+  }
+  const slot=save(),legacy=JSON.parse(slot.raw);
+  delete legacy.silenceLevel;delete legacy.sectorClean;delete legacy.voyageForm;legacy.battle.enemies=legacy.battle.enemies.filter(e=>!e.silenceWing);
+  localStorage.setItem(voyageKey,JSON.stringify(legacy));check(restoreVoyage(readVoyage()) && silenceLevel===0 && voyageForm===0,'老航次缺少新字段按常规原型恢复');
+  for(const form of [-1,3,'1']){const bad=JSON.parse(slot.raw);bad.voyageForm=form;check(!validVoyage(bad),'无效形态被拒绝');}
+  for(const value of [-1,21,1.5,'10']){const bad=JSON.parse(slot.raw);bad.silenceLevel=value;check(!validVoyage(bad),'无效难度被拒绝');}
+  newRun(5);enter(hallDoors[0]);visit(1,map=>map.start);
+  const oldSector=JSON.parse(save().raw);delete oldSector.sectorClean;oldSector.voyageStats.hurt=2;
+  localStorage.setItem(voyageKey,JSON.stringify(oldSector));check(restoreVoyage(readVoyage()) && sectorClean,'旧档已在下一区首舱，前一区受伤不取消本区无伤资格');
+  const shop=node=>node.type==='shop' && node.layer===2,repair=node=>node.type==='repair';
+  newRun(seedFor(shop,20),undefined,20);enter(hallDoors[0]);crystals=12;setHealth(1);
+  visit(0,map=>map.nodes.find(shop).id);
+  const checkpoint=rng,stock=rollStock();rng=checkpoint;
+  const normal=drawStock(voyagePool(),owned,random,voyageArrow,true);
+  equal(stock,normal.map(item=>({...item,price:item.price===2?2:item.price+1})),'高静默商店保留第二层特价');
+  byName('修理包').click();equal([health,crystals],[2,8],'商店修理包回复 1 体力，花费 4 频晶');
+  byName('重新进货').click();equal(crystals,5,'高静默进货花费 3 频晶');save();
+  newRun(seedFor(repair,20),undefined,20);enter(hallDoors[0]);setHealth(1);visit(0,map=>map.nodes.find(repair).id);
+  byName('回复 2 体力').click();equal(health,3,'维修站回复 2 体力');
+  grant(17);setHealth(1);visit(1,map=>map.nodes.find(node=>node.type==='prep').id);
+  byName('回复 2 体力').click();equal(health,3,'8 点上限的整备按 20% 向上取整');
+  visit(1,map=>map.boss);finishFight();equal(health,4,'首领回复 1 体力');
+  return checks+' 项检查通过 · 20 级静默、10 种箭型形态、真结局、图鉴与成就、跨档恢复和首领齐射';
+}

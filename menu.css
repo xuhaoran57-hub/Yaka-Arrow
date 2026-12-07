@@ -48,6 +48,15 @@ body:not([data-phase="end"]) #to-menu { display: none; }
 #journal-view { max-height: 88cqh; overflow: auto; }
 .journal-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 #journal-title { margin: 0; }
+#journal-archive { margin: 4px 0 16px; border-block: 1px solid #554962; }
+#journal-archive details { padding: 5px 0; }
+#journal-archive summary { width: fit-content; color: #ffe4aa; cursor: pointer; font-weight: 700; }
+#journal-archive p { margin: 4px 0; line-height: 1.5; font-size: 14px; }
+#journal-archive select, .silence-settings select { padding: 4px 8px; background: #272137; color: #fff1d5; border: 1px solid #8a798f; font: inherit; }
+.archive-row { border-top: 1px solid #4c435e; padding: 7px 0; }
+.archive-row strong { color: #a5e3d1; }
+.archive-row small { color: #c7bed4; }
+#archive-status:empty { display: none; }
 #journal-view label { font-size: 13px; color: #cbc0d8; }
 #journal-summary { white-space: pre-line; }
 #journal-select { display: block; width: 100%; padding: 6px; margin: 5px 0 10px; background: #262038; color: #fff0ce; font: inherit; }

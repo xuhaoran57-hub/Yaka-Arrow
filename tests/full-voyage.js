@@ -1,5 +1,5 @@
 // From the first menu to the archived report, using player input for every fight and reward.
-function runFullVoyage(){
+function runFullVoyage(difficulty=0){
   const trail=[],rank=[17,15,26,27,12,24,22,5,3,6,0,33,39,51,47,38,35,41,45,37,14,16];
   let resumes=0;
   function cardScore(id){
@@ -10,7 +10,7 @@ function runFullVoyage(){
     const kind=pendingReward.kind,options=[...instruments.panel.querySelectorAll('button:enabled')];
     const byName=name=>options.find(b=>b.textContent.includes(name));
     let choice;
-    if(kind==='module')choice=options.sort((a,b)=>cardScore(Number(b.dataset.module))-cardScore(Number(a.dataset.module)))[0];
+    if(kind==='module')choice=options.filter(b=>b.hasAttribute('data-module')).sort((a,b)=>cardScore(Number(b.dataset.module))-cardScore(Number(a.dataset.module)))[0]??options[0];
     if(kind==='shop'){
       const shelf=pendingReward.stock.map((item,i)=>({...item,i})).filter(item=>!item.sold && crystals>=item.price && eligible(item.id));
       const best=shelf.sort((a,b)=>cardScore(b.id)-cardScore(a.id))[0];
@@ -52,9 +52,17 @@ function runFullVoyage(){
     if(phase==='play')throw Error('战斗超时 '+names[n]);
   }
   requestNewVoyage(3);if(training)trainingSkip.click();
+  if(difficulty){
+    if(!archiveEnabled || !validSilence(difficulty))throw Error('该入口无法出航这一静默等级');
+    discover(difficulty===1?'sector/3':'clear/'+(difficulty-1));
+    instruments['mirror-open'].click();
+    const action=name=>[...instruments.panel.querySelectorAll('button')].find(b=>b.textContent.startsWith(name)).click();
+    action('静默等级');const select=document.getElementById('silence-level');
+    select.value=String(difficulty);select.onchange();action('应用到本次出航');action('返回中转舱');
+  }
   for(let turn=0;turn<200 && !revealed;turn++){
     if(phase==='hub'){
-      const priority={launch:10,warp:10,repair:health<capacity()?12:5,shop:crystals>=5?11:4,prep:9,event:6,battle:5,elite:3,challenge:4,boss:8};
+      const priority={launch:10,warp:10,repair:health<capacity()?12:5,shop:crystals>=5?11:4,prep:9,event:6,battle:5,elite:3,challenge:4,boss:8,noise:4};
       hallDoors.slice().sort((a,b)=>priority[b.kind]-priority[a.kind])[0].button.click();
       for(let i=0;i<1200 && phase==='hub';i++)tickHall(simulationStep);
       if(doorway)throw Error('无法穿门');
@@ -67,6 +75,7 @@ function runFullVoyage(){
   }
   const entry=readMeta()?.journal.find(row=>row.id===voyageId);
   if(!entry?.won || trail.length!==25 || resumes<4)throw Error('未完成全航次 · '+trail.at(-1));
+  if(entry.silenceLevel!==difficulty || (difficulty>=10 && !archiveFacts.has('ending')))throw Error('战报难度或结局有误');
   if(!entry.logs.some(log=>log.startsWith(names[galleryRoom]) && /主动拽出 [1-9]/.test(log)))throw Error('镜轨回廊缺少主动拽箭的清舱记录');
   if(entry.stats?.partial || !entry.stats?.longest || !entry.stats.fights || !['S','A','B'].includes(entry.grade))throw Error('完整航次缺少连锁统计或评级');
   if(trialDraft){
@@ -86,5 +95,5 @@ function runFullVoyage(){
   if(document.querySelectorAll('#journal-map svg').length!==4)throw Error('结算战报缺少星区航图');
   const totals=voyageStatsText(entry.stats,entry.grade);
   if(!document.getElementById('journal-summary').textContent.includes(totals))throw Error('结算统计与主菜单回看不同');
-  return ['25 舱全部通关 · 种子 3 · 中途读档 '+resumes+' 次 · 战斗 '+entry.elapsed+' 秒 · 航迹 4 张',totals,...trail].join('\n');
+  return ['25 舱全部通关 · 种子 3'+(difficulty?' · 静默 '+difficulty:'')+' · 中途读档 '+resumes+' 次 · 战斗 '+entry.elapsed+' 秒 · 航迹 4 张',totals,...trail].join('\n');
 }

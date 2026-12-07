@@ -21,9 +21,10 @@ function rememberTraining(outcome){
 
 // A seed means the lesson precedes a new voyage. Menu practice always returns to the menu.
 function startTraining(voyageSeed=null){
+  silenceLevel=0;
   training={voyageSeed,step:0,targets:[],missed:null,completedAt:null,sample:startTrainingSample(voyageSeed===null)};
   n=0;doorway=null;setDoorway([]);resetSceneState();
-  encounter=null;owned=[];voyageMirror=[];health=6;voyageArrow='标准';
+  encounter=null;owned=[];voyageMirror=[];health=6;voyageArrow='标准';voyageForm=0;
   trainingGuide.hidden=false;
   document.body.setAttribute('data-training','');
   instruments.encounter.dataset.phases='';

@@ -3,7 +3,7 @@
 // arrow's visible state. Changes in flight time therefore don't eat a later press.
 function enterCarrierTrial(battleSeed,modules){
   newRun(battleSeed);
-  completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(seed,sector);
+  completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
   route=chartRoutes(chart)[0].slice(0,-1);
   owned=[...modules];enterNode(chart.boss);
 }
@@ -25,8 +25,8 @@ function enterMirrorTrial(battleSeed,build,room,arrow='标准'){
   newRun(battleSeed);
   voyageArrow=arrow;
   if(arrow==='共振' || arrow==='静默')voyagePoolVersion=currentPoolVersion;
-  completedRoutes=[chartRoutes(chart)[0],chartRoutes(generateChart(seed,1))[0]];
-  sector=2;chart=generateChart(seed,sector);owned=[...build];
+  completedRoutes=[chartRoutes(chart)[0],chartRoutes(voyageChart(1))[0]];
+  sector=2;chart=voyageChart(sector);owned=[...build];
   const node=room===regentRoom?chart.nodes[chart.boss]:chart.nodes.find(item=>item.room===room);
   const path=chartRoutes(chart).find(trail=>trail.includes(node.id));
   route=path.slice(0,path.indexOf(node.id));enterNode(node.id);
@@ -34,8 +34,8 @@ function enterMirrorTrial(battleSeed,build,room,arrow='标准'){
 function enterFinaleBattle(battleSeed,build,arrow='标准'){
   newRun(battleSeed);
   voyageArrow=arrow;
-  completedRoutes=[chartRoutes(chart)[0],chartRoutes(generateChart(seed,1))[0],chartRoutes(generateChart(seed,2))[0]];
-  sector=finaleSector;chart=generateChart(seed,sector);route=[chart.start];owned=[...build];setHealth(capacity());enterNode(chart.boss);
+  completedRoutes=[chartRoutes(chart)[0],chartRoutes(voyageChart(1))[0],chartRoutes(voyageChart(2))[0]];
+  sector=finaleSector;chart=voyageChart(sector);route=[chart.start];owned=[...build];setHealth(capacity());enterNode(chart.boss);
 }
 function flyMirrorBattle(){
   const longLine=has(18),side=x=>mirror?16-x:x;
@@ -112,7 +112,7 @@ function primeBellBarrage(){
 }
 function coreSeeds(room,count){
   const found=[];
-  for(let s=0;found.length<count;s++)if(generateChart(s,2).nodes.some(node=>node.room===room))found.push(s);
+  for(let s=0;found.length<count;s++)if(generateChart(s,2,2,2,roomVersion).nodes.some(node=>node.room===room))found.push(s);
   return found;
 }
 function runDockBalance(){
@@ -139,7 +139,7 @@ function runDockBalance(){
         if(room===3){
           route=outer.slice(0,-1);enterNode(chart.boss);
         }else{
-          completedRoutes=[outer];sector=1;chart=generateChart(seed,sector);
+          completedRoutes=[outer];sector=1;chart=voyageChart(sector);
           const node=chart.nodes.find(item=>item.room===room);
           route=node.layer===1?[]:[chart.start];enterNode(node.id);
         }
@@ -199,11 +199,11 @@ function runDockBalance(){
   for(const [room,builds] of [[17,[[],[0,29,31],[3,36,37],[0,3,22,26]]],[18,[[],[6,41,42],[6,0,23,25]]]]){
     const trials=[];
     for(let s=0;trials.length<seeds.length;s++){
-      const map=generateChart(s,1),node=map.nodes.find(n=>n.room===room && n.type==='battle');
+      const map=generateChart(s,1,2,2,roomVersion),node=map.nodes.find(n=>n.room===room && n.type==='battle');
       if(node)trials.push({s,id:node.id,path:chartRoutes(map).find(trail=>trail.includes(node.id))});
     }
     function startTrial({s,id,path},build){
-      newRun(s);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(s,1);
+      newRun(s);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
       owned=[...build];setHealth(capacity());route=path.slice(0,path.indexOf(id));enterNode(id);
     }
     for(const build of builds){
@@ -326,7 +326,7 @@ function runDockBalance(){
       for(const s of seeds){
         if(room===13){
           newRun(s);voyageArrow=arrow;owned=[...build];
-          completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(seed,sector);enterNode(chart.start);
+          completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);enterNode(chart.start);
         }else if(room===regentRoom)enterMirrorTrial(s,build,room,arrow);
         else enterFinaleBattle(s,build,arrow);
         setHealth(capacity());
@@ -350,7 +350,7 @@ function runDockBalance(){
         const build=[3,5,17,...extra];
         if(hive){
           newRun(s);voyageArrow=type;owned=build;setHealth(capacity());
-          completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=generateChart(s,sector);enterNode(chart.start);
+          completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);enterNode(chart.start);
         }else enterFinaleBattle(s,build,type);
         const readings=()=>[t,m.hurt,m.back,m.dividedCasts??0,m.crossHits??0,m.mergeHits??0];
         let start=hive?readings():null;
@@ -374,7 +374,7 @@ function runDockBalance(){
       const opening=[],times=[],singles=[],multiples=[];
       for(const s of seeds){
         newRun(s);owned=[0,3,...extra];completedRoutes=[chartRoutes(chart)[0]];
-        sector=1;chart=generateChart(s,sector);enterNode(chart.start);flyDockBattle(false,hops);
+        sector=1;chart=voyageChart(sector);enterNode(chart.start);flyDockBattle(false,hops);
         if(phase==='end' && p.hp>0)times.push(t);
         opening.push(m.damage5);
         const bursts=m.starBursts??[0,0,0,0];
@@ -401,7 +401,7 @@ function runDockBalance(){
       if(id!==null)build.push(id);
       if(room===13){
         newRun(s);voyageArrow=type;owned=build;completedRoutes=[chartRoutes(chart)[0]];
-        sector=1;chart=generateChart(s,sector);enterNode(chart.start);
+        sector=1;chart=voyageChart(sector);enterNode(chart.start);
       }else if(room===regentRoom)enterMirrorTrial(s,build,room,type);
       else enterFinaleBattle(s,build,type);
       setHealth(capacity());
