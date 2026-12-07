@@ -6,7 +6,7 @@ const focusButton=button=>button?.focus({preventScroll:true});
 function displayMenu(view){
   phase='menu';document.body.dataset.phase='menu';
   keys.clear();setBookOpen(false);
-  for(const page of [homeView,slotView,optionsView,journalView,$('#comparison-view')])page.hidden=page!==view;
+  for(const page of [homeView,slotView,optionsView,journalView,$('#comparison-view'),$('#daily-view')])page.hidden=page!==view;
 }
 function savedPlace(data){
   const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data),data.roomVersion??0,data.silenceLevel??0),node=data.node===null?null:chart.nodes[data.node];
@@ -43,6 +43,7 @@ function refreshHome(){
 }
 function showMainMenu(focusId='menu-start'){
   journalAtBase=false;
+  if(dailyMode){showDailySetup();return;}
   if(comparisonMode){showComparisonSetup();return;}
   fromPause=false;displayMenu(homeView);refreshHome();
   const target=document.getElementById(focusId);
@@ -54,7 +55,7 @@ function showJournal(){
   $('#archive-status').textContent='';
   const selected=journalSelect.value,entries=((readMeta()??meta).journal??[]).filter(entry=>entry.trails.every((trail,i)=>{
     const map=generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0);
-    return trail.every((id,j)=>map.nodes[id] && (j?map.nodes[trail[j-1]].exits.includes(id):id===map.start));
+    return validChartTrail(map,trail);
   }));
   journalSelect.replaceChildren(...entries.map(entry=>{
     const option=document.createElement('option');option.value=entry.id;
@@ -94,11 +95,12 @@ function showSlot(action,slot,runSeed,difficulty=0){
   slotAction=action;displayedSlot=slot.raw;replacementSeed=runSeed;replacementDifficulty=difficulty;
   displayMenu(slotView);
   const replace=action==='replace',ready=slot.state==='ready';
-  $('#slot-title').textContent=replace?'开始新航次':'读取存档';
+  $('#slot-title').textContent=replace?(dailyMode?'开始今日挑战':'开始新航次'):'读取存档';
   const accept=$('#slot-accept');
-  accept.textContent=replace?'覆盖存档并开始':'继续航次';
+  accept.textContent=replace?(dailyMode?'替换每日存档并出航':'覆盖存档并开始'):'继续航次';
   accept.disabled=!replace&&!ready;
   $('#slot-message').textContent=replace?'开始后，新的航次会覆盖本机存档。':ready?'':slotMessages[slot.state];
+  if(dailyMode && replace)$('#slot-message').textContent='开始 '+dailyDate(runSeed)+' 的每日挑战，将替换未完成的挑战存档。';
   const summary=$('#save-summary');summary.replaceChildren();
   if(ready){
     const d=slot.data;
@@ -117,6 +119,7 @@ $('#menu-training').onclick=()=>startTraining();
 $('#menu-load').onclick=()=>showSlot('load',readVoyage());
 $('#slot-accept').onclick=()=>{
   const slot=readVoyage();
+  if(dailyMode && slotAction==='replace' && replacementSeed!==todayDailySeed()){showDailySetup();return;}
   if(slot.raw!==displayedSlot){showSlot(slotAction,slot,replacementSeed,replacementDifficulty);return;}
   if(slotAction==='replace')newRun(replacementSeed,undefined,replacementDifficulty);
   else if(!restoreVoyage(slot))showSlot('load',slot);
@@ -170,7 +173,7 @@ document.addEventListener('keydown',event=>{
     event.preventDefault();event.stopPropagation();return;
   }
   if(homeView.hidden || !['ArrowUp','ArrowDown'].includes(event.key))return;
-  const choices=[...homeView.querySelectorAll('button:enabled,a[href]')];
+  const choices=[...homeView.querySelectorAll('button:enabled,a[href]:not([hidden])')];
   const direction=event.key==='ArrowDown'?1:-1;
   const current=choices.indexOf(document.activeElement);
   const next=current<0?(direction>0?0:choices.length-1):(current+direction+choices.length)%choices.length;
@@ -199,9 +202,12 @@ window.addEventListener('storage',event=>{
     Object.assign(outfit,readOutfit());if(phase==='wardrobe')showWardrobe();
   }
   if(phase!=='menu'||(event.key!==voyageKey&&event.key!==metaKey&&event.key!==null))return;
-  if(comparisonMode && !$('#comparison-view').hidden)showComparisonSetup(false);
+  if(dailyMode && !$('#daily-view').hidden)showDailySetup();
+  else if(comparisonMode && !$('#comparison-view').hidden)showComparisonSetup(false);
   else if(!homeView.hidden)refreshHome();
   else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed,replacementDifficulty);
   else if(!journalView.hidden)showJournal();
 });
+$('#menu-daily').hidden=!!trialMode || comparisonMode;
+if(dailyMode)window.addEventListener('focus',refreshDailyDate);
 showMainMenu();

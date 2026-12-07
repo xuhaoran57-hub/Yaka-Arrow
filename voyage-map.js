@@ -65,9 +65,16 @@ function threatFor(node,seed,sector,version){
 }
 const supplyKinds=new Set(['shop','repair']);
 
+function chartSeed(seed,sector,attempt){
+  return (seed^Math.imul(sector+1,0x9e3779b1)^Math.imul(attempt+1,0x85ebca77))>>>0;
+}
 function chartRandom(seed,sector,attempt){
-  let state=(seed^Math.imul(sector+1,0x9e3779b1)^Math.imul(attempt+1,0x85ebca77))>>>0;
+  let state=chartSeed(seed,sector,attempt);
   return ()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296};
+}
+function validChartTrail(map,trail){
+  return Array.isArray(trail) && trail.length<=map.steps && trail.every((id,i)=>
+    Number.isInteger(id) && !!map.nodes[id] && (i===0?id===map.start:map.nodes[trail[i-1]].exits.includes(id)));
 }
 function pickWeighted(rand,entries){
   const total=entries.reduce((sum,[,weight])=>sum+weight,0);

@@ -1,7 +1,8 @@
 const requestedTrial=new URLSearchParams(location.search).get('trial');
 const trialMode=['recall','random'].includes(requestedTrial)?requestedTrial:null;
 const comparisonMode=requestedTrial==='compare';
-const progressPrefix=comparisonMode?'whistle-arrow.compare-trial.':trialMode?'whistle-arrow.'+trialMode+'-trial.':'whistle-arrow.';
+const dailyMode=!requestedTrial && new URLSearchParams(location.search).has('daily');
+const progressPrefix=dailyMode?'whistle-arrow.daily.':comparisonMode?'whistle-arrow.compare-trial.':trialMode?'whistle-arrow.'+trialMode+'-trial.':'whistle-arrow.';
 const voyageKey=progressPrefix+'voyage.1', preferencesKey='whistle-arrow.preferences.1';
 const newLocalId=()=>Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
 const preferences={muted:false,volume:100,hints:true,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches};
@@ -52,6 +53,7 @@ function captureVoyage() {
   const stage=doorway?'hub':pendingReward?'reward':'battle';
   const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,voyageStats:{...voyageStats},silenceLevel,sectorClean,
     sector,dockLayout,coreLayout,roomVersion,threatVersion,voyageTunings,voyageMirror,voyageArrow,voyageForm,voyagePerfect,standardExclusives,voyagePoolVersion,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
+  if(dailyMode)data.dailyVersion=1;
   if(trialDraft)data.trialDraft=trialDraft;
   if(stage==='hub'){
     data.hall={target:hall.target?.key??null,entering:hall.entering?.key??null,entryTime:hall.entryTime};
@@ -77,6 +79,7 @@ function savedCoreLayout(data){
   return data.coreLayout??(inTrial?1:2);
 }
 function recoverArrowUnlocks(data){
+  if(dailyMode)return;
   const outerReceipt=data.stage==='hub' || (data.stage==='reward' && ['module','notice'].includes(data.reward.kind));
   const pastOuter=data.sector>0 || (outerReceipt && data.room===sectorPlans[0].bossRoom &&
     data.node===generateChart(data.seed,0,savedDockLayout(data),savedCoreLayout(data),data.roomVersion??0,data.silenceLevel??0).boss);
@@ -95,6 +98,13 @@ function validVoyage(data) {
   const point=v=>v && Number.isFinite(v.x)&&Number.isFinite(v.y);
   const list=(v,limit,valid)=>Array.isArray(v)&&v.length<=limit&&v.every(valid);
   if(!data || !validTunings(data.voyageTunings??[]))return false;
+  if(dailyMode){
+    if(data.dailyVersion!==1 || !dailyDate(data.seed) || data.roomVersion!==1 || data.dockLayout!==2 || data.coreLayout!==2 ||
+      data.threatVersion!==1 || data.voyagePoolVersion!==dailyPoolVersion || data.standardExclusives!==true ||
+      data.rewardHistory?.version!==1 || data.silenceLevel!==0 || data.voyageArrow!=='标准' ||
+      data.voyageForm!==0 || data.voyageMirror?.length!==0 || data.voyageTunings?.length!==0)return false;
+    if(data.node===null && (data.health!==6 || data.crystals!==0 || data.owned?.length!==0))return false;
+  }else if(data.dailyVersion!==undefined)return false;
   const {voyageArrow:type='标准',voyagePoolVersion:version=1}=data;
   if(!between(version,1,currentPoolVersion))return false;
   if((['共振','静默'].includes(type) && version<5) || !between(data.voyagePerfect??0,0,100))return false;
@@ -132,13 +142,11 @@ function validVoyage(data) {
   if(data.dockLayout!==undefined && ![1,2].includes(data.dockLayout))return false;
   if(data.coreLayout!==undefined && ![1,2].includes(data.coreLayout))return false;
   const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence);
-  const validRoute=(map,trail)=>list(trail,map.steps,(id,i)=>index(id,map.nodes.length) &&
-    (i===0?id===map.start:map.nodes[trail[i-1]].exits.includes(id)));
-  if(!validRoute(chart,data.route))return false;
+  if(!validChartTrail(chart,data.route))return false;
   const prior=data.completedRoutes===undefined?[]:data.completedRoutes;
   if(!Array.isArray(prior) || prior.length!==data.sector || !prior.every((trail,i)=>{
     const previous=generateChart(data.seed,i,savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence);
-    return validRoute(previous,trail) && previous.boss!==null && trail.at(-1)===previous.boss;
+    return validChartTrail(previous,trail) && previous.boss!==null && trail.at(-1)===previous.boss;
   }))return false;
   const node=data.route.length?chart.nodes[data.route.at(-1)]:null;
   const fight=node?.type==='event'?node.event:node;
@@ -483,9 +491,9 @@ function settleVoyageEchoes(earned,won){
     if(meta.lastPaid===voyageId)return 0;
     if(typeof won==='boolean')storeTrialRun(won);
     meta.echoes+=earned;meta.lastPaid=voyageId;
-    if(comparisonMode){
+    if(comparisonMode || dailyMode){
       meta.journal=[journalEntry(won,earned),...meta.journal].slice(0,12);
-      saveIssue='本场对照记录暂存在本页。';
+      saveIssue='本场记录暂存在本页。';
     }
     return earned;
   }

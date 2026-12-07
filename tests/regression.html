@@ -5,10 +5,15 @@
 <title>哨箭战斗回归</title>
 <h1>哨箭战斗回归</h1>
 <p><a href="../index.html?trial=recall">试玩宽轨与群星归线（种子 29）</a> · <a href="../index.html?trial=random">随机种子试玩</a> · <a href="arrow-comparison.html">箭型对照试玩</a> · <a href="?trial=compare">箭型试玩回归</a> · <a href="?voyage">25 舱实跑</a> · <a href="?balance">船坞、内核与终局战斗对照</a> · <a href="?rooms">精英、地形与编队</a> · <a href="?rewards">奖励与构筑</a> · <a href="regression.html">全部回归</a></p>
-<p><a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a></p>
+<p><a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a></p>
 <pre id="results">正在运行…</pre>
 <div hidden>
   <div id="menu-home"><button id="menu-start"></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
+  <a id="menu-daily" href="?daily">每日挑战</a>
+  <section id="daily-view" hidden><p id="daily-date"></p><button id="daily-start"></button><button id="daily-resume" hidden></button>
+    <details id="daily-history" hidden><summary>已结算航迹</summary><select id="daily-record"></select><input id="daily-code"><button id="daily-copy"></button>
+      <input id="daily-peer"><button id="daily-compare"></button><p id="daily-status"></p><div id="daily-map"></div></details>
+  </section>
   <div id="menu-slot"><b id="slot-title"></b><p id="slot-message"></p><dl id="save-summary"></dl><button id="slot-accept"></button><button id="slot-back"></button></div>
   <button id="menu-journal"></button><div id="journal-view" hidden><select id="journal-select"></select><p id="journal-summary"></p><div id="journal-map"></div><p id="journal-build"></p><details id="journal-details"><p id="journal-records"></p></details><button id="journal-back"></button></div>
   <section id="journal-archive"><summary id="story-count"></summary><div id="archive-stories"></div><select id="codex-kind"><option value="enemy">敌人</option><option value="module">模块</option><option value="arrow">箭型</option><option value="phase">阶段</option></select><small id="codex-count"></small><div id="archive-codex"></div><summary id="achievement-count"></summary><div id="archive-achievements"></div><p id="archive-status"></p></section>
@@ -76,6 +81,7 @@
 <script src="../voyage-map.js"></script>
 <script src="../reward-actions.js"></script>
 <script src="../progression.js"></script>
+<script src="../daily.js"></script>
 <script src="../voyage.js"></script>
 <script src="../training.js"></script>
 <script src="../game.js"></script>
@@ -88,9 +94,13 @@
 <script src="room-templates.js"></script>
 <script src="reward-actions.js"></script>
 <script src="progression.js"></script>
+<script src="daily-challenge.js"></script>
 <script>
   try {
-    if(new URLSearchParams(location.search).has('progression')){
+    if(dailyMode){
+      document.querySelector('#results').textContent=runDailyRegressions();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('progression')){
       document.querySelector('#results').textContent=runProgressionRegressions();
       document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('rewards')){

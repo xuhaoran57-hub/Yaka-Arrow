@@ -223,7 +223,7 @@ function updateBattleHud() {
   }
   const atBase=doorway?.kind==='base';
   hudText('crystals',atBase?'残响 '+meta.echoes:'频晶 '+crystals);
-  for(const facility of Object.keys(baseFacilities))instruments[facility+'-open'].hidden=!atBase || phase!=='hub';
+  for(const facility of Object.keys(baseFacilities))instruments[facility+'-open'].hidden=dailyMode || !atBase || phase!=='hub';
   document.getElementById('archive-open').hidden=!archiveEnabled || !atBase || phase!=='hub';
   if(atBase)hudText('mirror-open',silenceLevel?'镜舱 · 静默 '+silenceLevel:'镜舱');
   if(atBase)hudText('smith-open',voyageArrow==='标准'?'箭匠':'箭匠 · '+voyageArrow+'箭');

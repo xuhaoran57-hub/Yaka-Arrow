@@ -1278,7 +1278,7 @@ function showPause(){
   [training?'继续训练':'继续游戏',()=>{activateScene();draw();}],
   ['查看战报',()=>setBookOpen(true),{controls:'logbook'}],
   ['设置',()=>openOptions(true),{controls:'menu-options'}],
-  training?[trainingSkip.textContent,leaveTraining]:[comparisonMode?'保存并返回对照设置':'保存并返回主菜单',()=>leaveVoyage()]
+  training?[trainingSkip.textContent,leaveTraining]:[dailyMode?'保存并返回每日挑战':comparisonMode?'保存并返回对照设置':'保存并返回主菜单',()=>leaveVoyage()]
  ]);
  draw();
  if(document.hasFocus())instruments.panel.querySelector('button').focus({preventScroll:true});

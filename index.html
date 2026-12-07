@@ -26,8 +26,20 @@
         <button class="menu-button" id="menu-journal" type="button"><i class="icon-journal" aria-hidden="true"></i>航海日志</button>
         <button class="menu-button" id="menu-settings" type="button"><i class="icon-gear" aria-hidden="true"></i>设置</button>
       </nav>
-      <a id="menu-compare" class="trial-link" href="?trial=compare">箭型对照试玩</a>
+      <div class="mode-links"><a id="menu-daily" class="trial-link" href="?daily">每日挑战</a><a id="menu-compare" class="trial-link" href="?trial=compare">箭型对照试玩</a></div>
       <p class="slot-status" id="slot-status" aria-live="polite"></p>
+    </section>
+    <section class="front-panel" id="daily-view" aria-labelledby="daily-title" hidden>
+      <div class="journal-heading"><h2 id="daily-title">每日挑战</h2><a class="trial-link" href="index.html">返回正式游戏</a></div>
+      <p id="daily-date"></p>
+      <p>标准箭原型，6 点体力，0 频晶，基础牌池。挑战单独存档，可跨日续玩。</p>
+      <div class="compare-actions"><button class="menu-back" id="daily-start" type="button">开始今日挑战</button><button class="menu-back" id="daily-resume" type="button" hidden>继续挑战</button></div>
+      <details id="daily-history" hidden><summary>已结算航迹</summary>
+        <label for="daily-record">本机最近 12 趟</label><select id="daily-record"></select>
+        <label for="daily-code">本机航迹码</label><div class="daily-field"><input id="daily-code" readonly><button class="menu-back" id="daily-copy" type="button">复制</button></div>
+        <label for="daily-peer">另一趟同日航迹码</label><div class="daily-field"><input id="daily-peer" maxlength="128" placeholder="粘贴航迹码" spellcheck="false"><button class="menu-back" id="daily-compare" type="button">对照航迹</button></div>
+        <p id="daily-status" role="status"></p><div id="daily-map" class="route-map"></div>
+      </details>
     </section>
     <section class="front-panel" id="comparison-view" aria-labelledby="comparison-title" hidden>
       <div class="journal-heading"><h2 id="comparison-title">箭型对照试玩</h2><a class="trial-link" href="index.html">返回正式游戏</a></div>
@@ -172,6 +184,7 @@
 <script src="voyage-map.js"></script>
 <script src="reward-actions.js"></script>
 <script src="progression.js"></script>
+<script src="daily.js"></script>
 <script src="voyage.js"></script>
 <script src="training.js"></script>
 <script src="game.js"></script>

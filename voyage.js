@@ -3,7 +3,7 @@
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,roomVersion=0,voyageTunings=[];
 let voyageArrow='标准',voyageForm=0,standardExclusives=true,voyagePoolVersion=currentPoolVersion;
-const launchPoolVersion=()=>trialMode==='recall'?2:currentPoolVersion;
+const launchPoolVersion=()=>dailyMode?dailyPoolVersion:trialMode==='recall'?2:currentPoolVersion;
 let runEchoes=0, revealed=false, encounter=null, bossPhase=0;
 function newRewardHistory(expanded=false){
   return {screens:0,seenLegendary:false,prepClaimed:false,activated:[],...(expanded?{version:1,seen:[],banished:[]}:{})};
@@ -47,7 +47,7 @@ function catchProgress(){
 function registerPerfectCatch(){
   if(training)return;
   voyageStats.perfect++;
-  if(comparisonMode || voyagePerfect>=100)return;
+  if(dailyMode || comparisonMode || voyagePerfect>=100)return;
   const id=voyageId,count=++voyagePerfect;
   withEchoLock(()=>{
     const progress=catchProgress(),previous=progress.runs[id]??0;
@@ -117,7 +117,8 @@ function startVoyage(comparison,difficulty=0){
 function enterBase(saved){
   n=-1;nodeId=null;resetSceneState();encounter=null;
   p=saved?saved.pilot:{x:8,y:7.6,hp:health};a={...p,state:'hand'};
-  openDoorway({kind:'base',prompt:'外环的航图被静默吞没：每打完一舱，才会打开下一步的门。'},[launchSpec()],saved);
+  const prompt=dailyMode?'每日挑战 · '+dailyDate(seed)+'　穿过舱门出航。':'外环的航图被静默吞没：每打完一舱，才会打开下一步的门。';
+  openDoorway({kind:'base',prompt},[launchSpec()],saved);
 }
 function launchSpec(){
   return {key:'launch',kind:'launch',badge:'出航',title:'星区 '+(sector+1)+' · '+sectorPlans[sector].name,
@@ -126,7 +127,7 @@ function launchSpec(){
 const baseFacilities={tuning:showTuning,smith:showSmith,mirror:showMirror,wardrobe:showWardrobe};
 for(const [facility,show] of Object.entries(baseFacilities)){
   instruments[facility+'-open'].onclick=()=>{
-    if(phase!=='hub' || doorway?.kind!=='base' || hall.entering)return;
+    if(dailyMode || phase!=='hub' || doorway?.kind!=='base' || hall.entering)return;
     keys.clear();resetHallDoors();writeVoyage();
     phase=facility;show();draw();instruments.panel.querySelector('button:enabled')?.focus({preventScroll:true});
   };
@@ -255,7 +256,7 @@ function prepareSceneDeck(node){
 }
 function passDoor(door){
   chooseTrialDoor(door.key);
-  if(door.key==='launch'){
+  if(door.key==='launch' && !dailyMode){
     const wallet=readMeta()??meta;
     voyageMirror=[...wallet.mirror];
     discover('arrow/'+voyageArrow);
@@ -273,6 +274,8 @@ function passDoor(door){
 }
 function enterNode(id){
   const node=chart.nodes[id];
+  // Each daily room starts its own reward sequence. A shop refresh in an earlier room cannot move it.
+  if(dailyMode)rng=chartSeed(seed,sector,id);
   nodeId=id;route.push(id);exitsEcho=false;
   if(combatKinds.has(node.type)){
     startEncounter(node.room,{...node,threat:threatFor(node,seed,sector,threatVersion)});
@@ -356,9 +359,9 @@ function encounterReward(){
     const recovery=silenceLevel>=7?1:2;
     gainCrystals(5);runEchoes+=35;heal(recovery);
     let unlock='';
-    if(sector===0 && n===sectorPlans[0].bossRoom && rememberOuterVictory())unlock='双生箭已解锁。';
-    if(sector===1 && n===carrierRoom && rememberCarrierVictory())unlock='重鸣箭已解锁。';
-    if(sector===finaleSector && !knowsSilentArrow()){coreVictory=true;saveVictory(silentArrowKey);unlock='静默箭已解锁。';}
+    if(!dailyMode && sector===0 && n===sectorPlans[0].bossRoom && rememberOuterVictory())unlock='双生箭已解锁。';
+    if(!dailyMode && sector===1 && n===carrierRoom && rememberCarrierVictory())unlock='重鸣箭已解锁。';
+    if(!dailyMode && sector===finaleSector && !knowsSilentArrow()){coreVictory=true;saveVictory(silentArrowKey);unlock='静默箭已解锁。';}
     unlock+=recordBossClear();
     if(sector>0 || rewardHistory.prepClaimed)return {kind:'notice',text:sectorPlans[sector].bossName+'已击破 · 频晶 +5 · 回复 '+recovery+' 体力。'+unlock};
     // Older v2 voyages already past prep still receive their outstanding card.
@@ -585,6 +588,13 @@ function showVoyageResult(won){
   }
   if(won && sector===finaleSector && silenceLevel>=10)result+=' 《'+trueEnding[0]+'》'+trueEnding[1];
   renderRouteMap();
+  if(dailyMode){
+    panel('每日挑战 · '+dailyDate(seed)+'　'+result+' '+currentReportSummary()+(saveIssue?'　'+saveIssue:''),[
+      ['查看完整航图',()=>setBookOpen(true)],
+      ['对照每日航迹',()=>showDailySetup(voyageId)]
+    ]);
+    return;
+  }
   panel(result+' '+currentReportSummary()+' · 残响 +'+kept+'（余额 '+meta.echoes+'） · 种子 '+seed+(saveIssue?'　'+saveIssue:''),[
     ['查看航迹图',()=>setBookOpen(true)],
     ['相同种子重开',()=>requestNewVoyage(seed,silenceLevel)],
@@ -602,48 +612,59 @@ function validJournalEntry(e){
     Array.isArray(e.owned) && e.owned.every(id=>Number.isInteger(id) && !!moduleCatalog[id]) &&
     Array.isArray(e.logs) && e.logs.every(line=>typeof line==='string') && typeof e.place==='string' &&
     (e.stats===undefined || (validVoyageStats(e.stats) && (e.grade===null || ['S','A','B','C'].includes(e.grade)))) &&
+    (dailyMode?e.dailyVersion===1 && dailyDate(e.seed) && validDailyTrails(dailyCharts(e.seed),e.trails):e.dailyVersion===undefined) &&
     (e.comparison===undefined || validComparisonResult(e.comparison)) &&
     (e.trialText===undefined || (typeof e.trialText==='string' && typeof e.trialNote==='string'));
 }
 function journalEntry(won,earned){
   return {id:voyageId,seed,won,earned,at:Date.now(),elapsed:Math.round(elapsed),arrow:voyageArrow,form:voyageForm,
     stats:{...voyageStats},grade:voyageGrade(voyageStats,won),
-    ...(comparisonMode?{comparison:comparisonResult()}:{}),
+    ...(comparisonMode?{comparison:comparisonResult()}:{}),...(dailyMode?{dailyVersion:1}:{}),
     place:currentNode()?nodeTitle(currentNode()):'中转舱',dockLayout,coreLayout,roomVersion,silenceLevel,
     trails:comparisonMode?[]:[...completedRoutes,route].map(trail=>[...trail]),owned:[...owned],logs:[...logs],
     ...(trialDraft?{trialText:trialDraftText(),trialNote:trialDraft.note}:{})};
 }
 
 // Route log: only the walked trail during the voyage, the whole chart once it ends.
-function sectorDiagram(map,trail,showAll,currentId){
+function sectorDiagram(map,trail,showAll,currentId,peerTrail=null){
   const plan=sectorPlans[map.sector],cell=46,row=30,pad=18;
   const width=pad*2+(plan.width-1)*cell,height=pad*2+(map.steps-1)*row;
   const step=new Map(trail.map((id,i)=>[id,i]));
+  const peer=new Map((peerTrail??[]).map((id,i)=>[id,i]));
   const at=node=>[pad+node.col*cell,pad+(node.layer-1)*row];
   let lines='',marks='';
   for(const node of map.nodes)for(const id of node.exits){
     const walked=step.has(node.id)&&step.get(id)===step.get(node.id)+1;
     if(!walked && !showAll)continue;
     const [x1,y1]=at(node),[x2,y2]=at(map.nodes[id]);
-    lines+='<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+(walked?'#ffd9a0':'#5d5680')+'" stroke-width="'+(walked?2:1)+'"/>';
+    const segment='<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"';
+    lines+=segment+' stroke="'+(walked?'#ffd9a0':'#5d5680')+'" stroke-width="'+(walked?(peerTrail?4:2):1)+'"/>';
+    if(peer.has(node.id) && peer.get(id)===peer.get(node.id)+1)lines+=segment+' stroke="#76eced" stroke-width="2" stroke-dasharray="3 2"/>';
   }
   for(const node of map.nodes){
     const seen=step.has(node.id);
     if(!seen && !showAll)continue;
     const [x,y]=at(node),kind=nodeKinds[node.type],current=node.id===currentId;
-    marks+='<g opacity="'+(seen?1:.4)+'"><rect x="'+(x-12)+'" y="'+(y-10)+'" width="24" height="20" rx="2" fill="#17142a" stroke="'
-      +(current?'#fff2d6':kind.signal)+'" stroke-width="'+(current?2:1)+'"/><text x="'+x+'" y="'+(y+5)+'" text-anchor="middle" font-size="13" fill="'
+    const peerMark=peer.has(node.id)?'<rect x="'+(x-14)+'" y="'+(y-12)+'" width="28" height="24" rx="3" fill="none" stroke="#76eced" stroke-dasharray="3 2"/>':'';
+    marks+='<g opacity="'+(seen || peer.has(node.id)?1:.4)+'">'+peerMark+'<rect x="'+(x-12)+'" y="'+(y-10)+'" width="24" height="20" rx="2" fill="#17142a" stroke="'
+      +(peerTrail && seen?'#ffd9a0':current?'#fff2d6':kind.signal)+'" stroke-width="'+(current || (peerTrail && seen)?2:1)+'"/><text x="'+x+'" y="'+(y+5)+'" text-anchor="middle" font-size="13" fill="'
       +kind.signal+'">'+kind.short+'</text></g>';
   }
-  const summary=trail.length?trail.map(id=>nodeKinds[map.nodes[id].type].label).join(' → '):'尚未出航';
+  const describe=path=>path.length?path.map(id=>nodeKinds[map.nodes[id].type].label).join(' → '):'未抵达';
+  const summary=peerTrail?'本机 '+describe(trail)+'，对照 '+describe(peerTrail):trail.length?describe(trail):'尚未出航';
   return '<figure'+(map.sector===finaleSector?' class="final-route"':'')+'><figcaption>'+plan.name+'</figcaption><svg viewBox="0 0 '+width+' '+height+'" width="'+width+'" height="'+height+'" role="img" aria-label="'+plan.name+' · '+summary+'">'+lines+marks+'</svg></figure>';
 }
 function renderRouteMap(){
   const host=document.getElementById('route-map'),caption=document.getElementById('route-caption');
   if(!host)return;
   if(!chart || comparisonMode){host.replaceChildren();if(caption)caption.textContent='';return;}
-  const maps=completedRoutes.map((trail,i)=>sectorDiagram(voyageChart(i),trail,true,null));
-  const showAll=revealed || doorway?.kind==='warp';
-  maps.push(sectorDiagram(chart,route,showAll,nodeId));host.innerHTML=maps.join('');
-  if(caption)caption.textContent=showAll?'本星区全图已揭示，暗色为未经过的舱室。':'当前星区只显示已走的航迹。';
+  const maps=completedRoutes.map((trail,i)=>sectorDiagram(voyageChart(i),trail,!dailyMode || revealed,null));
+  const showAll=revealed || (!dailyMode && doorway?.kind==='warp');
+  maps.push(sectorDiagram(chart,route,showAll,nodeId));
+  if(dailyMode && revealed){
+    for(let i=sector+1;i<sectorPlans.length;i++)maps.push(sectorDiagram(voyageChart(i),[],true,null));
+  }
+  host.innerHTML=maps.join('');
+  if(caption)caption.textContent=dailyMode && revealed?'当日四个星区全图已揭示，金色连线为本机航迹。':
+    showAll?'本星区全图已揭示，暗色为未经过的舱室。':'当前星区只显示已走的航迹。';
 }

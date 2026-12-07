@@ -1,6 +1,6 @@
 // Permanent discoveries have independent, monotonic keys. Two tabs can discover
 // different entries without overwriting each other or the spendable echo balance.
-const archiveEnabled=!comparisonMode && trialMode!=='recall';
+const archiveEnabled=!dailyMode && !comparisonMode && trialMode!=='recall';
 const archivePrefix=progressPrefix+'archive.1.';
 const archiveFacts=new Set();
 const unsavedDiscoveries=new Set();
