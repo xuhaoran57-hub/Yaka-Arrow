@@ -3,6 +3,7 @@ const trialMode=['recall','random'].includes(requestedTrial)?requestedTrial:null
 const comparisonMode=requestedTrial==='compare';
 const progressPrefix=comparisonMode?'whistle-arrow.compare-trial.':trialMode?'whistle-arrow.'+trialMode+'-trial.':'whistle-arrow.';
 const voyageKey=progressPrefix+'voyage.1', preferencesKey='whistle-arrow.preferences.1';
+const newLocalId=()=>Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
 const preferences={muted:false,volume:100,hints:true,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches};
 try {
   preferences.muted=localStorage.getItem('loom-muted')==='1';
@@ -186,7 +187,11 @@ function validVoyage(data) {
   if(!b || !between(b.wave,1,waves[data.room].length) || typeof b.mirror!=='boolean' ||
     ![b.inv,b.fast,b.remainder,b.endEffectTime].every(positive) || !b.metrics ||
     !['hurt','fire','active','back','passive','returnActive','boosts','breaks'].every(k=>uint(b.metrics[k])) ||
+    (b.metrics.system!==undefined && !uint(b.metrics.system)) ||
     (b.metrics.comparisonUses!==undefined && !uint(b.metrics.comparisonUses)) ||
+    (b.metrics.rearReachedAt!==undefined && (data.room!==regentRoom || !comparisonMode || (b.metrics.rearReachedAt!==null &&
+      (!positive(b.metrics.rearReachedAt) || b.metrics.rearReachedAt>data.time+1e-8)))) ||
+    (b.metrics.firstUseBehind!==undefined && (data.room!==regentRoom || !comparisonMode || typeof b.metrics.firstUseBehind!=='boolean')) ||
     (b.metrics.mainHit!==undefined && typeof b.metrics.mainHit!=='boolean') ||
     (b.metrics.damage5!==undefined && !positive(b.metrics.damage5)) ||
     (b.metrics.starBursts!==undefined && (!data.owned.includes(moduleEffects.starRecall) || !list(b.metrics.starBursts,4,uint) || b.metrics.starBursts.length!==4)) ||
@@ -218,6 +223,8 @@ function validVoyage(data) {
       (e.type!==beaconType || data.room===beaconRoom || data.room===lockdownRoom) &&
       (e.type!==catcherType || (data.sector===2 && data.room===galleryRoom)) &&
       (e.type!==jammerType || (data.sector===1 && data.room===freightRoom)) &&
+      (e.type!==reflectorType || (data.sector===1 && data.room===reflectorRoom)) &&
+      (e.shieldDown===undefined || (e.type===reflectorType && e.shieldDown===true && data.owned.includes(18))) &&
       (e.pillar===undefined || (data.sector===finaleSector && between(e.pillar,1,2))) &&
       (e.rangAt===undefined || (e.pillar && positive(e.rangAt) && e.rangAt>=e.spawn && e.rangAt<=data.time)) &&
       ((e.type!==regentType && e.prism===undefined) || data.room===regentRoom) &&
@@ -227,6 +234,20 @@ function validVoyage(data) {
     !list(b.wake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))) ||
     !list(b.bursts,24,e=>point(e)&&Number.isFinite(e.at)&&Number.isFinite(e.heading) &&
       (!['splitRay','starRay'].includes(e.kind)||(Number.isFinite(e.fromX)&&Number.isFinite(e.fromY)))))return false;
+  const machines=b.enemies.filter(e=>e.type===mirrorMachineType);
+  function validMirrorPath(path,minimum){
+    return Array.isArray(path) && path.length>=minimum && path.length<=8192 &&
+      path.every(v=>point(v) && v.x>=0 && v.x<=16 && v.y>=0 && v.y<=10);
+  }
+  if(machines.length && (machines.length!==1 || data.room!==galleryRoom || data.sector!==2 || b.wave!==2))return false;
+  for(const enemy of b.enemies){
+    if(enemy.nextPath!==undefined && (enemy.type!==mirrorMachineType || !validMirrorPath(enemy.nextPath,2)))return false;
+    const echo=enemy.replay;
+    if(echo===undefined)continue;
+    if(enemy.type!==mirrorMachineType || !point(echo) || !validMirrorPath(echo.path,2) ||
+      !between(echo.index,1,echo.path.length-1) || !positive(echo.start) || echo.start>data.time+mirrorWarningTime+1e-8 ||
+      typeof echo.hit!=='boolean' || segmentDistance(echo,echo.path[echo.index-1],echo.path[echo.index])>1e-7)return false;
+  }
   const tethered=b.enemies.filter(e=>e.type===tetherType);
   if(tethered.length && (tethered.length!==2 || !isEscortBerth(data.sector,data.room,node)))return false;
   if(data.room===carrierRoom){
@@ -283,6 +304,12 @@ function validVoyage(data) {
     if(!point(arrow) || !['hand','out','wait','held','back'].includes(arrow.state) ||
       !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
       !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
+    if(arrow.mirrorTrace!==undefined && (!machines.length || !validMirrorPath(arrow.mirrorTrace,1) ||
+      (arrow.state!=='back' && !(type==='双生' && arrow.state==='hand'))))return false;
+    if(arrow.deflectTo!==undefined && (!point(arrow.deflectTo) || data.room!==reflectorRoom ||
+      arrow.deflectTo.x<0 || arrow.deflectTo.x>16 || arrow.deflectTo.y<0 || arrow.deflectTo.y>10 ||
+      !['out','wait'].includes(arrow.state) || arrow.goal!=null || b.enemies[arrow.last]?.type!==reflectorType ||
+      !arrow.visited?.includes(arrow.last)))return false;
     if(arrow.tetherFirst!==undefined || arrow.tetherStrike!==undefined || arrow.tetherOpen!==undefined){
       if(arrow!==b.arrow || tethered.length!==2)return false;
       const flights=[b.arrow,b.twinArrow].filter(Boolean);
@@ -298,6 +325,7 @@ function validVoyage(data) {
       }
     }
     if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
+      (arrow.recallKind!==undefined && (arrow!==b.arrow || !['active','passive','system'].includes(arrow.recallKind) || !(b.metrics[arrow.recallKind]>0))) ||
       (arrow.silentEnd!==undefined && (type!=='静默' || !point(arrow.silentEnd) || arrow.silentEnd.x<0 || arrow.silentEnd.x>16 || arrow.silentEnd.y<0 || arrow.silentEnd.y>10)) ||
       (type==='静默' && (arrow.state==='out' || arrow.state==='held') && !arrow.silentEnd) ||
       (arrow.piercedCount!==undefined && (type!=='静默' || !between(arrow.piercedCount,0,arrow.visited?.length??0))) ||
@@ -367,6 +395,7 @@ function writeVoyage(remove=false) {
   if(training)return false;
   nextAutosave=t+8;
   if(!remove && (!p || (!['hub','play','paused','end'].includes(phase) && !Object.hasOwn(baseFacilities,phase)) || (phase==='end'&&!pendingReward)))return false;
+  let saved=false;
   try {
     const current=localStorage.getItem(voyageKey);
     if(current!==(slotBaseline??null)){
@@ -374,10 +403,12 @@ function writeVoyage(remove=false) {
     }
     const raw=remove?null:JSON.stringify(captureVoyage());
     if(remove)localStorage.removeItem(voyageKey);else localStorage.setItem(voyageKey,raw);
-    slotBaseline=raw;saveIssue='';return true;
+    slotBaseline=raw;saveIssue='';saved=true;
   }catch{
-    saveIssue='本次进度未能保存，请检查浏览器的本地存储空间或权限。';return false;
+    saveIssue='本次进度未能保存，请检查浏览器的本地存储空间或权限。';
   }
+  if(!remove)storeTrialRun();
+  return saved;
 }
 // Purchases and settlements share one wallet across tabs. On plain HTTP, an
 // IndexedDB readwrite transaction provides the same serialization as Web Locks.
@@ -409,6 +440,7 @@ function settleVoyageEchoes(earned,won){
   try{checkpoint=localStorage.getItem(voyageKey);}
   catch{
     if(meta.lastPaid===voyageId)return 0;
+    if(typeof won==='boolean')storeTrialRun(won);
     meta.echoes+=earned;meta.lastPaid=voyageId;
     if(comparisonMode){
       meta.journal=[journalEntry(won,earned),...meta.journal].slice(0,12);
@@ -422,6 +454,7 @@ function settleVoyageEchoes(earned,won){
     Object.assign(meta,balance);saveIssue='另一页已更新航次。';return 0;
   }
   const paid=balance.lastPaid===voyageId?0:earned;
+  if(typeof won==='boolean')storeTrialRun(won);
   const receipt={...balance,echoes:balance.echoes+paid,lastPaid:voyageId};
   if(typeof won==='boolean' && !balance.journal?.some(entry=>entry.id===voyageId)){
     receipt.journal=[journalEntry(won,earned),...(balance.journal??[])].slice(0,12);

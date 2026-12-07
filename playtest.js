@@ -15,7 +15,8 @@ function validTrialDoor(row){
       typeof o.label==='string' && (o.threat===null || Object.hasOwn(doorThreats,o.threat))) &&
     (row.chosen===null || row.options.some(o=>o.key===row.chosen)) &&
     (row.battle===null || (row.battle && Number.isFinite(row.battle.seconds) && row.battle.seconds>=0 &&
-      count(row.battle.hurt) && typeof row.battle.won==='boolean' && typeof row.battle.reward==='string')) &&
+      count(row.battle.hurt) && typeof row.battle.won==='boolean' && typeof row.battle.reward==='string' &&
+      (row.battle.recalls===undefined || ['active','passive','system'].every(k=>count(row.battle.recalls?.[k]))))) &&
     (row.after===null || (row.after && count(row.after.hp) && count(row.after.crystals) && count(row.after.echoes) &&
       build(row.after.gained) && build(row.after.removed)));
 }
@@ -29,6 +30,8 @@ function loadTrialDraft(saved,partial=false){
   const hasOffers=typeof saved?.partial==='boolean' && Array.isArray(saved.offers) && saved.offers.every(validOffer);
   const hasDoors=Array.isArray(saved?.doors) && saved.doors.length<=25 && saved.doors.every(validTrialDoor);
   return {partial:hasOffers?saved.partial:partial,offers:hasOffers?saved.offers:[],
+    ...(typeof saved?.build==='string'?{build:saved.build}:{}),
+    ...(Number.isSafeInteger(saved?.startedAt) && saved.startedAt>0 && saved.startedAt<=8.64e15?{startedAt:saved.startedAt}:{}),
     note:typeof saved?.note==='string'?saved.note.slice(0,trialNote.maxLength):'',
     doors:hasDoors?saved.doors:[],doorsPartial:hasDoors?Boolean(saved.doorsPartial):partial};
 }
@@ -59,6 +62,7 @@ function recordTrialBattle(won,reward){
   const row=trialArrival();
   if(!row)return;
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
+  if(trialDraft.startedAt)row.battle.recalls={active:m.active,passive:m.passive,system:m.system??0};
   if(!won)finishTrialDoor();
 }
 function finishTrialDoor(){
@@ -71,12 +75,16 @@ function finishTrialDoor(){
   }
   row.after={hp:health,crystals,echoes:runEchoes,gained,removed};
 }
-function trialDoorText(){
-  const {doors,doorsPartial}=trialDraft;
+function trialForkCounts(doors){
   const forks=doors.filter(d=>d.options.length===2 && d.chosen!==null);
   const optional=forks.filter(d=>d.options.some(o=>o.threat) && d.options.some(o=>!o.threat));
   const taken=optional.filter(d=>d.options.find(o=>o.key===d.chosen).threat);
-  const lines=['选门明细','已选择双门 '+forks.length+' 次，其中威胁可避开 '+optional.length+' 次，主动进入威胁 '+taken.length+' 次。'];
+  return {forks:forks.length,optional:optional.length,taken:taken.length};
+}
+function trialDoorText(){
+  const {doors,doorsPartial}=trialDraft;
+  const {forks,optional,taken}=trialForkCounts(doors);
+  const lines=['选门明细','已选择双门 '+forks+' 次，其中威胁可避开 '+optional+' 次，主动进入威胁 '+taken+' 次。'];
   if(doorsPartial)lines.push('选门记录从本次续玩开始。');
   for(const d of doors){
     const place=d.from===null?'中转舱':sectorPlans[d.sector].name+' L'+d.layer;
@@ -119,28 +127,34 @@ function closeTrialOffer(offer,picked){
   offer.closed=true;
 }
 
-function trialDraftText(){
+function trialOfferStats(){
   const {offers,partial}=trialDraft;
   const node=currentNode(),outerBoss=sector===0?chart.steps:completedRoutes[0].length;
   const outerLayer=sector===0?(node?.layer??0):outerBoss;
   const isLegend=id=>moduleCatalog[id].quality==='legendary',isDual=id=>cardKind(id)==='dual';
   const firstGold=offers.find(row=>row.sector===0 && row.offered.some(isLegend));
+  const closed=offers.filter(row=>row.closed),dual=closed.filter(row=>row.offered.some(isDual));
+  return {outerBoss,outerLayer,firstGold,closed:closed.length,shown:dual.length,
+    available:dual.filter(row=>row.available.some(isDual)).length,picked:dual.filter(row=>row.picked.some(isDual)).length,
+    legendBeforeBoss:outerLayer>=outerBoss && !partial?Boolean(firstGold && firstGold.layer<outerBoss):null};
+}
+function trialDraftText(){
+  const {offers,partial}=trialDraft,node=currentNode();
+  const {outerBoss,outerLayer,firstGold,closed,shown,available,picked}=trialOfferStats();
   function goldBefore(layer){
     if(firstGold && firstGold.layer<layer)return '已见（外环 L'+firstGold.layer+'）';
     if(partial)return '此前记录不全';
     return outerLayer>=layer?'未见':'尚未抵达';
   }
-  const closed=offers.filter(row=>row.closed),dual=closed.filter(row=>row.offered.some(isDual));
   const label=id=>moduleCatalog[id].name;
-  const inactive=owned.filter(id=>isLegend(id) && !rewardHistory.activated.includes(id));
+  const inactive=owned.filter(id=>moduleCatalog[id].quality==='legendary' && !rewardHistory.activated.includes(id));
   const lines=[
     (trialMode==='recall'?'固定种子试玩':'随机种子试玩')+' · 种子 '+seed+' · '+voyageArrow+'箭',
     '航次 '+voyageId+' · '+(revealed?(health>0?'返航':'战败'):'进行中')+' · '+(node?sectorPlans[sector].name+' L'+node.layer:'中转舱'),
     currentReportSummary(),
     '已抵达外环首领　'+(outerLayer>=outerBoss?'是':'否'),
     '外环整备前见传说　'+goldBefore(outerBoss-1)+'　　外环首领前见传说　'+goldBefore(outerBoss),
-    '已结束 '+closed.length+' 屏，其中出现双频 '+dual.length+' 屏，可选 '+dual.filter(row=>row.available.some(isDual)).length+
-      ' 屏，实际选取 '+dual.filter(row=>row.picked.some(isDual)).length+' 屏',
+    '已结束 '+closed+' 屏，其中出现双频 '+shown+' 屏，可选 '+available+' 屏，实际选取 '+picked+' 屏',
     '持有且尚未触发的传说　'+(inactive.map(label).join('、')||'无')
   ];
   if(partial)lines.push('本航次从续玩时开始记录牌面。');
@@ -179,7 +193,8 @@ function trialSummary(draft,note){
   return draft+(note.trim()?'\n\n试玩者的收箭说明\n'+note.trim():'');
 }
 function downloadReportText(filename,text){
-  const url=URL.createObjectURL(new Blob(['\uFEFF',text],{type:'text/plain;charset=utf-8'}));
+  const json=filename.endsWith('.json');
+  const url=URL.createObjectURL(new Blob([json?text:'\uFEFF'+text],{type:json?'application/json':'text/plain;charset=utf-8'}));
   const link=document.createElement('a');
   link.href=url;link.download=filename;
   document.body.append(link);link.click();link.remove();

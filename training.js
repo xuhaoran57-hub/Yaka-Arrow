@@ -8,17 +8,20 @@ let training=null, trainingSeen=false;
 
 function knowsTraining(){
   if(trainingSeen)return true;
-  try{return localStorage.getItem(trainingKey)==='1';}catch{return false;}
+  try{return ['1','completed','skipped'].includes(localStorage.getItem(trainingKey));}catch{return false;}
 }
-function rememberTraining(){
-  if(trainingSeen)return;
+function rememberTraining(outcome){
+  if(trainingSeen && !outcome)return;
   trainingSeen=true;
-  try{localStorage.setItem(trainingKey,'1');}catch{}
+  try{
+    const previous=localStorage.getItem(trainingKey);
+    if(!previous || (outcome && previous!=='completed'))localStorage.setItem(trainingKey,outcome??'1');
+  }catch{}
 }
 
 // A seed means the lesson precedes a new voyage. Menu practice always returns to the menu.
 function startTraining(voyageSeed=null){
-  training={voyageSeed,step:0,targets:[],missed:null,completedAt:null};
+  training={voyageSeed,step:0,targets:[],missed:null,completedAt:null,sample:startTrainingSample(voyageSeed===null)};
   n=0;doorway=null;setDoorway([]);resetSceneState();
   encounter=null;owned=[];voyageMirror=[];health=6;voyageArrow='标准';
   trainingGuide.hidden=false;
@@ -32,7 +35,8 @@ function startTraining(voyageSeed=null){
 function leaveTraining(){
   if(!training)return;
   const {voyageSeed}=training;
-  rememberTraining();
+  const result=training.completedAt===null?'skipped':'completed';
+  rememberTraining(result);finishTrainingSample(training.sample,result);
   training=null;owned=[];keys.clear();
   trainingGuide.hidden=true;
   document.body.removeAttribute('data-training');
@@ -83,7 +87,7 @@ function tickTraining(){
       else setTrainingStep(2,crossed);
     }
   }else if(m.breaks>0){
-    training.completedAt=t;rememberTraining();sound.play('clear');
+    training.completedAt=t;rememberTraining('completed');finishTrainingSample(training.sample,'completed');sound.play('clear');
   }else if(a.state==='hand' && es[0].hp<=0){
     setTrainingStep(3,0);
   }

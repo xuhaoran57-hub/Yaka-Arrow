@@ -1,4 +1,4 @@
-const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8,1.65,1.7,1.62,1.5,1.28];
+const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.8,1.65,1.7,1.62,1.5,1.28,1.56,1.52];
 const shadowOffsets=[.30,.41,.34,.19,.40,.27,.18,.32,.31,.43];
 const pilotStride=[0,13,14,13];
 let pilotFacingLeft=false;
@@ -69,6 +69,29 @@ function drawEnemy(e,now=t) {
   if(e.prism){
     ctx.save();screenAxes();groundShadow(e.x,e.y+.22,.3,.05);
     mirrorGem(e.x,e.y,.35+.025*Math.sin(t*4),'#c7a9ff');ctx.restore();return;
+  }
+  if(e.type===mirrorMachineType){
+    const {x,y}=e,light=e.flashUntil>t?'#fff7de':e.replay?'#ff98c8':'#bda1ff';
+    ctx.save();poseAxes();groundShadow(x,y+.43,.48,.07);
+    for(const side of [-1,1]){
+      pixelLine(x+side*.13,y+.33,x+side*.45,y+.13,'#70668d',5);
+      pixelLine(x+side*.45,y+.13,x+side*.36,y-.31,'#d0b2de',3);
+      mirrorGem(x+side*.36,y-.28,.14,light);
+    }
+    mirrorGem(x,y-.05,.41,light);ctx.restore();return;
+  }
+  if(e.type===reflectorType){
+    const {x,y}=e;
+    ctx.save();poseAxes();groundShadow(x,y+.43,.53,.06);
+    sprite(2,x,y,1.5,0,false,e.flashUntil>t?spriteFlash:actors);
+    if(reflectsArrow(e)){
+      for(const side of [-1,1]){
+        pixelLine(x+side*.49,y-.29,x+side*.41,y+.23,'#91e6ed',5);
+        pixelLine(x+side*.41,y+.23,x,y+.45,'#dbffff',4);
+      }
+      mirrorGem(x,y+.04,.23,'#bdf9ff');
+    }else mirrorGem(x,y+.04,.19,'#ffa96b');
+    ctx.restore();return;
   }
   if(e.type===tetherType){
     const {x,y}=e,flash=e.flashUntil>t,lit=a.tetherFirst===e;
@@ -313,6 +336,7 @@ function drawChainGuides(target,arrow=a) {
       const reached=[];
       const color=arrow===twinArrow?(hop?'#91efdf38':'#91efdf70'):(hop?'#deb56d38':'#deb56d70');
       for(const from of frontier){
+        if(reflectsArrow(from))continue;
         const reach=jumpReach(false,from,m.chaseLinks>hop && m.chaseUntil>t?2:0);
         for(const to of standing){
           if(inSilenceField(from) && !(from.pillar && to===boss))continue;
@@ -332,7 +356,7 @@ function drawChainGuides(target,arrow=a) {
     }
     ctx.strokeStyle=arrow===twinArrow?'#91efdfad':'#ffa59288';ctx.stroke();
     for(const e of standing){
-      if(e.pillar || has(18) || (e.type===carrierType && !arrow.visited?.has(e)) || !mirrorGuideHits(e,points,sweep,arrow))continue;
+      if(e.pillar || (has(18) && !reflectsArrow(e)) || (e.type===carrierType && !arrow.visited?.has(e)) || !mirrorGuideHits(e,points,sweep,arrow))continue;
       const spot=e.type===regentType?regentCore(e):e;
       dial(spot.x,spot.y,e.type===regentType?.41:enemySize(e)*.48+(arrow===twinArrow?.21:.14),arrow===twinArrow?'#91efdf':'#ffa592');
     }
@@ -355,6 +379,21 @@ function drawTetherLink(){
     pixelLine(member.x,anchorY,endX,endY,a.tetherOpen?'#9888ad':member===a.tetherFirst?'#ffd781':'#a4ebda',2);
   }
   if(!a.tetherOpen)mirrorGem(x,y,.14,a.tetherFirst?'#ffcf78':'#b3f5ec');
+  ctx.restore();
+}
+function drawMirrorReplay(echo){
+  const warning=t<echo.start;
+  ctx.save();
+  ctx.beginPath();ctx.moveTo(echo.x,echo.y);
+  for(let i=echo.index;i<echo.path.length;i++)ctx.lineTo(echo.path[i].x,echo.path[i].y);
+  ctx.lineWidth=.12;ctx.strokeStyle='#33213e';ctx.stroke();
+  ctx.lineWidth=.065;ctx.strokeStyle=warning?'#ffa7dc':'#d88dcb';
+  ctx.setLineDash([.20,.12]);ctx.lineDashOffset=-t*1.4;ctx.stroke();ctx.setLineDash([]);
+  if(warning){
+    const end=echo.path.at(-1);
+    dial(end.x,end.y,.38+.08*Math.sin(t*10),'#ffa7dc');
+  }
+  mirrorGem(echo.x,echo.y,warning ? .18 : .30,warning?'#cb96d6':'#fff1fb');
   ctx.restore();
 }
 function paintCombat(effectTime) {
@@ -390,6 +429,7 @@ function paintCombat(effectTime) {
   drawChainGuides(target);
   if(twinArrow)drawChainGuides(twinTarget,twinArrow);
   if(n===escortRoom)drawTetherLink();
+  if(n===galleryRoom)for(const e of es)if(e.hp>0 && e.replay)drawMirrorReplay(e.replay);
   if(boss?.type===carrierType && boss.charge && boss.action==='装配'){
     const color=canInterrupt(boss)?'#eabc72':'#789699';
     for(const bee of live().filter(e=>e.bay)){

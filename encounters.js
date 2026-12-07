@@ -10,6 +10,8 @@ const hatcheryRoom=21,beaconRoom=22,lockdownRoom=23,hiveType=12,beaconType=13,be
 const catcherType=14,gripDuration=1.5,gripDamage=4;
 const freightRoom=17,jammerType=15,jammerRadius=3,jammerPenalty=2;
 const escortRoom=14,tetherType=16;
+const reflectorRoom=15,reflectorType=17;
+const mirrorMachineType=18;
 function isEscortBerth(sector,room,node){
   return sector===1 && room===escortRoom && node?.type==='battle' && node.layer===2 && node.room===escortRoom;
 }
@@ -86,8 +88,8 @@ const waves=[
   [ // 护航装配线：护卫在装配台侧后方。
     {opening:escortFormation(0),berthOpening:escortFormation(tetherType)}
   ],
-  [ // 重装泊位：装配台侧翼驻有带门牌词缀的盾甲护卫。
-    {opening:[[7,8,5],[0,7.35,3.1],[0,8.65,3.1],[1,10.5,4],[4,5.3,4.6,'elite']]}
+  [ // 重装泊位：反射盾卫与带门牌词缀的盾甲机分守装配台两侧。
+    {opening:[[7,8,5],[0,7.35,3.1],[0,8.65,3.1],[reflectorType,10.5,4],[4,5.3,4.6,'elite']]}
   ],
   [ // 母舰锚地：两架装配蜂连接甲板边沿和停靠在外的母舰。
     {opening:[[carrierType,8,2.05],...carrierBees]}
@@ -101,7 +103,7 @@ const waves=[
   ],
   [ // 镜轨回廊：近侧的抓箭者先教硬拽，侧移到墙端可接通另一侧的炮位。
     {opening:[[catcherType,5.8,6.2],[0,5.5,3.7],[2,10.35,3.3]]},
-    {opening:[[4,10.1,5.05],[2,10.35,2.45],[0,6.55,7.55],[2,5.7,4.65]]}
+    {opening:[[4,10.1,5.05],[mirrorMachineType,10.35,2.45],[0,6.55,7.55],[2,5.7,4.65]]}
   ],
   [ // 镜面议厅：背后的驻箭棱镜承接续跳，给主箭留下回切核心的路径。
     {opening:[[regentType,8,5.05],[9,8.55,2.72,'prism'],[2,11.15,4.1,'flank']]}

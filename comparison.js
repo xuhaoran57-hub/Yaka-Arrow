@@ -18,20 +18,27 @@ function enterComparisonRoom({room,arrow,exclusive}){
   playCanvas.focus({preventScroll:true});
 }
 function comparisonResult(){
-  return {room:n,seconds:t,hurt:m.hurt,damage5:m.damage5,active:m.active,passive:m.passive,back:m.back,
+  return {room:n,seconds:t,hurt:m.hurt,damage5:m.damage5,active:m.active,passive:m.passive,system:m.system??0,back:m.back,
+    rearReachedAt:m.rearReachedAt,firstUseBehind:m.firstUseBehind,
     perfect:voyageStats.perfect,uses:m.comparisonUses??0,first:m.firstUse?.[comparisonCards[voyageArrow]]??null};
 }
 function validComparisonResult(r){
   return r && [13,20].includes(r.room) && Number.isFinite(r.seconds) && r.seconds>=0 &&
     Number.isFinite(r.damage5) && r.damage5>=0 &&
-    [r.hurt,r.active,r.passive,r.back,r.perfect,r.uses].every(n=>Number.isSafeInteger(n) && n>=0) &&
+    [r.hurt,r.active,r.passive,r.system??0,r.back,r.perfect,r.uses].every(n=>Number.isSafeInteger(n) && n>=0) &&
+    (r.rearReachedAt===undefined || (r.room===regentRoom && (r.rearReachedAt===null ||
+      (Number.isFinite(r.rearReachedAt) && r.rearReachedAt>=0 && r.rearReachedAt<=r.seconds+1e-8)))) &&
+    (r.firstUseBehind===undefined || (r.room===regentRoom && r.first!==null && typeof r.firstUseBehind==='boolean')) &&
     (r.first===null || (Number.isFinite(r.first) && r.first>=0 && r.first<=r.seconds+1e-8));
 }
 function comparisonReadout(r,arrow,build){
   const card=comparisonCards[arrow];
-  const effect=build.includes(card)?moduleCatalog[card].name+'触发 '+r.uses+' 次'+(r.first===null?'':'（首次 '+r.first.toFixed(2)+' 秒）'):'未装备专属';
+  const position=r.firstUseBehind===undefined?'':r.firstUseBehind?'，领航员在背核侧':'，领航员在正面或侧翼';
+  const effect=build.includes(card)?moduleCatalog[card].name+'触发 '+r.uses+' 次'+(r.first===null?'':'（首次 '+r.first.toFixed(2)+' 秒'+position+'）'):'未装备专属';
+  const rear=r.rearReachedAt===undefined?'':r.rearReachedAt===null?'\n尚未绕到背核侧':'\n首次绕到背核侧 '+r.rearReachedAt.toFixed(2)+' 秒';
   return r.seconds.toFixed(2)+' 秒 · 受击 '+r.hurt+' 次 · 前 5 秒伤害 '+r.damage5+' · '+effect+
-    '\n主动收箭 '+r.active+' 次 · 悬停收箭 '+r.passive+' 次 · 回程命中 '+r.back+' 次 · 完美接箭 '+r.perfect+' 次';
+    '\n主动收箭 '+r.active+' 次 · 悬停收箭 '+r.passive+' 次 · '+(r.system===undefined?'旧记录未区分系统收箭':'系统收箭 '+r.system+' 次')+
+    ' · 回程命中 '+r.back+' 次 · 完美接箭 '+r.perfect+' 次'+rear;
 }
 function finishComparison(won){
   const config={room:n,arrow:voyageArrow,exclusive:owned.includes(comparisonCards[voyageArrow])};

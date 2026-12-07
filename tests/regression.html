@@ -11,6 +11,8 @@
   <div id="menu-slot"><b id="slot-title"></b><p id="slot-message"></p><dl id="save-summary"></dl><button id="slot-accept"></button><button id="slot-back"></button></div>
   <button id="menu-journal"></button><div id="journal-view" hidden><select id="journal-select"></select><p id="journal-summary"></p><div id="journal-map"></div><p id="journal-build"></p><details id="journal-details"><p id="journal-records"></p></details><button id="journal-back"></button></div>
   <details id="journal-trial" hidden><button id="journal-export"></button><p id="journal-trial-text"></p></details>
+  <button id="journal-sample" hidden></button>
+  <div id="journal-feedback" hidden><span id="trial-build"></span><textarea id="door-reason" maxlength="300"></textarea></div>
   <section id="comparison-view" hidden>
     <select id="compare-room"><option value="13">蜂群</option><option value="20">执政官</option></select>
     <select id="compare-arrow"><option>共振</option><option>静默</option></select><select id="compare-seed"></select>
@@ -45,6 +47,8 @@
   // This fixture has just one isolated profile writer. Run wallet actions on this tick.
   Object.defineProperty(navigator,'locks',{value:{request:(_name,action)=>action()}});
   Object.defineProperty(window,'localStorage',{value:{
+    get length(){return testStorage.size;},
+    key:index=>Array.from(testStorage.keys())[index]??null,
     getItem:key=>testStorage.get(key)??null,
     setItem:(key,value)=>testStorage.set(key,String(value)),
     removeItem:key=>testStorage.delete(key)
@@ -53,6 +57,7 @@
 <script src="../modules.js"></script>
 <script src="../storage.js"></script>
 <script src="../playtest.js"></script>
+<script src="../playtest-metrics.js"></script>
 <script src="../comparison.js"></script>
 <script src="../sound.js"></script>
 <script src="../mirror-wall.js"></script>

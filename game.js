@@ -3,8 +3,8 @@ const names=['登舰舱','气闸廊','天线井','警戒中枢','双轨货道','
 // Escort bees in these rooms hold their post for a moment before they start chasing.
 const holdRooms=new Set([3,7,9,10,11,12,13,14,15,17,18]);
 const hints=['先击破近处的侦察蜂，再收箭换攻远端炮台。','金环标出离你最近的首击目标。','让哨箭借蜂跃向后排，侧翼追兵靠拢时收箭穿回。','裂刃守卫先呼叫增援；侧移可让箭从后排穿回本体。','从中央缺口切换两条运输轨。','金环蓄力可被截频；引力碟会吸拢附近敌人。','远端射手与近侧蜂群之间隔着断层。','船坞后的侦察蜂成对出现；打断金环装配能阻止下一批。','连续三波，优先处理逼近的射手。','本体前置，双中继在后。半血换位召援；重炮蓄力可打断。','精英盾甲机正面减伤；绕到侧后，让回程从背后穿过它。','精英突袭机冲刺更频繁；侧移躲开冲刺再收箭。','精英铁卫压在中央；先借护卫蜂连锁，再收箭打本体。'];
-const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8,10,4,5];
-const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','静默信标','抓箭者','干扰器','系链双子'];
+const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8,10,4,5,6,6];
+const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','静默信标','抓箭者','干扰器','系链双子','反射盾卫','镜像机'];
 let n=0,owned=[],keys=new Set(),phase,p,a,twinArrow=null,es,shots,t,m,logs=[],prev=0,inv,fast,fx,endEffectTime;
 const simulationStep = 1 / 240;
 const maxEnergy = 8, perfectCatchWindow = .15, clearSlowMotion = .4;
@@ -93,11 +93,12 @@ function activateScene() {
 function resetSceneState(){
  keys.clear();t=inv=fast=wave=0;waveReserve=[];boss=null;pendingReward=null;pilotFacingLeft=false;
  catchStreak=resonanceUntil=hitstopRemaining=clearTimeLeft=0;
- twinArrow=null;shots=[];resetArrowEffects();endEffectTime=0;fx=[];es=[];m={hurt:0,fire:0,active:0,back:0,passive:0,returnActive:0,boosts:0,breaks:0,damage5:0,firstUse:{}};
+ twinArrow=null;shots=[];resetArrowEffects();endEffectTime=0;fx=[];es=[];m={hurt:0,fire:0,active:0,back:0,passive:0,system:0,returnActive:0,boosts:0,breaks:0,damage5:0,firstUse:{}};
 }
 // Start a fight in one of the room layouts. The spec comes from the chart node (or an event).
 function startEncounter(room,spec){
  n=room;resetSceneState();doorway=null;setDoorway([]);
+ if(comparisonMode && n===regentRoom)m.rearReachedAt=null;
  const layer=spec.layer||1;
  const cleared=completedRoutes.reduce((sum,trail)=>sum+trail.length,layer-1);
  encounter={type:spec.type,layer,affix:spec.affix||null,rule:spec.rule||null,band:spec.band??null,
@@ -120,6 +121,10 @@ function encounterHint(){
  if(encounter.type==='challenge')hint+='挑战：'+(encounter.rule==='限时'?challengeTime+' 秒内清场。':'不受伤清场。');
  else if(encounter.threat)hint=encounter.threat+' · '+doorThreats[encounter.threat].hint;
  if(n===freightRoom && es.some(e=>e.type===jammerType && e.hp>0))hint+=' 干扰器周围 3 格内起跳，续跳距离减 2 格。击破它，当次续跳就恢复。';
+ if(n===galleryRoom)hint+=' 次波的镜像机会沿刚才的回程反击，看到粉紫虚线就换位。';
+ if(n===reflectorRoom && es.some(e=>e.hp>0 && reflectsArrow(e))){
+  hint+=' 反射盾卫会把箭弹到盾后。'+(has(18)?'用长线回扫卸盾，再发箭直击。':'等箭弹开，松手回扫盾面。');
+ }
  if(n===escortRoom){
   const members=es.filter(e=>e.type===tetherType && e.hp>0).length;
   if(members===2)hint+=' 同一次发箭击中两名系链双子才能破链。只中一只就收箭，要重新配对。';
@@ -149,7 +154,7 @@ function finish(){
  keys.clear();
  const won=health>0;
  sound.play(!won?'loss':encounter.type==='boss'?'victory':'clear');
- let report=names[n]+' · '+t.toFixed(1)+' 秒 · 受伤 '+m.hurt+' · 回程命中 '+m.back+' · 主动收箭 '+m.active+'（命中 '+m.returnActive+'） · 悬停收箭 '+m.passive+' · 强化跳 '+m.boosts+' · 截频 '+m.breaks;
+ let report=names[n]+' · '+t.toFixed(1)+' 秒 · 受伤 '+m.hurt+' · 回程命中 '+m.back+' · 主动收箭 '+m.active+'（命中 '+m.returnActive+'） · 悬停收箭 '+m.passive+' · 系统收箭 '+(m.system??0)+' · 强化跳 '+m.boosts+' · 截频 '+m.breaks;
  if(encounter.threat)report+=' · '+encounter.threat+(encounter.threat==='限时' && t>threatTime+1e-8?'（超时）':'');
  if(has(moduleEffects.momentum))report+=' · 借势跨距 '+(m.momentumLinks??0);
  if(has(moduleEffects.swap))report+=' · 换位 '+(m.swaps??0);
@@ -224,6 +229,14 @@ function launch(){
 function catchArrow(arrow=a){
  arrow.state='hand';arrow.energy=0;arrow.hops=0;arrow.resonant=false;
  if(!arrowsHome())return;
+ if(a.mirrorTrace || twinArrow?.mirrorTrace){
+   // One echo per volley. On the same tick the secondary arrow lands last.
+   const other=arrow===a?twinArrow:a;
+   const path=arrow.mirrorTrace?.length>1?arrow.mirrorTrace:other?.mirrorTrace;
+   const machine=es.find(e=>e.type===mirrorMachineType && e.hp>0);
+   if(machine && path?.length>1)machine.nextPath=path;
+   delete a.mirrorTrace;if(twinArrow)delete twinArrow.mirrorTrace;
+ }
  if(a.tetherOpen)resetTether();
  sound.play('catch');
  if(keys.has(' ')){catchStreak=0;return;}
@@ -282,7 +295,7 @@ function inSilenceField(point){
  return (n===beaconRoom || n===lockdownRoom) && es.some(e=>e.type===beaconType && e.hp>0 && e.spawn<=t && dist(e,point)<=beaconRadius);
 }
 function next(arrow=a){
- if(voyageArrow==='静默')return;
+ if(voyageArrow==='静默' || arrow.deflectTo)return;
  const reach=jumpReach(outboundPowered(arrow),arrow,(arrow.momentum?2:0)+(!arrow.first && m.chaseLinks>0 && m.chaseUntil>t?2:0));
  if(inSilenceField(arrow))return arrow.last?.pillar && dist(arrow,boss)<=reach?boss:undefined;
  const wall=mirrorWallAt(t,wallArrowMargin);
@@ -326,8 +339,8 @@ function recall(manual=true,only=null){
  if(!flights.length)return;
  sound.play('recall');
  const firstRecall=!twinArrow || a.knots===undefined;
- const pull=flights.find(arrow=>arrow.state==='held');
- const partner=pull && twinArrow && (pull===a?twinArrow:a);
+ // A pre-metrics checkpoint can contain a twin that has already returned.
+ const prior=firstRecall?null:a.recallKind??((flights.includes(a)?twinArrow:a).deliberate?'active':'passive');
  if(firstRecall)a.knots=0;
  for(const arrow of flights){
   const holder=arrow.state==='held'?arrow.last:null;
@@ -337,7 +350,9 @@ function recall(manual=true,only=null){
   }
   delete arrow.waitSince;
   delete arrow.chasing;
-  arrow.deliberate=!!(holder||arrow.goal||next(arrow)||(arrow.silentEnd && arrow.state==='out'));delete arrow.momentum;arrow.state='back';arrow.bend=null;arrow.quick=has(8)&&fast>t;arrow.hit=new Set();
+  arrow.deliberate=manual && !!(holder||arrow.goal||next(arrow)||((arrow.silentEnd || arrow.deflectTo) && arrow.state==='out'));
+  delete arrow.deflectTo;delete arrow.momentum;arrow.state='back';arrow.bend=null;arrow.quick=has(8)&&fast>t;arrow.hit=new Set();
+  if(n===galleryRoom && es.some(e=>e.type===mirrorMachineType && e.hp>0))arrow.mirrorTrace=[{x:arrow.x,y:arrow.y}];
   if(manual && has(moduleEffects.ballast)){arrow.ballast=true;recordModuleUse(moduleEffects.ballast);}
   arrow.returnRadius=recallRadius();
   arrow.block=new Set(live().filter(enemy=>dist(enemy.type===regentType?regentCore(enemy):enemy,arrow)<arrow.returnRadius));
@@ -354,10 +369,12 @@ function recall(manual=true,only=null){
  if(a.tetherFirst && ![a,twinArrow].some(f=>f && (f.state==='out' || f.state==='wait' || f.state==='held')))resetTether();
  if(has(moduleEffects.wideTrack) && a.recallTargets?.size)recordModuleUse(moduleEffects.wideTrack);
  if(manual && has(moduleEffects.starRecall) && !has(18))recallStars(flights[0]);
- if(firstRecall){if(flights.some(arrow=>arrow.deliberate))m.active++;else m.passive++;}
- else if(partner?.deliberate===false){
-  // One twin had already auto-returned. Count this volley once, as an active pull.
-  m.passive--;m.active++;
+ const kind=manual?(flights.some(arrow=>arrow.deliberate)?'active':'passive'):'system';
+ // Count one volley. A later player release takes precedence over its automatic half.
+ if(!prior || (manual && (prior==='system' || (prior==='passive' && kind==='active')))){
+  if(prior)m[prior]=Math.max(0,(m[prior]??0)-1);
+  m[kind]=(m[kind]??0)+1;
+  a.recallKind=kind;
  }
 }
 
@@ -397,11 +414,14 @@ function returnEntryTime(enemy, fromX, fromY, dx, dy, radius) {
  return entry < 1 ? entry : null;
 }
 function hitReturningEnemies(fromX, fromY, arrow=a) {
+ if(arrow.mirrorTrace)appendMirrorPoint(arrow.mirrorTrace,arrow);
  const longLine=has(18);
- if(longLine && (!has(moduleEffects.returnCut) || a.returnCutUsed))return;
+ const cutReady=has(moduleEffects.returnCut) && !a.returnCutUsed;
+ if(longLine && !cutReady && n!==reflectorRoom)return;
  const from={x:fromX,y:fromY},radius = arrow.returnRadius;
  const contacts = [];
  for (const enemy of live()) {
+  if(longLine && !cutReady && !reflectsArrow(enemy))continue;
   if (enemy.type===carrierType && !arrow.visited?.has(enemy)) continue;
   if (arrow.hit.has(enemy)) continue;
   if (arrow.block.has(enemy)) {
@@ -416,6 +436,12 @@ function hitReturningEnemies(fromX, fromY, arrow=a) {
   // An earlier mark on this segment may already have killed this target.
   if (enemy.hp <= 0) continue;
   arrow.hit.add(enemy);
+  if(longLine && reflectsArrow(enemy)){
+   enemy.shieldDown=true;
+   fx.push({x:enemy.x,y:enemy.y-.4,msg:'卸盾 · 可直击',end:t+.8});
+   arrowImpact(enemy,'echo',arrow);
+   navigationHint.textContent=encounterHint();
+  }
   if(enemy.type===regentType && enemy.shieldUntil>t){arrowImpact(enemy,'echo');continue;}
   if(!longLine){
    const canCrush=has(moduleEffects.crush),crush=canCrush && a.crushHits>0;
@@ -439,7 +465,10 @@ function hitReturningEnemies(fromX, fromY, arrow=a) {
 }
 
 function recordModuleUse(id){
- if(m.firstUse && m.firstUse[id]===undefined)m.firstUse[id]=t;
+ if(m.firstUse && m.firstUse[id]===undefined){
+  m.firstUse[id]=t;
+  if(comparisonMode && n===regentRoom && id===comparisonCards[voyageArrow])m.firstUseBehind=behindRegent(boss,p);
+ }
  if(comparisonMode && id===comparisonCards[voyageArrow])m.comparisonUses=(m.comparisonUses??0)+1;
 }
 function playLegend(id,enemy,detail=''){
@@ -476,6 +505,16 @@ function pullEnemy(enemy,target,distance){
  move(to,target,distance);
  slideAlongWall(enemy,to.x-enemy.x,to.y-enemy.y,wall);
 }
+function clearNearbyShots(origin,radius,limit){
+ const machine=n===galleryRoom && es.find(e=>e.hp>0 && e.replay && t>e.replay.start);
+ const projectiles=machine?[...shots,machine.replay]:shots;
+ let cleared=projectiles.filter(shot=>dist(origin,shot)<=radius);
+ if(limit!==undefined)cleared=cleared.sort((l,r)=>dist(origin,l)-dist(origin,r)).slice(0,limit);
+ if(!cleared.length)return cleared;
+ shots=shots.filter(shot=>!cleared.includes(shot));
+ if(machine && cleared.includes(machine.replay)){delete machine.replay;machine.next=t+1.2;}
+ return cleared;
+}
 function interruptCharge(enemy,fromMark,fromReturn=false,arrow=a){
  if(fromMark)recordModuleUse(moduleEffects.markCut);
  if(has(moduleEffects.cutJump))recordModuleUse(moduleEffects.cutJump);
@@ -486,9 +525,9 @@ function interruptCharge(enemy,fromMark,fromReturn=false,arrow=a){
   arrow.energy=Math.min(maxEnergy,(arrow.energy??0)+2);recordModuleUse(moduleEffects.releaseEnergy);
  }
  if(has(moduleEffects.silence)){
-  const cleared=shots.filter(shot=>dist(enemy,shot)<=2.5).sort((l,r)=>dist(enemy,l)-dist(enemy,r)).slice(0,4);
+  const cleared=clearNearbyShots(enemy,2.5,4);
   if(cleared.length){
-   shots=shots.filter(shot=>!cleared.includes(shot));recordModuleUse(moduleEffects.silence);
+   recordModuleUse(moduleEffects.silence);
    for(const shot of cleared)arrowImpact(shot,'echo');
   }
  }
@@ -517,9 +556,7 @@ function ringBell(origin){
  if(!has(moduleEffects.bell) || m.bellReady>t)return;
  m.bellReady=t+3;
  playLegend(moduleEffects.bell,origin);arrowImpact(origin,'bell');
- const before=shots.length;
- shots=shots.filter(shot=>dist(origin,shot)>3);
- m.bellClears=(m.bellClears??0)+before-shots.length;
+ m.bellClears=(m.bellClears??0)+clearNearbyShots(origin,3).length;
  for(const enemy of live()){
   if(enemy.prism || dist(origin,enemy)>3 || (enemy.type===regentType && enemy!==origin && !behindRegent(enemy,origin)))continue;
   loseEnemyHealth(enemy,4);
@@ -644,8 +681,21 @@ function hitTether(enemy,amount,x,y,kind,arrow){
  fx.push({x:(first.x+enemy.x)/2,y:(first.y+enemy.y)/2-.45,kind:'tether',msg:'破链',end:t+.55});
  return true;
 }
-function loseEnemyHealth(enemy,amount){
+function reflectsArrow(enemy){return enemy.type===reflectorType && !enemy.shieldDown;}
+function deflectArrow(guard,arrow){
+ // The shield faces the pilot and sheds the shot over its rim. Even the last guard
+ // leaves a return path that can cross its body from outside the starting hit circle.
+ const angle=dist(guard,p)>.01?Math.atan2(guard.y-p.y,guard.x-p.x):arrow.heading;
+ const reach=recallRadius()+1,dx=Math.cos(angle),dy=Math.sin(angle);
+ arrow.deflectTo=deckPoint(guard.x+reach*dx-.2*dy,guard.y+reach*dy+.2*dx);
+ arrow.last=guard;arrow.visited.add(guard);arrow.goal=null;arrow.first=false;arrow.pierce=false;
+ arrow.state='out';delete arrow.waitSince;delete arrow.chasing;
+ arrow.bend=makeArrowBend(arrow,arrow.deflectTo);
+ arrowImpact(guard,'echo',arrow);fx.push({x:guard.x,y:guard.y-.4,msg:'反射',end:t+.45});
+}
+function loseEnemyHealth(enemy,amount,kind){
  if(enemy.hp<=0 || enemy.prism || enemy.pillar || enemy.shieldUntil>t || tetherProtected(enemy))return;
+ if(reflectsArrow(enemy) && kind!=='return')return;
  const bossTarget=enemy.boss || enemy.type===8;
  const adjusted=enemy.tunedUntil>t?amount*(bossTarget?3:1.5):amount;
  const firstHull=(enemy.type===carrierType || enemy.type===regentType || isFinalCore(enemy)) && enemy.phase===1;
@@ -675,6 +725,7 @@ function loseEnemyHealth(enemy,amount){
  }
 }
 function damage(e,d,x,y,kind='hit',arrow=null){
+ if(reflectsArrow(e) && kind!=='return'){arrowImpact(e,'echo',arrow??a);return;}
  if(e.prism || e.pillar){arrowImpact(e,'echo');return;}
  if(e.type===regentType && kind!=='return' && !behindRegent(e,{x,y})){
   e.shieldFlash=t+.23;arrowImpact({x:e.x,y:e.y+.67,type:regentType},'echo');return;
@@ -697,7 +748,7 @@ function damage(e,d,x,y,kind='hit',arrow=null){
  const joined=merge && other.returnDamaged?.has(e) && !arrow.returnDamaged?.has(e);
  const before=e.hp;
  arrowImpact(e,kind,arrow??a);
- loseEnemyHealth(e,Math.max(1,d)+(paired?1:0)+(joined?3:0));
+ loseEnemyHealth(e,Math.max(1,d)+(paired?1:0)+(joined?3:0),kind);
  if(other && e.hp<before){
   if(cross){
    if(paired){
@@ -743,6 +794,7 @@ function strikeOutbound(enemy,primary,impactFrom,arrow=a){
 }
 function hit(impactFrom=a,arrow=a){
  const e=arrow.goal;
+ if(reflectsArrow(e)){deflectArrow(e,arrow);return;}
  if(e.pillar){
   arrow.last=e;arrow.fromX=arrow.x;arrow.fromY=arrow.y;arrow.visited.add(e);seekNextTarget(arrow);return;
  }
@@ -865,10 +917,11 @@ function enterBossPhase(e){
 }
 function enemyStep(e,dt){
  if(t<e.spawn+.5)return;
+ if(e.type===mirrorMachineType){stepMirrorMachine(e,dt);return;}
  if(e.boss && e.phase===1 && e.hp<=e.maxHp/2)enterBossPhase(e);
  if(e.shieldUntil>t)return;
  if(e.type===8 && !e.boss && e.hp<=30&&!e.second){e.second=true;e.x=e.x<9?12:4;e.y=3;e.charge=false;e.next=t+1;fx.push({...e,msg:'切换中继',end:t+1})}
- if(e.type===9 || e.bay || e.type===hiveType || e.type===beaconType || e.type===catcherType || e.type===jammerType || e.type===tetherType)return;
+ if(e.type===9 || e.bay || e.type===hiveType || e.type===beaconType || e.type===catcherType || e.type===jammerType || e.type===tetherType || e.type===reflectorType)return;
  if(e.type===0&&holdRooms.has(n)&&t<e.spawn+2.2)return;
  const haste=e.elite==='迅捷'?1.4:1;
  const rooted=e.tunedUntil>t && !e.boss && e.type!==8;
@@ -933,6 +986,7 @@ function swapWithArrow(){
  const x=p.x,y=p.y;
  p.x=a.x;p.y=a.y;a.x=x;a.y=y;
  // The teleport has no flight segment. The next jump starts from the pilot's old position.
+ delete a.deflectTo;
  a.fromX=x;a.fromY=y;a.newTrace=true;
  seekNextTarget(a);
  inv=Math.max(inv,t+swapProtection);
@@ -958,6 +1012,7 @@ function stepSilentArrow(arrow,dt,wall){
  for(const {enemy,entry} of contacts.sort((a,b)=>a.entry-b.entry)){
   if(enemy.hp<=0)continue;
   arrow.goal=enemy;hit(from,arrow);
+  if(arrow.deflectTo)return;
   if(arrow.state==='held'){
    arrow.x=from.x+(arrow.x-from.x)*entry;arrow.y=from.y+(arrow.y-from.y)*entry;
    return;
@@ -978,6 +1033,11 @@ function stepArrow(arrow,dt,wall){
   }):flyArrow(p,travel,dt,null,arrow);
   if(!wall)hitReturningEnemies(oldX,oldY,arrow);
   if(home)catchArrow(arrow);
+ }else if(arrow.deflectTo){
+  if(arrow.state==='out' && flyArrow(arrow.deflectTo,12*arrowTypes[voyageArrow].speedScale*dt,dt,null,arrow)){
+   arrow.state='wait';arrow.waitSince=t;
+  }
+  if(arrow.state==='wait' && has(20))recall(false,arrow);
  }else if(arrow.silentEnd){
   if(arrow.state==='out')stepSilentArrow(arrow,dt,wall);
   if(arrow.state==='wait' && has(20))recall(false,arrow);
@@ -991,6 +1051,7 @@ function stepArrow(arrow,dt,wall){
    if(arrow.goal && arrow.pierce){
     const victim=live().find(e=>e!==arrow.goal && e!==arrow.last && !e.prism && dist(arrow,e)<.5 && (!wall || wallEntry(arrow,e,wall)===null));
     if(victim){
+     if(reflectsArrow(victim)){deflectArrow(victim,arrow);return;}
      strikeOutbound(victim,false,from,arrow);arrow.pierce=false;
      if(gripArrow(victim,arrow))return;
     }
@@ -1040,6 +1101,7 @@ function tick(dt){
   }
  }
  movePilot(dt,4*(1+.12*level(16)));
+ if(m.rearReachedAt===null && behindRegent(boss,p))m.rearReachedAt=t;
 const wall=mirrorWallAt(t,wallArrowMargin);
 const enemyWall=wall && mirrorWallAt(t,wallEnemyMargin);
 if(!training || training.step===3)for(const e of live()){

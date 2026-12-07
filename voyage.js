@@ -95,9 +95,10 @@ function heal(amount){setHealth(Math.min(capacity(),health+amount));}
 
 function startVoyage(comparison){
   sector=0;dockLayout=2;coreLayout=2;chart=generateChart(seed,sector);nodeId=null;route=[];completedRoutes=[];
-  voyageId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+  voyageId=newLocalId();
   rewardHistory=newRewardHistory();voyageTunings=[];voyageArrow='标准';standardExclusives=true;voyagePoolVersion=launchPoolVersion();
   trialDraft=loadTrialDraft();
+  if(trialMode==='random'){trialDraft.startedAt=Date.now();trialDraft.build=trialBuild;}
   voyageMirror=[];
   voyagePerfect=0;
   voyageStats=newVoyageStats();

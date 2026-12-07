@@ -84,17 +84,20 @@ function stepMirrorRecall(point,home,wall,budget,visit){
   }
   return point.x===home.x && point.y===home.y;
 }
+function appendMirrorPoint(points,point,shielded){
+  const last=points.at(-1),before=points.at(-2);
+  if(last.x===point.x && last.y===point.y)return;
+  if(before && last.shielded===shielded){
+    const dx=last.x-before.x,dy=last.y-before.y,nx=point.x-last.x,ny=point.y-last.y;
+    if(Math.abs(dx*ny-dy*nx)<1e-10 && dx*nx+dy*ny>0)points.pop();
+  }
+  const next={x:point.x,y:point.y};
+  if(shielded!==undefined)next.shielded=shielded;
+  points.push(next);
+}
 function mirrorRecallPreview(arrow=a){
   const tip={x:arrow.x,y:arrow.y},home={x:p.x,y:p.y},points=[{...tip}];
-  function append(point,shielded=false){
-    const last=points.at(-1),before=points.at(-2);
-    if(last.x===point.x && last.y===point.y)return;
-    if(before && last.shielded===shielded){
-      const dx=last.x-before.x,dy=last.y-before.y,nx=point.x-last.x,ny=point.y-last.y;
-      if(Math.abs(dx*ny-dy*nx)<1e-10 && dx*nx+dy*ny>0)points.pop();
-    }
-    points.push({x:point.x,y:point.y,shielded});
-  }
+  const append=(point,shielded=false)=>appendMirrorPoint(points,point,shielded);
   let when=t;
   const speed=recallSpeed(arrow);
   // Only the moving portion needs prediction. Use the same substeps and
@@ -109,6 +112,28 @@ function mirrorRecallPreview(arrow=a){
   pushOutsideWall(tip,wall);append(tip);
   for(const point of mirrorRoute(tip,home,wall))append(point);
   return points;
+}
+
+const mirrorWarningTime=1,mirrorEchoSpeed=8;
+function stepMirrorMachine(machine,dt){
+  if(!machine.replay && machine.nextPath && t>=machine.next){
+    const path=machine.nextPath;
+    machine.replay={path,start:t+mirrorWarningTime,index:1,x:path[0].x,y:path[0].y,hit:false};
+    delete machine.nextPath;
+    sound.play('warn');
+  }
+  const echo=machine.replay;
+  if(!echo || t<=echo.start)return;
+  if(echo.index===1 && echo.x===echo.path[0].x && echo.y===echo.path[0].y){machine.firedAt=t;m.fire++;}
+  let budget=mirrorEchoSpeed*Math.min(dt,t-echo.start);
+  while(budget>0 && echo.index<echo.path.length){
+    const to=echo.path[echo.index],from={x:echo.x,y:echo.y},length=dist(from,to);
+    const arrived=move(echo,to,budget);
+    if(!echo.hit && segmentDistance(p,from,echo)<.42){hurt();echo.hit=true;}
+    if(!arrived)break;
+    budget-=length;echo.index++;
+  }
+  if(echo.index===echo.path.length){delete machine.replay;machine.next=t+1.2;}
 }
 function regentCore(e){return {x:e.x,y:e.y-.72};}
 function behindRegent(e,source){return source.y-e.y<-.18*dist(e,source);}

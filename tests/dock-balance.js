@@ -465,5 +465,15 @@ function runArrowComparisonRegressions(){
     const last=voyageId;p.hp=0;tick(simulationStep);instruments.panel.querySelector('button:nth-child(2)').click();
     expect(meta.journal[0].id===last && !$('#compare-export').disabled && saveIssue.includes('暂存'),'本地存储不可用时本页可回看与导出');
   }finally{localStorage.getItem=get;}
+  newRun(0,{room:regentRoom,arrow:'共振',exclusive:true});
+  expect(comparisonResult().rearReachedAt===null,'新场次应从未绕后开始');
+  p.x=boss.x;p.y=boss.y-1.8;
+  for(let i=0;i<240;i++)tick(simulationStep);
+  a.catchRemaining=.1;input(' ',true);
+  for(let i=0;i<600 && !m.comparisonUses;i++)tick(simulationStep);
+  const rear=comparisonResult();
+  expect(rear.rearReachedAt>0 && rear.firstUseBehind===true && rear.uses>0,'绕后共鸣首击应记录首次触发站位');
+  writeVoyage();expect(restoreVoyage(readVoyage()),'带站位的镜面议厅存档应可读');
+  expect(comparisonResult().rearReachedAt===rear.rearReachedAt && comparisonReadout(comparisonResult(),voyageArrow,owned).includes('领航员在背核侧'),'继续对照应保留首次绕后和触发站位');
   return fights+' 场通过 · 两箭型 × 两场景 × 两配装 × 八种子\n装备专属并实际触发 · 蜂群 '+hiveUses+'/16，镜面议厅 '+mirrorUses+'/16。已检查暂停续玩、胜败归档、同配置重试和导出。';
 }

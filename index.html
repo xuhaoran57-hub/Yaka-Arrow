@@ -49,6 +49,12 @@
       <label for="journal-select">最近结算的航次</label>
       <select id="journal-select"></select>
       <p id="journal-summary"></p>
+      <div id="journal-feedback" hidden>
+        <label for="door-reason">你上一次选门的依据是什么？（选填）</label>
+        <textarea id="door-reason" rows="2" maxlength="300"></textarea>
+        <small>随机试玩版本 <span id="trial-build"></span></small>
+      </div>
+      <button id="journal-sample" type="button" class="menu-back" hidden>导出本机随机试玩数据</button>
       <p id="journal-build"></p><details id="journal-details"><summary>逐舱战报</summary><p id="journal-records"></p></details>
       <details id="journal-trial" hidden><summary>试玩选门与选牌记录</summary><button type="button" class="menu-back" id="journal-export">导出试玩战报</button><p id="journal-trial-text"></p></details>
       <div id="journal-map" class="route-map"></div>
@@ -144,6 +150,7 @@
 <script src="modules.js"></script>
 <script src="storage.js"></script>
 <script src="playtest.js"></script>
+<script src="playtest-metrics.js"></script>
 <script src="comparison.js"></script>
 <script src="sound.js"></script>
 <script src="mirror-wall.js"></script>

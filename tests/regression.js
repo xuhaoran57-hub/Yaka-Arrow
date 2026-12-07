@@ -111,6 +111,8 @@ function runCombatRegressions() {
       equal([owned,m.back],[[6],2],'回程真实命中，临时装备截频');
       waitFor(()=>es[0].charge,'炮台亮起金环');
       keyboard(' ',true);waitFor(()=>training.completedAt!==null,'首击打断蓄力');
+      equal(localStorage.getItem(trainingKey),'completed','完成第四步即记为完成');
+      if(trialMode==='random')equal(sampleValue('training.'+training.sample.id).result,'completed','训练结果可在结算前导出');
       equal([m.breaks,meta.echoes,readVoyage().state],[1,0,'empty'],'训练无奖励，不占用航次槽');
       keyboard(' ',false);waitFor(()=>!training,'训练结束后进入中转舱');
       equal([phase,seed,route,owned,health,crystals,runEchoes,readVoyage().data.stage],
@@ -181,8 +183,10 @@ function runCombatRegressions() {
     check('训练舱每步可跳过，记住选择后直接出航',()=>{
       for(let step=0;step<4;step++){
         firstTraining();setTrainingStep(step);
+        const attempt=training.sample;
         trainingSkip.click();
-        equal([training,phase,localStorage.getItem(trainingKey),owned,health],[null,'hub','1',[],6],'第 '+(step+1)+' 步跳过');
+        equal([training,phase,localStorage.getItem(trainingKey),owned,health],[null,'hub','skipped',[],6],'第 '+(step+1)+' 步跳过');
+        if(attempt)equal(sampleValue('training.'+attempt.id).result,'skipped','跳过与成功完成分开');
       }
       trainingSeen=false;localStorage.removeItem(voyageKey);
       showMainMenu();requestNewVoyage(runSeed);
@@ -220,6 +224,54 @@ function runCombatRegressions() {
       document.getElementById('slot-back').click();
       document.getElementById('menu-load').click();document.getElementById('slot-accept').click();
       equal([phase,seed,doorway.kind],['hub',77,'base'],'取消覆盖后仍能继续另一页的航次');
+    });
+
+    check('飞行中松手计主动，暂停、失焦和触控取消只计系统一次',()=>{
+      for(const cause of ['松手','暂停','失焦','取消']){
+        launchVoyage();tickUntil(()=>firstTarget(),'首舱敌人就位');
+        keyboard(' ',true);equal(a.state,'out','同一去程时刻');
+        if(cause==='松手')keyboard(' ',false);
+        if(cause==='暂停')instruments.pause.click();
+        if(cause==='失焦')window.dispatchEvent(new Event('blur'));
+        if(cause==='取消'){input(' ',false,undefined,false);window.onblur();}
+        const manual=cause==='松手';
+        equal([a.state,m.active,m.passive,m.system,a.deliberate],['back',+manual,0,+!manual,manual],cause);
+        writeVoyage();const slot=readVoyage();
+        equal(slot.state,'ready','回程中可保存');restoreVoyage(slot);
+        equal([m.active,m.passive,m.system],[+manual,0,+!manual],'续航不重复计算');
+      }
+    });
+
+    check('随机试玩按浏览器与航次导出训练、真实时间及收箭，续玩和重复导出可去重',()=>{
+      if(trialMode!=='random'){equal(sampleExport.hidden,true,'其他入口不采集随机样本');return;}
+      firstTraining();const intro=training.sample.id;trainingSkip.click();
+      hallDoors[0].button.click();arrive();tickUntil(()=>firstTarget(),'进首舱');
+      const id=voyageId,started=trialDraft.startedAt;
+      input(' ',true);instruments.pause.click();const slot=readVoyage();restoreVoyage(slot);
+      equal([voyageId,trialDraft.startedAt,sampleValue('run.'+id).recalls.system],[id,started,1],'暂停快照属于原航次');
+      p.hp=0;tick(simulationStep);
+      const ended=sampleValue('run.'+id);
+      equal([ended.won,ended.endedAt>=started,ended.recalls],[false,true,{active:0,passive:0,system:1}],'战败结算不重加本舱');
+      newRun(runSeed);const nextId=voyageId;
+      showMainMenu();showJournal();
+      const answer=document.getElementById('door-reason');
+      answer.value='体力低，先修理';answer.dispatchEvent(new Event('input'));
+      const exports=[],download=downloadReportText;
+      try{
+        downloadReportText=(_,contents)=>exports.push(JSON.parse(contents));sampleExport.click();sampleExport.click();
+      }finally{downloadReportText=download;}
+      const sample=exports[0],attempt=sample.training.find(row=>row.id===intro),again=sample.runs.find(row=>row.id===nextId);
+      equal([sample.playerId===exports[1].playerId,sample.runs.filter(row=>row.id===id).length,attempt.practice,attempt.result],
+        [true,1,false,'skipped'],'稳定试玩编号、唯一航次和首次引导结果');
+      equal([sample.format,sample.build,attempt.build,again.build,sample.doorAnswers.find(v=>v.build===trialBuild)?.text],
+        ['whistle-arrow-random-v2',trialBuild,trialBuild,trialBuild,'体力低，先修理'],'开局版本、训练和可选回答随正式入口导出');
+      equal([again.startedAt>=ended.endedAt,again.endedAt,sample.visits.some(v=>v.build===trialBuild && v.day===sampleDay(started))],
+        [true,null,true],'未结算的新航次及访问日也能导出');
+      equal(ended.doors.map(d=>[d.sector,d.options.length,d.chosen,d.battle.won,d.after.hp]),[['外环',1,0,false,0]],'真实单门、受击和战败结算在同一行');
+      equal(again.doors.map(d=>[d.options.length,d.chosen,d.battle,d.after]),[[1,null,null,null]],'新航次待选门保留空结果');
+      const old=JSON.parse(slot.raw);delete old.trialDraft.startedAt;
+      equal(restoreVoyage(savedSlot(JSON.stringify(old))),true,'升级前的战斗快照可以续玩');
+      equal(trialDraft.startedAt,undefined,'早期存档不补造开局时间');
     });
 
     check('按穿入顺序结算余震', () => {
@@ -1724,6 +1776,72 @@ function runCombatRegressions() {
       equal(volley(true,true,true),[1,3,true],'另有截跃时能将回程打断储存至下一箭');
     });
 
+    function secondGalleryWave(arrow='标准'){
+      enterMirrorTrial(runSeed,[],galleryRoom,arrow);
+      es.forEach(e=>e.hp=0);tick(simulationStep);
+      const machine=es.find(e=>e.type===mirrorMachineType);
+      for(const e of es)if(e!==machine)e.hp=0;
+      tickUntil(()=>t>machine.spawn+.5,'第二波镜像机已入场');
+      p.x=4;p.y=4.6;
+      return machine;
+    }
+    check('镜像机预告真实绕墙回程，轨迹、预告与弹头进度可续档',()=>{
+      const roster=waves.flatMap((groups,room)=>groups.flatMap((g,i)=>g.opening.some(([id])=>id===mirrorMachineType)?[[room,i]]:[]));
+      equal(roster,[[galleryRoom,1]],'只用于镜轨回廊第二波');
+      let machine=secondGalleryWave();
+      writeVoyage();
+      const old=JSON.parse(readVoyage().raw);old.battle.enemies.find(e=>e.type===mirrorMachineType).type=2;
+      equal(validVoyage(old),true,'旧版第二波的炮台仍可读');
+      launch();a.x=12;a.y=4.6;recall();
+      input('s',true);
+      tickUntil(()=>a.x<9.4,'回程已经开始');
+      input('s',false);writeVoyage();
+      const flight=readVoyage();equal(flight.state,'ready','记录轨迹时可以保存');
+      const warningPath=()=>{
+        tickUntil(()=>es.some(e=>e.replay),'进入预告');
+        return es.find(e=>e.replay).replay.path;
+      };
+      const expected=warningPath();
+      restoreVoyage(savedSlot(flight.raw));equal(warningPath(),expected,'续档逐点复现经过的回程');
+      machine=es.find(e=>e.replay);
+      const path=machine.replay.path,wall=mirrorWallAt(t,wallArrowMargin);
+      equal([path[0],path.at(-1),p.y>4.6,path.length>2,path.slice(1).every((v,i)=>wallEntry(path[i],v,wall)===null)],
+        [{x:12,y:4.6},{x:p.x,y:p.y},true,true,true],'预告含移动后的接箭点和实际绕墙转角');
+      writeVoyage();const warning=readVoyage();equal(warning.state,'ready','预告可续档');
+      const hp=p.hp;
+      tickUntil(()=>machine.replay.index>1 || machine.replay.x!==path[0].x,'弹头开始移动');
+      equal([p.hp,t>=machine.replay.start],[hp,true],'整段预告没有伤害');
+      writeVoyage();const moving=readVoyage();equal(moving.state,'ready','重放中可续档');
+      tickUntil(()=>!machine.replay,'留在接箭点重放结束');
+      equal(p.hp,hp-1,'一条轨迹在接箭点只造成一次伤害');
+      restoreVoyage(savedSlot(moving.raw));machine=es.find(e=>e.replay);
+      tickUntil(()=>!machine.replay,'从原弹头位置重放到终点');equal(p.hp,hp-1,'续档后伤害一致');
+      restoreVoyage(savedSlot(moving.raw));machine=es.find(e=>e.replay);
+      owned.push(moduleEffects.bell);ringBell(machine.replay);
+      equal([m.fire,m.bellClears,machine.replay],[1,1,undefined],'已经发射的回放弹可以被钟波清除并计入消弹');
+      restoreVoyage(savedSlot(warning.raw));machine=es.find(e=>e.replay);
+      equal(clearNearbyShots(machine.replay,2.5,4).length,0,'预告阶段仍没有敌弹');
+      input('s',true);tickUntil(()=>!machine.replay,'看见预告后移开');input('s',false);
+      equal(p.hp,hp,'及时离开轨迹可以无伤');
+    });
+    check('双生箭只重放最后接住的那一支，新回程不能改写正在预告的路径',()=>{
+      for(const lastMain of [false,true]){
+        let machine=secondGalleryWave('双生');
+        launch();const last=lastMain?a:twinArrow,first=lastMain?twinArrow:a;
+        Object.assign(last,{x:12,y:4.6});Object.assign(first,{x:4.3,y:4.6});recall();
+        tickUntil(()=>first.state==='hand','先接住近箭');
+        equal([last.state,Boolean(machine.nextPath || machine.replay)],['back',false],'单支归手时没有第二条反击');
+        writeVoyage();const flight=readVoyage();equal(flight.state,'ready','一支归手另一支回程可保存');
+        restoreVoyage(savedSlot(flight.raw));machine=es.find(e=>e.type===mirrorMachineType);
+        tickUntil(()=>machine.replay,'取最后接住的轨迹');
+        const locked=JSON.stringify(machine.replay.path);
+        equal(machine.replay.path[0],{x:12,y:4.6},'主副箭都可能成为最后一支');
+        launch();a.x=5;twinArrow.x=5.6;recall();
+        tickUntil(()=>machine.nextPath,'下一趟收箭仅更新待重放路径');
+        equal([JSON.stringify(machine.replay.path),machine.nextPath[0].x],[locked,5.6],'当前预告保持锁定');
+        machine.hp=0;tick(simulationStep);equal([p.hp,phase],[6,'end'],'击破镜像机即可清舱');
+      }
+    });
     check('镜轨回廊的挡墙同时拦住领航员、去程箭和炮火',()=>{
       enterMirrorTrial(runSeed,[],galleryRoom);
       es=[];wave=waves[n].length;
@@ -1762,6 +1880,53 @@ function runCombatRegressions() {
       tickUntil(()=>t>=pair[0].spawn,'两名双子进场');
       return pair;
     }
+    function enterReflectorBerth(arrow,build){
+      boardShipyard(runSeed?3:0,arrow,build);openExits();
+      hallDoors.find(door=>door.kind==='elite').button.click();arrive();
+      const guard=es.find(e=>e.type===reflectorType);
+      equal([n,guard?.maxHp,es.some(e=>e.elite)],[reflectorRoom,7,true],'由精英泊位实入反射盾阵');
+      tickUntil(()=>guard.spawn<=t,'盾卫入场');
+      return guard;
+    }
+    check('五种箭的去程遇盾偏转，普通回扫可击伤，旧泊位按原阵容续航',()=>{
+      for(const type of Object.keys(arrowTypes)){
+        let guard=enterReflectorBerth(type,[]);
+        for(const e of es)if(e!==guard)e.hp=0;
+        p.x=guard.x;p.y=guard.y+3.5;
+        input(' ',true);tickUntil(()=>a.deflectTo,'触盾进入偏转段');
+        const hp=guard.hp,point={...a.deflectTo};
+        damage(guard,20,p.x,p.y,'split');loseEnemyHealth(guard,20);
+        writeVoyage();const slot=readVoyage();equal(slot.state,'ready','弹开途中可存');
+        restoreVoyage(slot);guard=a.last;
+        equal([guard.hp,a.deflectTo,a.energy],[hp,point,0],'实体、落点和零去程伤害恢复');
+        tickUntil(()=>a.state==='wait' && (!twinArrow || twinArrow.state==='wait'),'弹开后停在回程圈外');
+        input(' ',false);tickUntil(()=>guard.hp<hp,'回扫实体造成伤害');
+      }
+      enterReflectorBerth('标准',[]);writeVoyage();const old=readVoyage().data;
+      old.battle.enemies.find(e=>e.type===reflectorType).type=1;
+      restoreVoyage(savedSlot(JSON.stringify(old)));
+      equal(es.some(e=>e.type===reflectorType),false,'旧版已入舱的铁卫仍在原位');
+    });
+    check('只带失真长线实战清重装泊位，回扫卸盾时零伤害，读档后可继续直击',()=>{
+      let guard=enterReflectorBerth('标准',[18]);
+      let opened=false,atOpen;
+      for(let step=0;phase==='play' && step<240*100;step++){
+        const targetX=mirror?16-10.5:10.5;
+        const x=opened?(Math.floor(step/600)%2?3.4:12.6):targetX;
+        const y=opened?8.1:6.5;
+        input('d',p.x<x-.08);input('a',p.x>x+.08);input('w',p.y>y+.08);input('s',p.y<y-.08);
+        if(arrowsHome())input(' ',true);
+        if(a.state==='wait' || (a.state==='out' && !a.deflectTo && a.hops>=4))input(' ',false);
+        tick(simulationStep);
+        if(guard.shieldDown && !opened){
+          opened=true;atOpen=guard.hp;writeVoyage();const slot=readVoyage();
+          equal(slot.state,'ready','卸盾后存档有效');restoreVoyage(slot);guard=es.find(e=>e.type===reflectorType);
+          equal([guard.shieldDown,guard.hp,m.back],[true,guard.maxHp,0],'卸盾本身无伤害，状态可续');
+        }
+      }
+      equal([opened,atOpen,guard.hp<=0,phase,p.hp>0,pendingReward?.kind,m.back,owned],
+        [true,7,true,'end',true,'module',0,[18]],'只用走位与发收箭清完整精英泊位并领取原奖励');
+    });
     function standBeside(member,other){
       p.x=member.x+Math.sign(member.x-other.x)*1.6;p.y=member.y;
     }
@@ -2113,9 +2278,9 @@ function runCombatRegressions() {
       restoreVoyage(slot);const before=twinArrow.last.hp;input(' ',true);input(' ',false);
       equal([twinArrow.state,twinArrow.last.hp,m.pullouts],['back',before-4,1],'副箭恢复后硬拽仍命中原抓箭者');
       const auto=gripFixture('双生',[20]);auto.gun.x=1;auto.gun.y=5.5;castIntoGrip();
-      equal([m.active,m.passive],[0,1],'一支箭已自动返航');
+      equal([m.active,m.passive,m.system],[0,0,1],'一支箭已自动返航');
       input(' ',false);
-      equal([m.active,m.passive,m.pullouts],[1,0,1],'另一支主动拽出，整趟双生箭只记一次主动召回');
+      equal([m.active,m.passive,m.system,m.pullouts],[1,0,0,1],'另一支主动拽出，整趟双生箭只记一次主动召回');
     });
 
     check('静默箭在交点被扣，松钳后沿原射线命中后排',()=>{

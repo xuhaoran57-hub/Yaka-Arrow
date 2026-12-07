@@ -75,6 +75,12 @@ function runFullVoyage(){
        doors.some(d=>d.chosen===null || !d.after) || trialDraft.doorsPartial)throw Error('选门记录缺少已通过的舱室或跃迁');
     if(doors.reduce((sum,d)=>sum+d.after.echoes-d.echoes,0)!==entry.earned)throw Error('逐舱残响和整趟结算不符');
     if(!entry.trialText.includes(trialDoorText()))throw Error('归档缺少实际选门与结算结果');
+    if(trialMode==='random'){
+      const sample=randomTrialSample().runs.find(run=>run.id===voyageId);
+      if(!sample?.won || sample.build!==trialBuild || sample.doorsPartial || sample.doors.length!==doors.length ||
+        sample.doors.some((d,i)=>d.options[d.chosen]?.kind!==nodeKinds[doors[i].options.find(o=>o.key===doors[i].chosen).kind].label) ||
+        sample.doors.reduce((sum,d)=>sum+d.after.echoes,0)!==entry.earned)throw Error('试玩 JSON 的实选门与整趟结算不符');
+    }
   }
   showMainMenu();document.getElementById('menu-journal').click();
   if(document.querySelectorAll('#journal-map svg').length!==4)throw Error('结算战报缺少星区航图');

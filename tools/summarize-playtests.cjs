@@ -1,0 +1,167 @@
+// Usage: node tools/summarize-playtests.cjs <random-playtest JSON files or directories>
+const fs=require('node:fs');
+const path=require('node:path');
+const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
+const rate=(n,d)=>n+'/'+d+(d?'（'+(n/d*100).toFixed(1)+'%）':'（暂无样本）');
+
+function doorReport(players){
+  const kinds=new Map(forkKinds.map(kind=>[kind,{offered:0,picked:0}]));
+  const sectors=new Map();
+  let detailed=0,partial=0;
+  for(const player of players.values())for(const run of player.runs.values()){
+    if(!run.doors)continue;
+    detailed++;if(run.doorsPartial)partial++;
+    for(const door of run.doors){
+      if(door.options.length!==2 || door.chosen===null)continue;
+      const chosen=door.options[door.chosen];
+      for(const kind of new Set(door.options.map(o=>o.kind))){
+        if(!kinds.has(kind))kinds.set(kind,{offered:0,picked:0});
+        const total=kinds.get(kind);
+        total.offered++;if(kind===chosen.kind)total.picked++;
+      }
+      if(!door.options.some(o=>o.threat) || !door.options.some(o=>!o.threat))continue;
+      if(!sectors.has(door.sector))sectors.set(door.sector,new Map());
+      const groups=sectors.get(door.sector),route=chosen.threat?'进入威胁':'避开威胁';
+      if(!groups.has(route))groups.set(route,{choices:0,battles:0,wins:0,hurt:0,seconds:0,settled:0,crystals:0,echoes:0,cards:0});
+      const s=groups.get(route);
+      s.choices++;
+      if(door.battle){
+        s.battles++;s.wins+=Number(door.battle.won);s.hurt+=door.battle.hurt;s.seconds+=door.battle.seconds;
+      }
+      if(door.after){
+        s.settled++;s.crystals+=door.after.crystals;s.echoes+=door.after.echoes;s.cards+=door.after.gained.length;
+      }
+    }
+  }
+  const lines=['逐舱选门记录 '+detailed+' 趟（其中 '+partial+' 趟仅含续玩后记录）','双门被选次数 / 该类门可选次数'];
+  for(const [kind,s] of kinds)lines.push('  '+kind+' '+rate(s.picked,s.offered));
+  lines.push('可避开威胁的分岔 · 按星区与实际选择');
+  if(!sectors.size)lines.push('  暂无样本');
+  for(const [sector,groups] of sectors)for(const [route,s] of groups){
+    const fight=s.battles?'，场均受击 '+(s.hurt/s.battles).toFixed(1)+' 次，耗时 '+(s.seconds/s.battles).toFixed(1)+' 秒':'';
+    const reward=s.settled?'，舱均净频晶 '+(s.crystals/s.settled).toFixed(1)+'、残响 '+(s.echoes/s.settled).toFixed(1)+'、取得模块 '+(s.cards/s.settled).toFixed(1)+' 张':'';
+    lines.push('  '+sector+' · '+route+' '+s.choices+' 次 · 战斗清场 '+rate(s.wins,s.battles)+fight+' · 已结算 '+s.settled+' 舱'+reward);
+  }
+  const answers=[...players.values()].map(p=>p.answer?.trim()).filter(Boolean);
+  lines.push('上一次选门的依据 · '+answers.length+' 人填写',...answers.map(s=>'  '+s.replace(/\s+/g,' ')));
+  return lines;
+}
+
+function summarize(samples){
+  const players=new Map();
+  // A later export updates an unfinished run. A settled record always wins.
+  for(const sample of [...samples].sort((a,b)=>a.exportedAt-b.exportedAt)){
+    let player=players.get(sample.playerId);
+    if(!player){
+      player={runs:new Map(),training:new Map(),days:new Set()};
+      players.set(sample.playerId,player);
+    }
+    for(const name of ['runs','training']){
+      for(const row of sample[name]){
+        if(player[name].get(row.id)?.endedAt==null)player[name].set(row.id,row);
+      }
+    }
+    for(const day of sample.days)player.days.add(day);
+    if(sample.answer!==undefined)player.answer=sample.answer;
+    player.exportedAt=sample.exportedAt;player.exportDay=sample.exportDay;
+  }
+  let runs=0,trained=0,offered=0,active=0,passive=0,system=0;
+  let restarts=0,losses=0,restartPending=0,returns=0,eligibleDays=0,dayPending=0;
+  let gold=0,bossArrivals=0,dualPicked=0,dualAvailable=0,threatTaken=0,threatOffered=0;
+  for(const player of players.values()){
+    const intro=[...player.training.values()].filter(t=>!t.practice).sort((a,b)=>a.startedAt-b.startedAt)[0];
+    if(intro){offered++;if(intro.result==='completed')trained++;}
+    const ordered=[...player.runs.values()].sort((a,b)=>a.startedAt-b.startedAt || a.id.localeCompare(b.id));
+    runs+=ordered.length;
+    for(const row of ordered.slice(2)){
+      active+=row.recalls.active;passive+=row.recalls.passive;system+=row.recalls.system;
+    }
+    for(const [index,row] of ordered.entries()){
+      if(row.choices){
+        const c=row.choices;
+        if(c.legendBeforeBoss!==null){bossArrivals++;if(c.legendBeforeBoss)gold++;}
+        dualPicked+=c.dualPicked;dualAvailable+=c.dualAvailable;threatTaken+=c.threatTaken;threatOffered+=c.threatOffered;
+      }
+      if(row.won!==false)continue;
+      const next=ordered.slice(index+1).find(run=>run.startedAt>=row.endedAt);
+      if(next && next.startedAt-row.endedAt<=30000){restarts++;losses++;}
+      else if(player.exportedAt-row.endedAt>=30000)losses++;
+      else restartPending++;
+    }
+    const first=[...player.days].sort()[0];
+    if(first){
+      const next=new Date(Date.parse(first+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+      if(player.days.has(next)){returns++;eligibleDays++;}
+      else if(player.exportDay>next)eligibleDays++;
+      else dayPending++;
+    }
+  }
+  return ['试玩者 '+players.size+' 人 · 航次 '+runs+' 趟',
+    '首次引导训练完成 '+rate(trained,offered),
+    '第 3 局起主动收箭 '+rate(active,active+passive)+' · 另有系统收箭 '+system+' 次',
+    '战败后 30 秒内重开 '+rate(restarts,losses)+' · 观察未满 30 秒 '+restartPending+' 趟',
+    '次日回访 '+rate(returns,eligibleDays)+' · 观察未满次日 '+dayPending+' 人',
+    '抵达外环首领前见过传说 '+rate(gold,bossArrivals),
+    '双频可选时选取 '+rate(dualPicked,dualAvailable)+' · 威胁可避开时进入 '+rate(threatTaken,threatOffered),
+    ...doorReport(players)].join('\n');
+}
+
+function readSample(file){
+  const s=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+  const time=n=>Number.isSafeInteger(n) && n>=0 && n<=8.64e15;
+  const day=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s+'T00:00:00Z'));
+  const attempt=r=>r && typeof r.id==='string' && time(r.startedAt) && (r.endedAt===null || time(r.endedAt));
+  const count=n=>Number.isSafeInteger(n) && n>=0;
+  const validBuild=b=>typeof b==='string' && /^[A-Za-z0-9._-]{1,64}$/.test(b);
+  const rowBuild=r=>r.build==null || validBuild(r.build);
+  const door=d=>d && typeof d.sector==='string' && count(d.layer) && count(d.hp) && Array.isArray(d.options) &&
+    d.options.length>=1 && d.options.length<=2 && d.options.every(o=>o && typeof o.kind==='string' && (o.threat===null || typeof o.threat==='string')) &&
+    (d.chosen===null || (count(d.chosen) && d.chosen<d.options.length)) &&
+    (d.battle===null || (d.battle && typeof d.battle.won==='boolean' && count(d.battle.hurt) && Number.isFinite(d.battle.seconds) && d.battle.seconds>=0 && typeof d.battle.reward==='string')) &&
+    (d.after===null || (d.after && count(d.after.hp) && Number.isSafeInteger(d.after.crystals) && Number.isSafeInteger(d.after.echoes) &&
+      Array.isArray(d.after.gained) && d.after.gained.every(name=>typeof name==='string')));
+  const choices=c=>c && (c.legendBeforeBoss===null || typeof c.legendBeforeBoss==='boolean') &&
+    [c.dualPicked,c.dualAvailable,c.threatTaken,c.threatOffered].every(count) && c.dualPicked<=c.dualAvailable && c.threatTaken<=c.threatOffered;
+  const legacy=s?.format==='whistle-arrow-random-v1';
+  const visitData=legacy?Array.isArray(s.days) && s.days.every(day):s?.format==='whistle-arrow-random-v2' &&
+    validBuild(s.build) && Array.isArray(s.visits) && s.visits.every(v=>v && rowBuild(v) && day(v.day)) &&
+    Array.isArray(s.doorAnswers) && s.doorAnswers.every(a=>a && validBuild(a.build) && typeof a.text==='string' && a.text.length<=300);
+  if(!visitData || typeof s.playerId!=='string' || !s.playerId || !time(s.exportedAt) ||
+    !day(s.exportDay) || !Array.isArray(s.training) ||
+    !s.training.every(t=>attempt(t) && rowBuild(t) && typeof t.practice==='boolean' && (t.endedAt===null?t.result===null:['completed','skipped'].includes(t.result))) ||
+    !Array.isArray(s.runs) || !s.runs.every(r=>attempt(r) && rowBuild(r) && (r.endedAt===null?r.won===null:typeof r.won==='boolean') &&
+      (r.doors===undefined || (Array.isArray(r.doors) && r.doors.length<=25 && r.doors.every(door) && typeof r.doorsPartial==='boolean')) &&
+      r.recalls && ['active','passive','system'].every(k=>count(r.recalls[k])) && (r.choices===undefined || choices(r.choices)))){
+    throw Error('文件格式不符合随机试玩导出格式');
+  }
+  if(legacy)return [{...s,build:null}];
+  // A browser keeps historical records when a newer build exports the same profile.
+  const groups=new Map();
+  function group(build){
+    build??=null;
+    if(!groups.has(build))groups.set(build,{build,playerId:s.playerId,exportedAt:s.exportedAt,exportDay:s.exportDay,days:[],runs:[],training:[]});
+    return groups.get(build);
+  }
+  group(s.build);
+  for(const v of s.visits)group(v.build).days.push(v.day);
+  for(const kind of ['training','runs'])for(const row of s[kind])group(row.build)[kind].push(row);
+  for(const a of s.doorAnswers)group(a.build).answer=a.text;
+  return [...groups.values()];
+}
+
+const inputs=process.argv.slice(2);
+try{
+  const files=inputs.flatMap(item=>fs.statSync(item).isDirectory()
+    ?fs.readdirSync(item,{withFileTypes:true}).filter(e=>e.isFile() && e.name.endsWith('.json')).map(e=>path.join(item,e.name))
+    :[item]);
+  if(!files.length)throw Error('用法：node tools/summarize-playtests.cjs <JSON 文件或文件夹>');
+  const samples=files.flatMap(file=>{
+    try{return readSample(file);}catch(error){throw Error(file+' · '+error.message);}
+  });
+  const builds=new Map();
+  for(const sample of samples){
+    if(!builds.has(sample.build))builds.set(sample.build,[]);
+    builds.get(sample.build).push(sample);
+  }
+  console.log([...builds].map(([build,cohort])=>'试玩版本 '+(build??'未标版本')+'\n'+summarize(cohort)).join('\n\n'));
+}catch(error){console.error(error.message);process.exitCode=1;}

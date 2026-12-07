@@ -266,7 +266,7 @@ body[data-phase="paused"] #log-toggle, .console:has(#logbook:not([hidden])) .uti
 .log-heading h2 { margin: 0; font-size: 21px; }
 #voyage-stats { margin: .4em 0; }
 #build { color: #a3e7d3; font-weight: 650; } #records, #trial-offers, #training-report { white-space: pre-line; }
-#trial-note { display: block; width: 100%; margin: 3px 0 6px; padding: 6px 8px; font: inherit; color: var(--ivory); background: #211b30; border: 1px solid #8279aa; resize: vertical; }
+#trial-note, #door-reason { display: block; width: 100%; margin: 3px 0 6px; padding: 6px 8px; font: inherit; color: var(--ivory); background: #211b30; border: 1px solid #8279aa; resize: vertical; }
 #records:empty::before { content: "清场后在此记录战斗结果。"; color: #c9bfd6; }
 .route-map { margin: 10px 0 2px; display: flex; justify-content: center; align-items: flex-start; gap: 12px; }
 .route-map figure { margin: 0; min-width: 0; }
