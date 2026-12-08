@@ -20,7 +20,8 @@ let seed,rng,health,wave,mirror,boss,elapsed,pendingReward=null;
 let waveReserve=[];
 const level=(i,modules=owned)=>modules.filter(x=>x===i).length;
 const capacity=(modules=owned,perks=voyageMirror)=>6+Number(perks.includes('hull'))+2*level(17,modules);
-function random(){rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296}
+function nextRandomState(state){return (Math.imul(state,1664525)+1013904223)>>>0}
+function random(){rng=nextRandomState(rng);return rng/4294967296}
 function requestNewVoyage(runSeed=trialMode==='recall'?29:crypto.getRandomValues(new Uint32Array(1))[0],difficulty=0){
  const slot=readVoyage();
  if(slot.state==='ready'||slot.state==='invalid'||slot.state==='legacy')showSlot('replace',slot,runSeed,difficulty);
@@ -1322,9 +1323,13 @@ function frame(now){
 }
 phase='menu';requestAnimationFrame(frame);
 window.addEventListener('pagehide',()=>{if(phase!=='menu')writeVoyage();});
-if (arenaElement) new ResizeObserver(()=>{
- if (resizeArcadeSurface()) {
-  if(doorway)positionRoomDoors();
-  draw(phase==='end'?t+endEffectTime:t);
- }
-}).observe(playCanvas);
+if (arenaElement) {
+ const resizeObserver=new ResizeObserver(()=>{
+  if (resizeArcadeSurface()) {
+   if(doorway)positionRoomDoors();
+   draw(phase==='end'?t+endEffectTime:t);
+  }
+ });
+ resizeObserver.observe(playCanvas);
+ resizeObserver.observe(battleHudElement);
+}

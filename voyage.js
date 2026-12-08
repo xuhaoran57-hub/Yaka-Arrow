@@ -440,9 +440,8 @@ function showModules(choice,mode=null){
       openSub({kind:'prep'});
     }else afterReward();
   }
-  const swappable=mode==='lock'?rerollableSlots(choice):null;
   const actions=choice.options.map(id=>[moduleCatalog[id].name,()=>claim(id),{card:moduleCatalog[id],fresh:choice.fresh?.includes(id),
-    locked:choice.locked===id,disabled:mode==='lock'?!swappable.some(other=>other!==id):mode==='banish' && choice.locked===id}]);
+    locked:choice.locked===id,disabled:mode==='lock'?!previewRewardReroll(choice,id):mode==='banish' && choice.locked===id}]);
   if(!actions.length)actions.push(['继续',()=>claim()]);
   panel(mode?(mode==='lock'?'锁定一张牌 · 本屏重抽时保留，领牌后解除。':'放逐一张牌 · 有候选时补位，本航次停止提供，已装配等级保留。'):choice.note||'选取调音模块',actions);
   if(rewardHistory.version===1 && choice.tier && choice.tier!=='roots' && choice.options.length)rewardToolbar(choice,mode,offer);

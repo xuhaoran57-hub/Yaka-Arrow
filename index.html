@@ -72,6 +72,9 @@
         <small>随机试玩版本 <span id="trial-build"></span></small>
       </div>
       <button id="journal-sample" type="button" class="menu-back" hidden>导出本机随机试玩数据</button>
+      <button id="journal-saved-sample" type="button" class="menu-back" hidden>下载上次自动保存的 JSON</button>
+      <p id="trial-json-status" class="slot-status" role="status"></p>
+      <p id="trial-upload-note" class="slot-status" hidden></p>
       <p id="journal-build"></p><details id="journal-details"><summary>逐舱战报</summary><p id="journal-records"></p></details>
       <details id="journal-trial" hidden><summary>试玩选门与选牌记录</summary><button type="button" class="menu-back" id="journal-export">导出试玩战报</button><p id="journal-trial-text"></p></details>
       <div id="journal-map" class="route-map"></div>
@@ -94,6 +97,8 @@
       </div>
       <label class="option-row" for="option-hints">舱门、战斗提示与连锁辅助线<input id="option-hints" type="checkbox" role="switch"></label>
       <label class="option-row" for="option-shake">受击震屏<input id="option-shake" type="checkbox" role="switch"></label>
+      <label class="option-row" for="option-trial-json" hidden><span>自动保存试玩 JSON<br><small>随存档更新，结算时下载一次</small></span><input id="option-trial-json" type="checkbox" role="switch"></label>
+      <label class="option-row" for="option-trial-upload" hidden><span>自动提交试玩数据<br><small>在线试玩时提交给组织者，不含姓名和设备信息</small></span><input id="option-trial-upload" type="checkbox" role="switch"></label>
       <p id="options-status" class="slot-status" role="status"></p>
       <button class="menu-back" id="options-back" type="button">返回</button>
     </section>
@@ -160,9 +165,9 @@
       <div id="route-map" class="route-map"></div><p id="route-caption" class="route-caption"></p>
       <p id="build"></p><p id="records"></p>
     </div>
-    <details><summary>操作说明</summary><p>用 WASD、方向键或左手摇杆走进门，也可以点门自动前往。每完成一舱，门牌会标出下一舱的类型，进去就不能回头。</p><p>按住空格或右手发箭键连跳攒频，松手让箭穿过敌人。每 2 点频能增加 1 点回程伤害。箭回手亮起金环时再按可触发共鸣，连续三次共鸣可扩大跳跃半径。</p><p>无伤返航评 S。返航时平均每场战斗受击不超过一次评 A，其余返航评 B，战败评 C。</p></details>
+    <details><summary>操作说明</summary><p>用 WASD、方向键或左下角摇杆走进门，也可以点门自动前往。每完成一舱，门牌会标出下一舱的类型，进去就不能回头。</p><p>按空格发箭。触屏设备也可以用手指或鼠标左键点按战场发箭。按住可连跳攒频，松开可召回哨箭，穿过沿途敌人。每 2 点频能增加 1 点回程伤害。箭回手亮起金环时再按可触发共鸣，连续三次共鸣可扩大跳跃半径。</p><p>无伤返航评 S。返航时平均每场战斗受击不超过一次评 A，其余返航评 B，战败评 C。</p></details>
   </section>
-  <div id="thumbs"><div id="stick" aria-label="移动摇杆"><span id="knob"></span></div><button id="cast" aria-label="按住发箭，松开召回">发箭</button></div>
+  <div id="stick" role="group" aria-label="移动摇杆"><span id="knob"></span></div>
 </main>
 </div>
 <script src="modules.js"></script>

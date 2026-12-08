@@ -93,7 +93,7 @@ function runRewardActionRegressions(){
   check(!upgradeChoices().includes(12),'维修与整备不能强化已放逐的装备');
   const saved=readVoyage().data;
   for(const edit of [d=>d.reward.locked=59,d=>d.rewardHistory.seen=d.rewardHistory.seen.filter(id=>id!==12),
-    d=>d.reward.options[0]=12,d=>d.reward.tier='invalid',d=>delete d.reward.tier]){
+    d=>d.reward.options[0]=12,d=>d.reward.tier='invalid',d=>delete d.reward.tier,d=>d.reward.peak='invalid']){
     const broken=structuredClone(saved);edit(broken);check(!validVoyage(broken),'损坏的构筑记录被拒绝');
   }
   crystals=1;showReward();const frozen=JSON.stringify([rng,owned,pendingReward]);
@@ -122,11 +122,20 @@ function runRewardActionRegressions(){
   owned=[0,3,22,18,26];check(!retuneTargets(22).length,'长线和雪崩同时持有时保留去程引爆依赖');
   owned=[17,0];check(retuneTargets(0).includes(3) && !retuneTargets(17).includes(12),'独立根可换，放逐继续生效');
 
-  const history=newRewardHistory(true),quality=(type,roll)=>moduleCatalog[drawModules(cards,[0],type,()=>roll,history)[0]].quality;
+  const history=newRewardHistory(true);
+  const highestQuality=ids=>['legendary','rare','common'].find(grade=>ids.some(id=>moduleCatalog[id].quality===grade));
   for(const [type,samples] of Object.entries({fullNormal:[[.0499,'legendary'],[.05,'rare'],[.2999,'rare'],[.30,'common']],
     fullElite:[[.1999,'legendary'],[.20,'rare']],fullThreat:[[.2999,'legendary'],[.30,'rare']],
     challenge:[[.9999,'legendary']],boss:[[.2999,'legendary'],[.30,'rare']],rescue:[[.1999,'legendary'],[.20,'rare']]}))
-    for(const [roll,expected] of samples)equal(quality(type,roll),expected,type+' 品质边界 '+roll);
+    for(const [roll,expected] of samples)equal(highestQuality(drawModules(cards,[0],type,()=>roll,history)),expected,type+' 整屏品质边界 '+roll);
+  const dockBuild=[0,1,2,29,52,12,13,14,15,16,17],dockPool=sectorCards(1).filter(c=>![3,6].includes(c.id));
+  const beforeDockDraw=rng;rng=0;
+  const dockOffer=drawModules(dockPool,dockBuild,'fullNormal',random,history);
+  rng=beforeDockDraw;
+  equal([dockOffer.length,highestQuality(dockOffer)],[3,'rare'],'船坞已有基础升级占一格时，稀有屏用合法稀有补满');
+  const scarce=cards.filter(c=>[12,21,25].includes(c.id));
+  equal(drawModules(scarce,[0],'fullNormal',()=>.8,history),[12],'普通候选只剩一张时保留单卡屏');
+  equal(drawModules(scarce.filter(c=>c.id!==12),[0],'fullNormal',()=>.8,history),[],'普通候选耗尽时不升档');
   const rare=drawModules(cards.filter(c=>c.quality!=='legendary'),[0],'challenge',()=>.1,history);
   check(rare.length===3 && rare.some(id=>moduleCatalog[id].quality==='rare'),'挑战没有合格传说时降档');
   owned=[0,3,12,14];visit(chart.nodes.find(node=>node.type==='prep'));crystals=25;
@@ -147,6 +156,20 @@ function runRewardActionRegressions(){
   action('lock').click();check(card(25).disabled && !card(5).disabled,'只有传说位能换牌时，避免为无效锁定扣费');
   card(5).click();action('reroll').click();
   equal([pendingReward.options,crystals],[[26,5,15],5],'剩余唯一替补兑现，锁定卡仍在原位');
+  const pinnedPool=[5,12,21,25,26];
+  rewardHistory.banished=sectorCards(sector,voyageTunings,poolArrow()).filter(c=>!pinnedPool.includes(c.id)).map(c=>c.id);
+  rememberModules(rewardHistory.banished);crystals=20;rng=1000;openOffer([25,5,21]);
+  action('lock').click();card(25).click();action('reroll').click();
+  equal([pendingReward.options[0],highestQuality(pendingReward.options.slice(1))],[25,'common'],'重抽普通档时只保留原锁定的传说');
+  checkpoint();action('unlock').click();action('banish').click();card(5).click();
+  equal(pendingReward.options,[25,12],'读档解锁后，放逐仍受这次普通档的上限约束');
+  rng=1000;showReward();
+  check(action('reroll').disabled,'下一次普通档没有新候选时禁用重抽');
+  const funds=crystals;
+  changeReward(pendingReward,'reroll',null,null);
+  equal([pendingReward.options,crystals,rng],[[25,12],funds,1000],'无合法重抽保留原牌、频晶和随机数');
+  openOffer([12]);checkpoint();action('banish').click();card(12).click();
+  equal(pendingReward.options,[],'旧存档没有记录品质时，放逐最后一张普通牌也不会补入稀有或传说');
   rewardHistory.banished=bans;
   owned=[0];visit(chart.nodes.find(node=>node.type==='prep'));crystals=10;
   const only=[3,6,15],filtered=voyagePool().filter(c=>!only.includes(c.id)).map(c=>c.id);

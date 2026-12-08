@@ -20,6 +20,7 @@
   <button id="archive-open" hidden>航海日志</button>
   <details id="journal-trial" hidden><button id="journal-export"></button><p id="journal-trial-text"></p></details>
   <button id="journal-sample" hidden></button>
+  <button id="journal-saved-sample" hidden></button><p id="trial-json-status"></p><p id="trial-upload-note" hidden></p>
   <div id="journal-feedback" hidden><span id="trial-build"></span><textarea id="door-reason" maxlength="300"></textarea></div>
   <section id="comparison-view" hidden>
     <select id="compare-room"><option value="13">蜂群</option><option value="20">执政官</option></select>
@@ -28,7 +29,7 @@
     <button id="compare-start"></button><button id="compare-resume"></button>
     <details id="compare-history"><summary id="compare-history-title"></summary><button id="compare-export"></button><ol id="compare-rows"></ol></details>
   </section>
-  <div id="menu-options"><input id="option-sound"><input id="option-volume"><output id="volume-value"></output><input id="option-hints"><input id="option-shake"><p id="options-status"></p><button id="options-back"></button></div>
+  <div id="menu-options"><input id="option-sound"><input id="option-volume"><output id="volume-value"></output><input id="option-hints"><input id="option-shake"><label for="option-trial-json" hidden><input type="checkbox" id="option-trial-json"></label><label for="option-trial-upload" hidden><input type="checkbox" id="option-trial-upload"></label><p id="options-status"></p><button id="options-back"></button></div>
   <button id="to-menu"></button><button id="tuning-open" hidden>调音台</button><button id="smith-open" hidden>箭匠</button>
   <button id="mirror-open" hidden>镜舱</button><button id="wardrobe-open" hidden>衣柜</button>
   <section id="training-guide" hidden><p id="training-prompt"></p><button id="training-skip"></button></section>
@@ -46,7 +47,7 @@
   <div id="room-doors" hidden></div><p id="navigation-hint" hidden></p>
   <div id="panel"></div>
   <details id="trial-report" hidden><summary>试玩选门与选牌记录</summary><textarea id="trial-note" maxlength="300"></textarea><button id="trial-export">导出试玩战报</button><p id="trial-offers"></p></details>
-  <div id="stick"><span id="knob"></span></div><button id="cast"></button>
+  <div id="stick"><span id="knob"></span></div>
 </div>
 <script>
   window.requestAnimationFrame = () => 0;
@@ -88,6 +89,16 @@
 <script src="../mobile.js"></script>
 <script src="../archive-journal.js"></script>
 <script src="../menu.js"></script>
+<script>
+  // Keep the regression runs out of the player's backup database, Downloads folder and the online collector.
+  let testTrialJson;
+  latestTrialJson=async(update=false)=>{
+    if(update)testTrialJson=JSON.stringify(randomTrialSample(),null,2);
+    return testTrialJson;
+  };
+  sendTrialUpload=null;
+  if(trialMode==='random')storeSample(autoJsonKey,false);
+</script>
 <script src="regression.js"></script>
 <script src="dock-balance.js"></script>
 <script src="full-voyage.js"></script>

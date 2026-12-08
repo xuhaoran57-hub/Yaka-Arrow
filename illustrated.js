@@ -1,6 +1,7 @@
 const arcadeRoot = new URL('art/arcade/',document.currentScript.src);
 const playCanvas = document.getElementById('battlefield');
 const arenaElement = playCanvas.closest('.arena');
+const battleHudElement = document.querySelector('.battle-hud');
 const pixelsPerUnit = 36;
 const arcadeView = {cssUnit:36, left:0, top:0};
 const roomDecks = [
@@ -32,14 +33,20 @@ function resizeArcadeSurface() {
   // Layout dimensions stay in landscape coordinates even when the whole screen is rotated.
   const boxWidth=playCanvas.clientWidth, boxHeight=playCanvas.clientHeight;
   if (!boxWidth || !boxHeight) return false;
-  const cssUnit=Math.min(boxWidth*.93/16,boxHeight*.87/10);
+  // The touch HUD overlays the canvas. Keep actors and door targets below its bottom edge.
+  const coveredTop=Math.max(0,battleHudElement.offsetTop+battleHudElement.offsetHeight-arenaElement.offsetTop);
+  const fieldHeight=boxHeight-coveredTop;
+  if (fieldHeight<=0) return false;
+  const cssUnit=Math.min(boxWidth*.93/16,fieldHeight*.87/10);
   const width=Math.round(boxWidth*pixelsPerUnit/cssUnit), height=Math.round(boxHeight*pixelsPerUnit/cssUnit);
-  const changed=playCanvas.width!==width || playCanvas.height!==height || Math.abs(arcadeView.cssUnit-cssUnit)>.01;
+  const coveredPixels=height*coveredTop/boxHeight, fieldPixels=height-coveredPixels;
+  const top=Math.round(coveredPixels+(fieldPixels-10*pixelsPerUnit)/2+fieldPixels*.012);
+  const changed=playCanvas.width!==width || playCanvas.height!==height || arcadeView.top!==top || Math.abs(arcadeView.cssUnit-cssUnit)>.01;
   if (playCanvas.width!==width) playCanvas.width=width;
   if (playCanvas.height!==height) playCanvas.height=height;
   arcadeView.cssUnit=cssUnit;
   arcadeView.left=Math.round((width-16*pixelsPerUnit)/2);
-  arcadeView.top=Math.round((height-10*pixelsPerUnit)/2+height*.012);
+  arcadeView.top=top;
   return changed;
 }
 function screenAxes() { ctx.setTransform(pixelsPerUnit,0,0,pixelsPerUnit,arcadeView.left,arcadeView.top); }

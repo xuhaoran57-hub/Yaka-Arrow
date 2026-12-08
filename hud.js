@@ -1,6 +1,6 @@
 const instruments = Object.fromEntries([
   'room','room-number','target-name','target-meter','wave-reserve','encounter','life-caption','life-value',
-  'life-pips','threat','cast-tip','cast','pause','build','panel','logbook','log-toggle','log-close','crystals','frequency','swap-arrow','tuning-open','smith-open','mirror-open','wardrobe-open'
+  'life-pips','threat','cast-tip','pause','build','panel','logbook','log-toggle','log-close','crystals','frequency','swap-arrow','stick','tuning-open','smith-open','mirror-open','wardrobe-open'
 ].map(id => [id,document.getElementById(id)]));
 
 // Rasterize the short HUD legends at their original pixel size. The same words remain
@@ -155,13 +155,13 @@ function updateRoomHud() {
   const inHall=Boolean(doorway), node=training?null:currentNode();
   document.body.dataset.scene=inHall?'hub':'battle';
   doorLayer.hidden=!inHall;
-  playCanvas.setAttribute('aria-label',inHall?'舱门已开启，使用方向键或摇杆走进舱门，也可以选中舱门前往':'使用 WASD 或方向键移动，按住空格发箭，松开召回');
+  playCanvas.setAttribute('aria-label',inHall?'舱门已开启，使用方向键或摇杆走进舱门，也可以选中舱门前往':touchControls.matches?
+    '左下角摇杆或方向键移动，手指或鼠标左键点按战场发箭，按住连跳，松开召回':'使用 WASD 或方向键移动，按住空格发箭，松开召回');
   if(arenaElement)arenaElement.setAttribute('aria-label',inHall?(doorway.kind==='base'?'中转舱':'舱室出口'):'战场');
   const title=activeRoomTitle();
   pixelLabel('room',training?'训练舱':sector===2?'内核·'+title:sector===1?'船坞·'+title:sector===finaleSector && n>=0?'终局·'+title:title);
   const progress=node && chartProgress(chart,node);
   pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:comparisonMode?'对照':progress?progress.step+'/'+progress.total:'');
-  instruments.cast.setAttribute('aria-label',inHall?'进入附近舱门':'按住发箭，松开召回');
   pixelLabel('life-caption','体力');
   const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
   hudText('build',equippedArrowName()+' · 调音模块　'+(modules.join(' / ')||'无'));
@@ -190,12 +190,31 @@ function updateSectorIntel(){
   g.globalCompositeOperation='source-in';g.fillStyle='#a3a1b7';g.fillRect(0,0,80,44);g.globalCompositeOperation='source-over';
   sectorIntel.dataset.sector=String(sector);
 }
+function positionSwapTarget(button){
+  const x=(arcadeView.left+a.x*pixelsPerUnit)/playCanvas.width;
+  const y=(arcadeView.top+a.y*pixelsPerUnit)/playCanvas.height;
+  let left=x*100+'%',top=y*100+'%',besideStick=false;
+  const stick=instruments.stick,radius=stick.offsetWidth/2;
+  if(radius){
+    // The full-screen arena and the stick share landscape layout coordinates, even after rotation.
+    const centerX=stick.offsetLeft+radius,centerY=stick.offsetTop+radius;
+    const half=button.offsetWidth/2,gap=8;
+    const dx=Math.max(0,Math.abs(x*playCanvas.clientWidth-centerX)-half);
+    const dy=Math.max(0,Math.abs(y*playCanvas.clientHeight-centerY)-half);
+    besideStick=Math.hypot(dx,dy)<radius+gap;
+    if(besideStick){
+      left=centerX+radius+gap+half+'px';
+      top=centerY+'px';
+    }
+  }
+  button.classList.toggle('beside-stick',besideStick);
+  button.style.left=left;button.style.top=top;
+}
 function updateSwapTarget(){
   const button=instruments['swap-arrow'];
   button.hidden=!swapTargetVisible();
   if(button.hidden)return;
-  button.style.left=100*(arcadeView.left+a.x*pixelsPerUnit)/playCanvas.width+'%';
-  button.style.top=100*(arcadeView.top+a.y*pixelsPerUnit)/playCanvas.height+'%';
+  positionSwapTarget(button);
   const remaining=(m.swapReady??0)-t,clear=swapLandingClear();
   button.disabled=remaining>1e-9 || !clear;
   const label=remaining>1e-9?Math.ceil(remaining)+' 秒':clear?'换位':'落点受阻';
@@ -230,23 +249,18 @@ function updateBattleHud() {
   instruments.crystals.hidden=!!training || Object.hasOwn(baseFacilities,phase);
   instruments.frequency.hidden=!!doorway || n<0 || phase==='end';
   if(doorway || n<0){
-    hudText('cast','进舱');
-    if(phase!=='hub')instruments.cast.disabled=true;
     instruments.encounter.dataset.phases='';
     const node=currentNode(),{step,total}=chart?chartProgress(chart,node):{step:0,total:1};
     updateTargetMeter(node?'航程 '+step+'/'+total:'外环 · 待出航',step,total,false,'航程');
     return;
   }
-  instruments.cast.disabled=phase!=='play';
   const energy=a.energy??0,second=twinArrow?.energy??0,high=Math.max(energy,second)>=6,state=volleyState();
   instruments.frequency.dataset.high=String(high);
   const energyText=twinArrow?'红'+energy+' / 青'+second:energy+'/'+maxEnergy;
-  hudText('frequency',(voyageArrow==='标准'?'':voyageArrow+' · ')+'频能 '+energyText+(resonanceUntil>t?' · 共振':''));
   const cue=inCatchWindow()?'再按共鸣':high && (state==='out' || state==='wait')?'高频 · 松开召回':arrowCues[state];
+  const touchCue=touchControls.matches?' · '+(cue===arrowCues.hand?'点按战场发箭':cue):'';
+  hudText('frequency',(voyageArrow==='标准'?'':voyageArrow+' · ')+'频能 '+energyText+(resonanceUntil>t?' · 共振':'')+touchCue);
   pixelLabel('cast-tip',cue);
-  hudText('cast',inCatchWindow()?'共鸣':state==='held'?'硬拽':state==='back'?'返航':state==='hand'?'发箭':'松手');
-  const castLabel=state==='held'?'松手硬拽抓箭者':'按住发箭，松开召回';
-  if(instruments.cast.getAttribute('aria-label')!==castLabel)instruments.cast.setAttribute('aria-label',castLabel);
   if(training){updateTrainingHud();return;}
   if(sector===finaleSector && n===sectorPlans[sector].bossRoom && encounter?.type==='boss'){
     const stage=boss?.phase??3;

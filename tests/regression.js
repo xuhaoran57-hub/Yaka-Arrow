@@ -120,13 +120,13 @@ function runCombatRegressions() {
     });
 
     for(const rotated of [false,true])check((rotated?'竖持横屏':'原生横屏')+'双指训练、摇杆四向与截频时机',()=>{
-      const stick=document.getElementById('stick'),cast=instruments.cast;
+      const stick=document.getElementById('stick');
       // The hidden fixture has no layout or hardware pointers. Exercise the real pointer handlers.
       const point=(element,type,id,x=50,y=50)=>element.dispatchEvent(new PointerEvent(type,{
         pointerType:'touch',pointerId:id,clientX:x,clientY:y,bubbles:true,cancelable:true
       }));
       stick.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100});
-      stick.setPointerCapture=cast.setPointerCapture=()=>{};
+      stick.setPointerCapture=playCanvas.setPointerCapture=()=>{};
       try{
         firstTraining();
         stick.style.setProperty('--screen-rotated',rotated?'1':'0');
@@ -137,26 +137,54 @@ function runCombatRegressions() {
           equal([...keys],[key],'摇杆方向 '+key);
           point(stick,'pointerup',4);
         }
-        point(cast,'pointerdown',1);waitFor(()=>training.step===1,'按住触屏键三连跳');
-        point(cast,'pointercancel',1);seconds(.25);
+        point(playCanvas,'pointerdown',1);
+        equal([a.state,keys.has(' ')],['out',true],'触碰战场即发射');
+        point(playCanvas,'pointerdown',9);point(playCanvas,'pointerup',9);
+        equal(keys.has(' '),true,'额外的触点不会召回第一根手指发出的箭');
+        waitFor(()=>training.step===1,'按住战场三连跳');
+        point(playCanvas,'pointercancel',1);seconds(.25);
         equal([training.step,a.state,keys.has(' ')],[1,'wait',false],'系统取消触摸不会代替玩家召回');
-        point(cast,'pointerdown',2);point(cast,'pointerup',2);waitFor(()=>training.step===2,'再次轻按并松开召回');
-        point(cast,'pointerdown',3);waitFor(()=>training.targets.length===2,'等待引导蜂悬停');
+        point(playCanvas,'pointerdown',2);point(playCanvas,'pointerup',2);waitFor(()=>training.step===2,'再次轻按并松开召回');
+        point(playCanvas,'pointerdown',3);waitFor(()=>training.targets.length===2,'等待引导蜂悬停');
         point(stick,'pointerdown',4);point(stick,'pointermove',4,rotated?50:82,rotated?82:50);
         waitFor(()=>p.x>=10.95,'向横屏画面右侧推动摇杆走到接箭圈');
         point(stick,'pointerup',4);
-        equal([a.state,keys.has(' ')],['wait',true],'松开摇杆时另一根手指仍按住发箭键');
-        point(cast,'pointerup',3);waitFor(()=>training.step===3,'松开发箭键完成双穿');
-        point(cast,'pointerdown',5);waitFor(()=>a.state==='wait','提前发射只会普通命中');
+        equal([a.state,keys.has(' ')],['wait',true],'松开摇杆时另一根手指仍按住战场');
+        point(playCanvas,'pointerup',3);waitFor(()=>training.step===3,'抬手召回完成双穿');
+        point(playCanvas,'pointerdown',5);waitFor(()=>a.state==='wait','提前发射只会普通命中');
         equal([m.breaks,training.completedAt],[0,null],'炮台没有蓄力时不能过关');
-        point(cast,'pointerup',5);waitFor(()=>a.state==='hand' && es[0].charge,'召回后等待金环');
-        point(cast,'pointerdown',6);waitFor(()=>training.completedAt!==null,'触控首击打断');
-        point(cast,'pointerup',6);waitFor(()=>!training,'触控完成训练并出航');
+        point(playCanvas,'pointerup',5);waitFor(()=>a.state==='hand' && es[0].charge,'召回后等待金环');
+        point(playCanvas,'pointerdown',6);waitFor(()=>training.completedAt!==null,'触控首击打断');
+        point(playCanvas,'pointerup',6);waitFor(()=>!training,'触控完成训练并出航');
         equal([phase,owned,meta.echoes],['hub',[],0],'训练模块和奖励不会带入航次');
+        hall.near=hallDoors[0];
+        point(playCanvas,'pointerdown',7);point(playCanvas,'pointerup',7);
+        equal([hall.target,keys.has(' ')],[null,false],'在门边点空地不会进舱或发箭');
       }finally{
-        delete stick.getBoundingClientRect;delete stick.setPointerCapture;delete cast.setPointerCapture;
+        delete stick.getBoundingClientRect;delete stick.setPointerCapture;delete playCanvas.setPointerCapture;
         stick.style.removeProperty('--screen-rotated');
       }
+    });
+
+    check('触屏电脑用鼠标左键发箭、松键召回',()=>{
+      firstTraining();
+      const mouse=(type,button=0)=>playCanvas.dispatchEvent(new PointerEvent(type,{
+        pointerType:'mouse',pointerId:8,button,bubbles:true,cancelable:true
+      }));
+      playCanvas.setPointerCapture=()=>{};
+      try{
+        Object.defineProperty(touchControls,'matches',{configurable:true,value:false});
+        mouse('pointerdown');mouse('pointerup');
+        equal([a.state,keys.has(' ')],['hand',false],'纯鼠标桌面的战场仍用原操作');
+        Object.defineProperty(touchControls,'matches',{configurable:true,value:true});
+        for(const button of [1,2]){mouse('pointerdown',button);mouse('pointerup',button);}
+        equal([a.state,keys.has(' ')],['hand',false],'鼠标中键和右键不发箭');
+        mouse('pointerdown');
+        equal([a.state,keys.has(' ')],['out',true],'左键按下即发箭');
+        waitFor(()=>a.state==='wait','按住左键完成三连跳');
+        mouse('pointerup');
+        equal([a.state,keys.has(' ')],['back',false],'抬起左键召回');
+      }finally{delete touchControls.matches;delete playCanvas.setPointerCapture;}
     });
 
     check('训练失误重试、失焦暂停和分次穿靶',()=>{
@@ -274,6 +302,61 @@ function runCombatRegressions() {
       equal(trialDraft.startedAt,undefined,'早期存档不补造开局时间');
     });
 
+    check('随机试玩随存档更新 JSON，结算一次下载一份，可以关闭',()=>{
+      if(trialMode!=='random'){equal(sampleJsonOption.parentElement.hidden,true,'其他入口隐藏试玩开关');return;}
+      const download=downloadReportText,files=[];
+      try{
+        downloadReportText=(name,text)=>files.push({name,sample:JSON.parse(text)});
+        localStorage.removeItem(samplePrefix+autoJsonKey);openOptions();
+        equal([sampleJsonOption.parentElement.hidden,sampleJsonOption.checked],[false,true],'默认开启');
+        document.getElementById('options-back').click();
+        launchVoyage();const first=voyageId,findFirst=()=>JSON.parse(testTrialJson).runs.find(run=>run.id===first);
+        equal([findFirst().endedAt,files.length],[null,0],'开局已有本机 JSON，无下载');
+        tickUntil(()=>firstTarget(),'首舱出靶');input(' ',true);instruments.pause.click();
+        equal([findFirst().recalls.system,files.length],[1,0],'暂停存档刷新同一份样本');
+        const before=testTrialJson,slot=readVoyage();
+        localStorage.setItem(voyageKey,'other tab');
+        equal([writeVoyage(),testTrialJson===before],[false,true],'失去航次槽不能覆盖 JSON');
+        localStorage.setItem(voyageKey,slot.raw);
+        openOptions(true);sampleJsonOption.click();document.getElementById('options-back').click();instruments.pause.click();
+        p.hp=0;tick(simulationStep);equal([testTrialJson===before,files.length],[true,0],'关闭后结算保留旧副本且无下载');
+        sampleExport.click();equal(files.pop().sample.runs.find(run=>run.id===first).won,false,'关闭后仍能手动导出新结果');
+        showMainMenu();openOptions();equal(sampleJsonOption.checked,false,'重新打开设置保留选择');
+        sampleJsonOption.click();document.getElementById('options-back').click();
+        for(const won of [false,true]){
+          launchVoyage();const id=voyageId;
+          endVoyage(won);showVoyageResult(won);
+          const rows=files[0].sample.runs.filter(run=>run.id===id);
+          equal([files.length,files[0].name.endsWith(id+'.json'),rows.length,rows[0].won,rows[0].endedAt!==null],
+            [1,true,1,won,true],'胜败结算重试也只下载一次，文件已有最终结果');
+          equal(JSON.parse(testTrialJson).runs.find(run=>run.id===id),rows[0],'本机 JSON 同步结算');
+          files.length=0;
+        }
+      }finally{storeSample(autoJsonKey,false);downloadReportText=download;}
+    });
+
+    check('在线随机试玩把同一份累计记录提交给组织者，结算补交，可以关闭',()=>{
+      if(trialMode!=='random'){equal([trialUploadActive(),uploadOption.parentElement.hidden],[false,true],'其他入口不提交');return;}
+      const send=sendTrialUpload,sent=[];
+      try{
+        sendTrialUpload=(text,closing)=>{sent.push({sample:JSON.parse(text),closing});return Promise.resolve(true);};
+        localStorage.removeItem(samplePrefix+uploadKey);uploadOption.checked=true;
+        launchVoyage();const id=voyageId;flushTrialUpload();
+        const first=sent.pop();
+        equal([sent.length,first.closing,first.sample.format,first.sample.runs.find(run=>run.id===id)?.endedAt],
+          [0,false,'whistle-arrow-random-v2',null],'开局存档后提交含本航次的累计记录');
+        flushTrialUpload();equal(sent.length,0,'没有新记录时不重复提交');
+        tickUntil(()=>firstTarget(),'首舱出靶');p.hp=0;tick(simulationStep);flushTrialUpload(true);
+        const ended=sent.pop();
+        equal([ended.closing,ended.sample.playerId,ended.sample.runs.find(run=>run.id===id).won],[true,first.sample.playerId,false],
+          '战败结算后补交最终结果，试玩编号不变');
+        uploadOption.click();launchVoyage();flushTrialUpload();
+        equal([uploadOption.checked,trialUploadActive(),sent.length],[false,false,0],'关闭后不再提交');
+        uploadOption.click();flushTrialUpload();
+        equal([sent.length,sent[0]?.sample.runs.some(run=>run.id===voyageId)],[1,true],'重新打开后补交最新记录');
+      }finally{sendTrialUpload=send;localStorage.removeItem(samplePrefix+uploadKey);uploadOption.checked=true;}
+    });
+
     check('按穿入顺序结算余震', () => {
       for (const reverse of [false, true]) {
         returnRoom([3, 4, 5, 10]);
@@ -331,7 +414,7 @@ function runCombatRegressions() {
       equal(hits,[[2,1],[2,2],[2,3],[2,4],[1,5],[1,6],[1,7],[1,8],[1,8],[1,8]],'去程伤害和每次命中的频能');
       draw();
       equal([a.hops,document.getElementById('frequency').textContent,instruments['cast-tip'].textContent],
-        [10,'频能 8/8','高频 · 松开召回'],'长连锁在封顶后继续计数');
+        [10,touchControls.matches?'频能 8/8 · 高频 · 松开召回':'频能 8/8','高频 · 松开召回'],'长连锁在封顶后继续计数');
       const healthBefore=[near.hp,far.hp];
       input(' ',false);seconds(.75);
       equal([near.hp,far.hp,m.back,a.state,a.energy,a.hops],[healthBefore[0]-6,healthBefore[1],1,'hand',0,0],'满频回程伤害为六，回手清零');
@@ -2213,8 +2296,9 @@ function runCombatRegressions() {
       equal([hpTable[catcherType],catcher.maxHp,firstTarget()?.type],[10,12,undefined],'内核按层数将基础 10 体力提高到 12，入场时还在预告');
       keyboard(' ',true);waitFor(()=>a.state==='held','从入口按住发箭就能遇到抓箭者');
       const hp=catcher.hp;
-      equal([a.last===catcher,hp,m.grabs,instruments['cast-tip'].dataset.value,instruments.cast.textContent],
-        [true,10,1,'松手硬拽','硬拽'],'普通首击和键盘、触屏硬拽提示');
+      equal([a.last===catcher,hp,m.grabs,instruments['cast-tip'].dataset.value],
+        [true,10,1,'松手硬拽'],'普通首击和硬拽提示');
+      if(touchControls.matches)equal(instruments.frequency.textContent.endsWith('松手硬拽'),true,'触屏频能条提示松手硬拽');
       keyboard(' ',false);input(' ',false);
       equal([a.state,catcher.hp,m.pullouts,m.active,m.passive,a.hit.has(catcher)],['back',hp-4,1,1,0,true],'主动硬拽造成四伤并开始回程');
       waitFor(()=>arrowsHome(),'回到手中可再次发射');
@@ -2241,9 +2325,9 @@ function runCombatRegressions() {
     });
 
     check('扣箭期间触控取消、暂停和读档保留剩余时间',()=>{
-      const {catcher}=gripFixture(),cast=instruments.cast;
-      const touch=(name,id)=>cast.dispatchEvent(new PointerEvent(name,{pointerId:id,pointerType:'touch',bubbles:true,cancelable:true}));
-      cast.setPointerCapture=()=>{};
+      const {catcher}=gripFixture();
+      const touch=(name,id)=>playCanvas.dispatchEvent(new PointerEvent(name,{pointerId:id,pointerType:'touch',bubbles:true,cancelable:true}));
+      playCanvas.setPointerCapture=()=>{};
       try{
         touch('pointerdown',1);waitFor(()=>a.state==='held','触屏按住发箭');
         const hp=catcher.hp,deadline=a.heldUntil;
@@ -2261,7 +2345,7 @@ function runCombatRegressions() {
         writeVoyage();restoreVoyage(readVoyage());
         tickUntil(()=>arrowsHome(),'硬拽后保存的回程能回手');
         equal([es[0].hp,m.pullouts],[hp-4,1],'续读回程不重复结算');
-      }finally{delete cast.setPointerCapture;}
+      }finally{delete playCanvas.setPointerCapture;}
       enterMirrorTrial(runSeed,[],galleryRoom);
       const old=readVoyage().data;old.battle.enemies[0].type=2;old.battle.enemies[0].hp=old.battle.enemies[0].maxHp=7;
       localStorage.setItem(voyageKey,JSON.stringify(old));const legacy=readVoyage();restoreVoyage(legacy);
@@ -2729,6 +2813,24 @@ function runCombatRegressions() {
       splitArrow(victim);equal([victim.hp<=0,a.momentum],[true,undefined],'副箭击破不借势');
       const target=shotFixture([3,52])(5);target.knot=t+5;target.hp=2;detonateMark(target,false);
       equal([target.hp<=0,a.momentum],[true,undefined],'标记伤害不借势');
+    });
+
+    check('悬停箭靠近摇杆时，换位按钮避让并保留实际落点',()=>{
+      shotFixture([53])(6);input(' ',true);tickUntil(()=>a.state==='wait','准备换位');
+      const stick=instruments.stick,button=instruments['swap-arrow'];
+      const layout=[[playCanvas,'clientWidth',576],[playCanvas,'clientHeight',360],[button,'offsetWidth',44],
+        [stick,'offsetWidth',100],[stick,'offsetLeft',20],[stick,'offsetTop',220]];
+      try{
+        for(const [node,key,value] of layout)Object.defineProperty(node,key,{configurable:true,value});
+        a.x=130/pixelsPerUnit;a.y=270/pixelsPerUnit;updateSwapTarget();
+        equal(button.classList.contains('beside-stick'),true,'按钮边缘碰到摇杆也会避让');
+        a.x=8;a.y=5;updateSwapTarget();
+        equal([button.classList.contains('beside-stick'),button.style.left,button.style.top],[false,'50%','50%'],'离开摇杆后继续跟随悬停箭');
+        a.x=2;a.y=8;updateSwapTarget();
+        equal([parseFloat(button.style.left)-22>120,button.style.top,button.disabled],[true,'270px',false],'整个可点区域都在摇杆右侧');
+        button.click();
+        equal([p.x,p.y,m.swaps],[2,8,1],'点摇杆旁的按钮仍传到悬停箭的位置');
+      }finally{for(const [node,key] of layout)delete node[key];}
     });
 
     check('键盘换位只交换位置，冷却与保护可原样续档',()=>{

@@ -1,44 +1,87 @@
 @media (any-pointer: coarse) {
-  .console {
-    grid-template-columns: clamp(58px,9cqw,95px) minmax(0,1fr) clamp(58px,9cqw,95px);
-    grid-template-rows: max(44px,9cqh) minmax(0,1fr); width: 100%;
+  #game-screen {
+    --safe-top: env(safe-area-inset-top,0px);
+    --safe-right: env(safe-area-inset-right,0px);
+    --safe-bottom: env(safe-area-inset-bottom,0px);
+    --safe-left: env(safe-area-inset-left,0px);
+    height: 100%; height: 100dvh; padding: 0;
   }
-  body[data-scene="hub"] .console { grid-template-rows: max(44px,9cqh) minmax(0,1fr) 25px; }
-  body[data-training] .console { grid-template-rows: max(44px,9cqh) minmax(0,1fr) auto; }
-  .battle-hud { grid-area: 1/1/2/-1; gap: 3px; grid-template-columns: minmax(0,32fr) minmax(0,36fr) minmax(0,26fr) 44px; }
+  body[data-phase="menu"] #game-screen { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+  .console, body[data-scene="hub"] .console, body[data-training] .console {
+    --hud-height: clamp(44px,9cqh,60px);
+    --stick-size: clamp(80px,26cqh,132px);
+    --stick-left: calc(var(--safe-left) + clamp(12px,3cqw,36px));
+    --stick-bottom: calc(var(--safe-bottom) + clamp(12px,4cqh,26px));
+    grid-template-rows: calc(var(--safe-top) + var(--hud-height)) minmax(0,1fr); width: 100%;
+  }
+  .arena { grid-area: 1/1/-1/-1; }
+  #battlefield, #stick { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .battle-hud {
+    gap: 3px; grid-template-columns: minmax(0,32fr) minmax(0,36fr) minmax(0,26fr) 44px;
+    padding: calc(var(--safe-top) + 2px) max(3px,var(--safe-right)) 2px max(3px,var(--safe-left));
+    background: transparent; pointer-events: none;
+  }
+  #pause { pointer-events: auto; }
   .battle-hud .metal { border-width: 5px 7px; }
   .chamber, .encounter, .vitals { padding-inline: 3px; font-size: clamp(14px,2.25cqw,20px); gap: 7px; }
   .chamber h1 img { max-height: 25px; }
-  .arena, .dialog, .utility { grid-area: 2/2; }
-  #training-guide, body[data-scene="hub"] #navigation-hint { grid-area: 3/1/4/-1; }
-  #navigation-hint { font-size: 12px; line-height: 1.35; }
-  body[data-scene="battle"] #navigation-hint {
-    grid-area: 2/2; justify-self: center; margin: 0 0 4px; max-width: 90%; text-align: center; padding: 3px 7px;
+  .deck-readouts, .arena > #sector-intel { top: calc(var(--safe-top) + var(--hud-height) + 3px); }
+  .deck-readouts { left: max(6px,var(--safe-left)); }
+  .deck-readouts:has(#tuning-open:not([hidden])) { flex-wrap: wrap; max-width: calc(50% - var(--safe-left) - 12cqh); }
+  .arena > #sector-intel { right: max(6px,var(--safe-right)); }
+  #training-guide, body[data-scene] #navigation-hint {
+    z-index: 2; grid-area: 2/1; align-self: end; justify-self: center; width: fit-content;
+    max-width: calc(100% - var(--stick-left) - var(--stick-size) - var(--safe-right) - 24px);
+    margin: 0 max(8px,var(--safe-right)) max(5px,var(--safe-bottom)) calc(var(--stick-left) + var(--stick-size) + 8px);
+    padding: 3px 8px; border: 1px solid #655b7e; background: #171428de; pointer-events: none;
   }
+  #training-skip { min-height: 36px; pointer-events: auto; }
+  #navigation-hint { font-size: 12px; line-height: 1.35; text-align: center; }
   .door-plaque { font-size: 12px; gap: 3px; padding: 2px 4px; }
   .door-status { top: calc(97% + 20px); font-size: 10px; }
-  .dialog { padding: 9px 13px; max-height: calc(100% - 52px); }
+  .dialog {
+    padding: 9px 13px; max-height: calc(100% - var(--safe-bottom) - 52px);
+    max-width: calc(100% - var(--safe-left) - var(--safe-right) - 16px);
+  }
+  .dialog, .utility { margin: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); }
   .panel-actions { gap: 5px; margin-top: 8px; }
   .action { min-height: 36px; padding: 5px 8px; }
   .utility button { min-height: 34px; }
   .cast-key { display: none; }
-  #thumbs { display: contents; }
-  #stick, #cast {
-    position: relative; align-self: end; justify-self: center; margin-bottom: 12px;
-    touch-action: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  #swap-arrow.beside-stick::before { inset: 0; border-style: solid; background: #1b2035e6; }
+  #swap-arrow.beside-stick span {
+    top: 50%; transform: translate(-50%,-50%); width: 2.5em; padding: 0; background: none; white-space: normal;
   }
-  #stick {
-    grid-area: 2/1; width: clamp(48px,8.5cqw,74px); aspect-ratio: 1; background: #514674;
-    clip-path: polygon(23% 0,77% 0,100% 23%,100% 77%,77% 100%,23% 100%,0 77%,0 23%);
+  body:is([data-phase="play"],[data-phase="hub"]) #stick {
+    display: block; position: absolute; z-index: 3; left: var(--stick-left); bottom: var(--stick-bottom);
+    width: var(--stick-size); aspect-ratio: 1; border-radius: 50%; border: 2px solid #cccee59c;
+    background: radial-gradient(circle,#28294233 47%,#58557580 48% 50%,#25233f80 51%);
+    box-shadow: inset 0 0 0 3px #17152965, 0 2px 5px #100e215c; -webkit-tap-highlight-color: transparent;
   }
-  #stick::before { content: ""; position: absolute; inset: 3px; clip-path: inherit; background: #251e3c; }
-  #stick::after { content: ""; position: absolute; inset: 10%; background: linear-gradient(to right,transparent 46%,#52476b 47% 53%,transparent 54%),linear-gradient(transparent 46%,#52476b 47% 53%,transparent 54%); }
-  #knob { z-index: 1; position: absolute; inset: 29%; background: #a29bc8; border: 3px solid #665d88; border-top-color: #cbc2e7; clip-path: inherit; }
-  #cast {
-    grid-area: 2/3; width: clamp(48px,8.2cqw,70px); height: clamp(44px,7.5cqw,65px);
-    background: #ae304f; color: #fff0d2; border: 4px solid #e26981; border-bottom-color: #762740;
-    box-shadow: 3px 3px 0 #080818; font: 800 14px var(--body-type);
+  #stick::before {
+    content: ""; position: absolute; inset: 7%; pointer-events: none; color: #e3e4f3bc;
+    background: conic-gradient(from 135deg at 50% 0,currentColor 90deg,transparent 0) top / 12px 6px,
+                conic-gradient(from 315deg at 50% 100%,currentColor 90deg,transparent 0) bottom / 12px 6px,
+                conic-gradient(from 45deg at 0 50%,currentColor 90deg,transparent 0) left / 6px 12px,
+                conic-gradient(from 225deg at 100% 50%,currentColor 90deg,transparent 0) right / 6px 12px;
+    background-repeat: no-repeat;
   }
-  #cast.pressed { background: #63325b; border-color: #ff8497; }
-  #cast:disabled { color: #c0b7d2; background: #3e3554; border-color: #675b7e; }
+  #knob {
+    position: absolute; inset: 30%; border-radius: 50%; pointer-events: none;
+    border: 2px solid #d7d5eeb8; background: #8581aebd; box-shadow: 0 2px 5px #17152980;
+  }
+  #stick:active #knob { background: #a5cfcbda; border-color: #d4ffec; }
+}
+@media (orientation: portrait) and (pointer: coarse) {
+  #game-screen {
+    --screen-rotated: 1;
+    /* With the clockwise turn, the game's top edge follows the device's right edge. */
+    --safe-top: env(safe-area-inset-right,0px);
+    --safe-right: env(safe-area-inset-bottom,0px);
+    --safe-bottom: env(safe-area-inset-left,0px);
+    --safe-left: env(safe-area-inset-top,0px);
+    inset: 50% auto auto 50%; top: 50dvh; margin: 0;
+    width: 100vh; width: 100dvh; height: 100vw;
+    transform: translate(-50%,-50%) rotate(90deg);
+  }
 }

@@ -96,14 +96,17 @@ function tickTraining(){
 
 function updateTrainingHud(){
   const {step,targets,missed,completedAt}=training;
-  const cast=touchControls.matches?'发箭键':'空格';
+  const cast=touchControls.matches?'战场':'空格';
   let prompt,done=0,total=1;
   if(step===0){
     total=3;done=es.filter(enemy=>enemy.hp<=0).length;
     prompt=(missed===null?'':'再试一次。')+'按住'+cast+'，让哨箭连续击破三只蜂。';
   }else if(step===1){
     if(a.state==='back')prompt='哨箭正在回手。';
-    else prompt=(keys.has(' ')?'松开':'轻按再松开')+cast+'，把悬停的哨箭召回。';
+    else {
+      const action=keys.has(' ')?'松手':touchControls.matches?'轻点一下战场':'轻按再松开空格';
+      prompt=action+'，把悬停的哨箭召回。';
+    }
   }else if(step===2){
     total=2;done=targets.filter(enemy=>a.hit?.has(enemy)).length;
     if(!targets.length){

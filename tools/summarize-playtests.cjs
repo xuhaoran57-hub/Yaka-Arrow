@@ -107,7 +107,10 @@ function summarize(samples){
 }
 
 function readSample(file){
-  const s=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+  return parseSample(JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')));
+}
+// The online collector applies the same check before it stores an upload.
+function parseSample(s){
   const time=n=>Number.isSafeInteger(n) && n>=0 && n<=8.64e15;
   const day=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s+'T00:00:00Z'));
   const attempt=r=>r && typeof r.id==='string' && time(r.startedAt) && (r.endedAt===null || time(r.endedAt));
@@ -149,19 +152,22 @@ function readSample(file){
   return [...groups.values()];
 }
 
-const inputs=process.argv.slice(2);
-try{
-  const files=inputs.flatMap(item=>fs.statSync(item).isDirectory()
-    ?fs.readdirSync(item,{withFileTypes:true}).filter(e=>e.isFile() && e.name.endsWith('.json')).map(e=>path.join(item,e.name))
-    :[item]);
-  if(!files.length)throw Error('用法：node tools/summarize-playtests.cjs <JSON 文件或文件夹>');
-  const samples=files.flatMap(file=>{
-    try{return readSample(file);}catch(error){throw Error(file+' · '+error.message);}
-  });
-  const builds=new Map();
-  for(const sample of samples){
-    if(!builds.has(sample.build))builds.set(sample.build,[]);
-    builds.get(sample.build).push(sample);
-  }
-  console.log([...builds].map(([build,cohort])=>'试玩版本 '+(build??'未标版本')+'\n'+summarize(cohort)).join('\n\n'));
-}catch(error){console.error(error.message);process.exitCode=1;}
+if(require.main===module){
+  const inputs=process.argv.slice(2);
+  try{
+    const files=inputs.flatMap(item=>fs.statSync(item).isDirectory()
+      ?fs.readdirSync(item,{withFileTypes:true}).filter(e=>e.isFile() && e.name.endsWith('.json')).map(e=>path.join(item,e.name))
+      :[item]);
+    if(!files.length)throw Error('用法：node tools/summarize-playtests.cjs <JSON 文件或文件夹>');
+    const samples=files.flatMap(file=>{
+      try{return readSample(file);}catch(error){throw Error(file+' · '+error.message);}
+    });
+    const builds=new Map();
+    for(const sample of samples){
+      if(!builds.has(sample.build))builds.set(sample.build,[]);
+      builds.get(sample.build).push(sample);
+    }
+    console.log([...builds].map(([build,cohort])=>'试玩版本 '+(build??'未标版本')+'\n'+summarize(cohort)).join('\n\n'));
+  }catch(error){console.error(error.message);process.exitCode=1;}
+}
+module.exports={parseSample};

@@ -38,7 +38,7 @@ function refreshHome(){
   Object.assign(meta,readMeta()??meta);
   $('#menu-load').disabled=!ready;
   const echoes=meta.echoes || meta.unlocked.length?' · 可用残响 '+meta.echoes:'';
-  const trial=trialMode==='recall'?'跃标试玩 · 种子 29 · ':trialMode==='random'?'自由试玩 · 随机种子 · ':'';
+  const trial=trialMode==='recall'?'跃标试玩 · 种子 29 · ':trialMode==='random'?'自由试玩 · 随机种子 · '+(trialUploadActive()?'记录自动提交给组织者 · ':''):'';
   $('#slot-status').textContent=trial+(ready?'本机存档 · '+placeName(slot.data)+' · '+voyageProgress(slot.data):slotMessages[slot.state])+echoes;
 }
 function showMainMenu(focusId='menu-start'){
@@ -51,6 +51,7 @@ function showMainMenu(focusId='menu-start'){
 }
 function showJournal(){
   displayMenu(journalView);
+  if(trialMode==='random')refreshSavedSample();
   $('#journal-back').textContent=journalAtBase?'返回中转舱':'返回主菜单';
   $('#archive-status').textContent='';
   const selected=journalSelect.value,entries=((readMeta()??meta).journal??[]).filter(entry=>entry.trails.every((trail,i)=>{
@@ -132,6 +133,7 @@ function refreshOptions(){
   $('#volume-value').textContent=preferences.volume+'%';
   $('#option-hints').checked=preferences.hints;
   $('#option-shake').checked=preferences.shake;
+  if(trialMode==='random')sampleJsonOption.checked=sampleValue(autoJsonKey)!==false;
 }
 function openOptions(paused=false){
   fromPause=paused;displayMenu(optionsView);refreshOptions();

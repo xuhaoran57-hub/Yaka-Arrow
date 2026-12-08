@@ -114,7 +114,6 @@ function updateHallGuide() {
   if(route)text=(hall.entering?'正在进入':'前往')+' · '+route.badge+' '+route.title;
   else if(pointed)text=pointed.badge+' · '+pointed.title+'　'+pointed.hint;
   if(navigationHint.textContent!==text)navigationHint.textContent=text;
-  instruments.cast.disabled=Boolean(hall.entering || !hall.near);
 }
 
 function markTransferHall(g) {

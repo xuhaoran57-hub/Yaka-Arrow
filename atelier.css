@@ -19,16 +19,6 @@ body { margin: 0; background: #0c0b19; color: var(--ivory); font: 16px var(--bod
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   container-type: size; overflow: hidden; background: var(--void);
 }
-@media (orientation: portrait) and (pointer: coarse) {
-  #game-screen {
-    --screen-rotated: 1;
-    inset: 50% auto auto 50%; top: 50dvh; margin: 0; width: 100vh; width: 100dvh;
-    height: min(100vw,62.5vh); height: min(100vw,62.5dvh);
-    transform: translate(-50%,-50%) rotate(90deg);
-    /* The game's top edge now follows the device's right edge. */
-    padding: env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) env(safe-area-inset-top);
-  }
-}
 button, summary { font: inherit; cursor: pointer; color: inherit; }
 button { touch-action: manipulation; }
 button:focus-visible, summary:focus-visible { outline: 3px solid var(--mint); outline-offset: -3px; }
@@ -295,4 +285,4 @@ body[data-phase="paused"] #log-toggle, .console:has(#logbook:not([hidden])) .uti
 .route-map svg { display: block; margin: 0 auto; width: min(210px,100%); height: auto; font-family: var(--body-type); font-weight: 700; }
 .route-caption { margin: 0 0 6px; color: #c9bfd6; font-size: 13px; text-align: center; }
 .route-caption:empty { display: none; }
-#thumbs { display: none; }
+#stick { display: none; }

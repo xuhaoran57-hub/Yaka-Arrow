@@ -12,50 +12,66 @@ function markOfferSeen(choice,ids,retained=[]){
   choice.fresh=ids.filter(id=>!rewardHistory.seen.includes(id) || (retained.includes(id) && oldFresh.includes(id)));
   rememberModules(ids);
 }
-function replacements(options,index,pool,tier){
+function pickRewardReplacement(options,index,candidates,peak,rand,band){
   const held=options.filter((_,i)=>i!==index).map(id=>moduleCatalog[id]);
-  let possible=pool.filter(card=>!options.includes(card.id) && fitsOffer(card,held,owned));
-  // Rerolling cannot lose a challenge's guaranteed legend while that legend remains available.
-  if(tier==='challenge' && moduleCatalog[options[index]].quality==='legendary')possible=possible.filter(c=>c.quality==='legendary');
-  return possible;
+  const current=moduleCatalog[options[index]].quality;
+  const preferred=offerGrades[peak].includes(current)?current:peak;
+  return pickOfferCard(candidates,held,owned,preferred,rand,band) ??
+    pickOfferCard(candidates,held,owned,peak,rand,band);
 }
-function rerollableSlots(choice){
-  const candidates=moduleOptions(voyagePool(),owned,voyageArrow);
-  return choice.options.filter((_,i)=>replacements(choice.options,i,candidates,choice.tier).length);
+function previewRewardReroll(choice,locked=choice.locked){
+  let state=rng;
+  const rand=()=>{
+    state=nextRandomState(state);
+    return state/4294967296;
+  };
+  const pool=voyagePool(),previous=choice.options,tier=voyageDraftTier(choice.tier,true);
+  const {options,peak}=drawModuleOffer(pool,owned,tier,rand,rewardHistory,choice.band,voyageArrow,previous,locked??null);
+  let changed=options.some(id=>!previous.includes(id));
+  if(!changed){
+    // Try one fresh card within the new roll, keeping any guaranteed challenge legend.
+    const fresh=moduleOptions(pool,owned,voyageArrow).filter(card=>!previous.includes(card.id));
+    for(let i=options.length-1;i>=0;i--){
+      if(options[i]===locked)continue;
+      const keepLegend=choice.tier==='challenge' && moduleCatalog[options[i]].quality==='legendary';
+      const candidates=keepLegend?fresh.filter(card=>card.quality==='legendary'):fresh;
+      const card=pickRewardReplacement(options,i,candidates,peak,rand,choice.band);
+      if(card){
+        options[i]=card.id;
+        changed=true;
+        break;
+      }
+    }
+  }
+  return changed?{options,peak,rng:state}:null;
 }
 function changeReward(choice,action,id,offer){
   if(pendingReward!==choice || choice.tier==='roots' || !choice.tier || rewardHistory.version!==1)return;
   const cost=rewardPrices[action]??0,index=choice.options.indexOf(id),locked=choice.locked;
   if(crystals<cost || (action!=='reroll' && index===-1))return;
   if(action==='lock'){
-    if(locked!==undefined || !rerollableSlots(choice).some(other=>other!==id))return;
+    if(locked!==undefined || choice.options.length<2 || !previewRewardReroll(choice,id))return;
     choice.locked=id;
   }else if(action==='unlock'){
     if(locked!==id)return;
     delete choice.locked;
   }else{
-    const old=choice.options,priorRng=rng,pool=voyagePool(),candidates=moduleOptions(pool,owned,voyageArrow);
+    const old=choice.options;
     let options,retained;
     if(action==='reroll'){
-      options=drawModules(pool,owned,voyageDraftTier(choice.tier,true),random,rewardHistory,choice.band,voyageArrow,old,locked??null);
-      if(!options.some(card=>!old.includes(card))){
-        // A nearly exhausted pool may roll the same cards. Change a legal slot or leave the wallet and RNG alone.
-        options=[...old];
-        for(let i=old.length-1;i>=0;i--){
-          if(old[i]===locked)continue;
-          const alternatives=replacements(old,i,candidates,choice.tier);
-          const card=pickOfferCard(alternatives,[],owned,moduleCatalog[old[i]].quality,random,choice.band) ??
-            pickOfferCard(alternatives,[],owned,'legendary',random,choice.band);
-          if(card){options[i]=card.id;break;}
-        }
-      }
-      if(!options.some(card=>!old.includes(card))){rng=priorRng;return;}
+      const roll=previewRewardReroll(choice);
+      if(!roll)return;
+      options=roll.options;
+      choice.peak=roll.peak;
+      rng=roll.rng;
       retained=locked===undefined?[]:[locked];
     }else if(action==='banish'){
       if(id===locked || rewardHistory.banished.includes(id))return;
-      const possible=replacements(old,index,candidates,null);
-      const card=pickOfferCard(possible,[],owned,moduleCatalog[id].quality,random,choice.band) ??
-        pickOfferCard(possible,[],owned,'legendary',random,choice.band);
+      // First deals and older saves use the visible maximum. After a reroll a pinned card can exceed the new cap.
+      const peak=choice.peak??offerGrades.legendary.find(grade=>old.some(cardId=>moduleCatalog[cardId].quality===grade));
+      const candidates=moduleOptions(voyagePool(),owned,voyageArrow).filter(card=>!old.includes(card.id));
+      const card=pickRewardReplacement(old,index,candidates,peak,random,choice.band);
+      choice.peak=peak;
       retained=old.filter(cardId=>cardId!==id);
       options=[...old];options.splice(index,1,...(card?[card.id]:[]));
       rewardHistory.banished.push(id);
@@ -90,10 +106,9 @@ function rewardToolbar(choice,mode,offer){
     const prompt=document.createElement('span');prompt.textContent=mode==='lock'?'选择一张重抽时保留的牌':'选择一张牌，本航次将停止提供';
     bar.append(prompt);button('cancel','返回选卡',()=>showModules(choice));
   }else{
-    const canChange=rerollableSlots(choice).some(id=>id!==choice.locked);
-    button('reroll','重抽 · '+rewardPrices.reroll,()=>changeReward(choice,'reroll',null,offer),crystals<rewardPrices.reroll || !canChange);
+    button('reroll','重抽 · '+rewardPrices.reroll,()=>changeReward(choice,'reroll',null,offer),crystals<rewardPrices.reroll || !previewRewardReroll(choice));
     if(choice.locked!==undefined)button('unlock','解除锁定',()=>changeReward(choice,'unlock',choice.locked,offer));
-    else button('lock','锁定 · '+rewardPrices.lock,()=>selectMode('lock'),crystals<rewardPrices.lock || choice.options.length<2 || !canChange);
+    else button('lock','锁定 · '+rewardPrices.lock,()=>selectMode('lock'),crystals<rewardPrices.lock || choice.options.length<2 || !choice.options.some(id=>previewRewardReroll(choice,id)));
     button('banish','放逐 · '+rewardPrices.banish,()=>selectMode('banish'),crystals<rewardPrices.banish || !choice.options.some(id=>id!==choice.locked));
   }
   instruments.panel.append(bar);

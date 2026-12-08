@@ -149,9 +149,9 @@ function fitsOffer(card,chosen,build){
   if(card.quality==='legendary' && chosen.some(c=>c.quality==='legendary'))return false;
   return !(card.kind==='basic' && build.includes(card.id) && chosen.some(c=>c.kind==='basic' && build.includes(c.id)));
 }
+const offerGrades={legendary:['legendary','rare','common'],rare:['rare','common'],common:['common']};
 function pickOfferCard(options,chosen,build,quality,rand,band,prefer,avoid=[]){
-  const grades={legendary:['legendary','rare','common'],rare:['rare','common'],common:['common']};
-  for(const grade of grades[quality]){
+  for(const grade of offerGrades[quality]){
     let choices=options.filter(card=>card.quality===grade && fitsOffer(card,chosen,build));
     if(!choices.length)continue;
     const fresh=choices.filter(card=>!avoid.includes(card.id));
@@ -162,8 +162,8 @@ function pickOfferCard(options,chosen,build,quality,rand,band,prefer,avoid=[]){
     return weighted[Math.floor(rand()*weighted.length)];
   }
 }
-function drawModules(pool,build,source,rand,history,band=null,arrow='标准',previous=[],locked=null){
-  if(source==='roots')return [...moduleRoots];
+function drawModuleOffer(pool,build,source,rand,history,band=null,arrow='标准',previous=[],locked=null){
+  if(source==='roots')return {options:[...moduleRoots],peak:'common'};
   const options=moduleOptions(pool,build,arrow),chosen=locked===null?[]:[moduleCatalog[locked]];
   const roll=rand();
   let gold=.12, silver=.28;
@@ -190,7 +190,7 @@ function drawModules(pool,build,source,rand,history,band=null,arrow='标准',pre
   take(sideQuality(),card=>card.kind==='root' || !card.roots.length);
   if(history.version===1){
     while(chosen.length<3){
-      const card=pickOfferCard(options,chosen,build,'legendary',rand,band,null,previous);
+      const card=pickOfferCard(options,chosen,build,peak,rand,band,null,previous);
       if(!card)break;
       chosen.push(card);
     }
@@ -199,7 +199,10 @@ function drawModules(pool,build,source,rand,history,band=null,arrow='标准',pre
     const pinned=chosen.shift();
     chosen.splice(previous.indexOf(locked),0,pinned);
   }
-  return chosen.map(card=>card.id);
+  return {options:chosen.map(card=>card.id),peak};
+}
+function drawModules(...args){
+  return drawModuleOffer(...args).options;
 }
 
 function drawStock(pool,build,rand,arrow='标准',discount=false){

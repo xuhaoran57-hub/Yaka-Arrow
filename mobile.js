@@ -1,5 +1,5 @@
 (() => {
- const stick=document.querySelector('#stick'),knob=document.querySelector('#knob'),cast=document.querySelector('#cast');
+ const stick=instruments.stick,knob=document.querySelector('#knob');
  let moveId=null,castId=null,active=new Set(),rotated=false;
  function steer(e){
   const b=stick.getBoundingClientRect();
@@ -20,7 +20,7 @@
  function stopMove(){for(const k of active)input(k,false);active.clear();moveId=null;knob.style.transform=''}
  function stopCast(eventTime,cancelled){
   if(castId!==null)input(' ',false,eventTime,!cancelled);
-  castId=null;cast.classList.remove('pressed');
+  castId=null;
  }
  stick.onpointerdown=e=>{
   if((phase!=='play' && phase!=='hub')||moveId!==null)return;
@@ -29,16 +29,18 @@
   steer(e);
  };
  stick.onpointermove=e=>{if(e.pointerId===moveId)steer(e)};
- cast.onpointerdown=e=>{
-  if(phase==='hub'){e.preventDefault();useNearbyDoor();return;}
-  if(phase!=='play'||castId!==null)return;
-  e.preventDefault();castId=e.pointerId;cast.setPointerCapture(castId);cast.classList.add('pressed');input(' ',true,e.timeStamp)
+ playCanvas.onpointerdown=e=>{
+  if(phase!=='play' || castId!==null || e.button!==0)return;
+  const mouseCast=e.pointerType==='mouse' && touchControls.matches;
+  if(e.pointerType!=='touch' && e.pointerType!=='pen' && !mouseCast)return;
+  e.preventDefault();castId=e.pointerId;playCanvas.setPointerCapture(castId);input(' ',true,e.timeStamp);
  };
+ playCanvas.addEventListener('contextmenu',e=>{if(castId!==null)e.preventDefault();});
  for(const type of ['pointerup','pointercancel','lostpointercapture']){
   stick.addEventListener(type,e=>{if(e.pointerId===moveId)stopMove()});
-  cast.addEventListener(type,e=>{if(e.pointerId===castId)stopCast(e.timeStamp,type!=='pointerup')})
+  playCanvas.addEventListener(type,e=>{if(e.pointerId===castId)stopCast(e.timeStamp,type!=='pointerup')})
  }
- // A secondary touch can swap while the first finger still holds the cast button.
+ // A second finger can tap the hovering arrow while the first holds the battlefield.
  const swap=document.querySelector('#swap-arrow');
  swap.onpointerdown=e=>{
   if(e.button!==0)return;
@@ -48,6 +50,13 @@
   if(swap.hasPointerCapture(e.pointerId) && swap.contains(document.elementFromPoint(e.clientX,e.clientY)))input('e',true,e.timeStamp);
  };
  swap.onclick=e=>{if(e.detail===0)input('e',true,e.timeStamp);};
+ // Menu actions run before this bubbling click, while its fullscreen activation is still valid.
+ document.getElementById('front')?.addEventListener('click',e=>{
+  const touch=e.pointerType==='touch' || e.pointerType==='pen' || matchMedia('(pointer: coarse)').matches;
+  if(phase!=='menu' && touch && document.fullscreenEnabled && !document.fullscreenElement){
+   document.documentElement.requestFullscreen({navigationUI:'hide'}).catch(()=>{});
+  }
+ });
  function release(){stopMove();stopCast(undefined,true)}
  matchMedia('(orientation: portrait)').addEventListener('change',release);
  window.addEventListener('blur',release);

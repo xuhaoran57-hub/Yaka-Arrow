@@ -179,6 +179,7 @@ function validVoyage(data) {
     const available=id=>allowed(id) && !history?.banished?.includes(id);
     switch(c.kind){
       case 'module':return distinct(c.options,3,available) && (c.note===undefined||typeof c.note==='string') &&
+        (c.peak===undefined || (history?.version===1 && offerGrades.legendary.includes(c.peak))) &&
         (history?.version===1 ? (Array.isArray(c.fresh) && c.options.every(id=>history.seen.includes(id)) &&
           rewardTiers.includes(c.tier) && (c.band===null || index(c.band,bands.length)) &&
           (c.tier!=='roots' || (c.options.length===3 && moduleRoots.every((id,i)=>c.options[i]===id)))) : c.tier===undefined) &&
@@ -456,7 +457,10 @@ function writeVoyage(remove=false) {
   }catch{
     saveIssue='本次进度未能保存，请检查浏览器的本地存储空间或权限。';
   }
-  if(!remove)storeTrialRun();
+  if(!remove){
+    storeTrialRun();
+    if(saved)autoSaveTrialJson();
+  }
   return saved;
 }
 // Purchases and settlements share one wallet across tabs. On plain HTTP, an
