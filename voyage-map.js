@@ -87,8 +87,9 @@ function shuffledBy(rand,items){
   for(let i=items.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[items[i],items[j]]=[items[j],items[i]]}
   return items;
 }
-function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence=0){
+function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence=0,roster=null){
   const map=baseChart(seed,sector,dockLayout,coreLayout,silence);
+  if(roster && version){map.rotationRoom=roster[sector];map.nodes[map.boss].room=roster[sector];}
   if(!version || sector===finaleSector || (sector===1 && dockLayout===1) || (sector===2 && coreLayout===1))return map;
   if(silence>=10){
     const candidates=map.nodes.filter(node=>node.layer>1 && node.layer<map.steps-1);
@@ -290,23 +291,23 @@ function chartRoutes(chart){
 }
 function chartProblems(chart){
   const plan=sectorPlans[chart.sector],nodes=chart.nodes,byId=id=>nodes[id],problems=[];
-  const start=byId(chart.start);
+  const start=byId(chart.start),bossRoom=chart.rotationRoom??plan.bossRoom;
   if(chart.sector===finaleSector){
     const last=byId(chart.boss);
     return nodes.length===2 && chart.steps===2 && chart.prep===chart.start && start?.type==='prep' && start.layer===1 &&
       !start.parents.length && start.exits.length===1 && start.exits[0]===last?.id && last?.type==='boss' &&
-      last.layer===2 && last.room===plan.bossRoom && last.parents.length===1 && last.parents[0]===start.id && !last.exits.length?[]:['终局航线无效'];
+      last.layer===2 && last.room===bossRoom && last.parents.length===1 && last.parents[0]===start.id && !last.exits.length?[]:['终局航线无效'];
   }
   if(chart.sector===2 && chart.steps===2){
     const boss=byId(chart.boss);
     return chart.steps===2 && nodes.length===2 && start.room===plan.openingRoom && start.exits.length===1 &&
-      start.exits[0]===boss.id && boss.type==='boss' && boss.room===plan.bossRoom && !boss.exits.length?[]:['内核试航路线无效'];
+      start.exits[0]===boss.id && boss.type==='boss' && boss.room===bossRoom && !boss.exits.length?[]:['内核试航路线无效'];
   }
   if(start.type!=='battle'||start.exits.length!==2)problems.push('L1 应为双门战斗');
   if(plan.fixedBerths && chart.steps===3){
     const berths=start.exits.map(byId),boss=byId(chart.boss);
     if(chart.steps!==3 || nodes.length!==4 || start.room!==plan.openingRoom ||
-       boss?.type!=='boss' || boss.room!==plan.bossRoom || boss.layer!==3 || boss.exits.length ||
+       boss?.type!=='boss' || boss.room!==bossRoom || boss.layer!==3 || boss.exits.length ||
        !berths.every(node=>node && node.layer===2 && node.exits.length===1 && node.exits[0]===boss.id && boss.parents.includes(node.id) && node.parents.includes(start.id)) ||
        !berths.some(node=>node.type==='battle') || !berths.some(node=>node.type==='elite'))problems.push('船坞前哨分岔无效');
     return problems;
@@ -317,7 +318,7 @@ function chartProblems(chart){
     if(!berths.some(n=>n.type==='battle' && n.room===14) || !berths.some(n=>n.type==='elite' && n.room===15))problems.push('双泊位缺失');
   }
   if(chart.steps!==lastRandom+2 || byId(chart.prep)?.type!=='prep' || byId(chart.prep)?.exits[0]!==chart.boss ||
-     byId(chart.boss)?.room!==plan.bossRoom)problems.push('整备或首领位置无效');
+     byId(chart.boss)?.room!==bossRoom)problems.push('整备或首领位置无效');
   for(let depth=2;depth<=lastRandom;depth++){
     const width=nodes.filter(node=>node.layer===depth).length;
     if(width<2||width>plan.width)problems.push('L'+depth+' 宽度 '+width);
@@ -399,14 +400,14 @@ function nodeTitle(node){
 }
 function roomTitle(room,node){
   const fight=node?.type==='event'?node.event:node;
-  if(room>=templateRoomStart && fight?.room===room)return sectorFormations[room-templateRoomStart][fight.formation].name;
+  if(fight?.formation!==undefined && fight.room===room)return sectorFormations[room-templateRoomStart][fight.formation].name;
   return room>=0?names[room]:node?nodeTitle(node):'中转舱';
 }
 function doorDetails(node){
   switch(node.type){
     case 'battle':return bands[node.band].name+'倾向';
     case 'elite':return (node.affix?node.affix+' · ':'')+'稀有模块 + 频晶';
-    case 'boss':return sectorPlans.find(plan=>plan.bossRoom===node.room).bossName;
+    case 'boss':return bossTitle(node.room);
     case 'event':return '结果未知';
     case 'shop':return '用频晶购买';
     case 'repair':return '回复或强化';
@@ -416,6 +417,7 @@ function doorDetails(node){
   return '';
 }
 function doorHint(node){
+  if(node.type==='boss' && rotationRoom(node.room))return bossHint(node.room);
   if(node.terrain!==undefined){
     const terrain=sectorTerrains[node.room-templateRoomStart][node.terrain];
     return doorDetails(node)+' · '+terrain[0]+'。'+(eliteTactics[node.affix]??terrain[1]);

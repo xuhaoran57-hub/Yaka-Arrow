@@ -10,25 +10,27 @@ function dailyDate(value){
   const stamp=Date.parse(day+'T00:00:00Z');
   return Number.isFinite(stamp) && new Date(stamp).toISOString().startsWith(day+'T')?day:null;
 }
-function dailyCharts(runSeed){
-  return sectorPlans.map((_,i)=>generateChart(runSeed,i,2,2,1,0));
+function dailyCharts(runSeed,roster=drawBossRoster(runSeed)){
+  return sectorPlans.map((_,i)=>generateChart(runSeed,i,2,2,1,0,roster));
 }
 function validDailyTrails(maps,trails){
   return Array.isArray(trails) && trails.length>0 && trails.length<=maps.length && trails.every((trail,i)=>
     validChartTrail(maps[i],trail) && trail.length>0 && (i===trails.length-1 || trail.at(-1)===maps[i].boss));
 }
 function dailyTrailCode(entry){
-  return ['YAKA1',entry.seed,...entry.trails.map(trail=>trail.join('.'))].join('/');
+  return [entry.bossRoster?'YAKA2':'YAKA1',entry.seed,...entry.trails.map(trail=>trail.join('.'))].join('/');
 }
 function readDailyTrail(code,runSeed,maps){
   const parts=code.trim().split('/');
-  if(code.length>128 || parts.shift()!=='YAKA1')throw Error('请粘贴完整的每日航迹码。');
+  const format=parts.shift();
+  if(code.length>128 || !['YAKA1','YAKA2'].includes(format))throw Error('请粘贴完整的每日航迹码。');
   const date=parts.shift();
   if(!dailyDate(Number(date)) || date!==String(Number(date)))throw Error('航迹码的日期无效。');
   if(Number(date)!==runSeed)throw Error('两趟出航日期不同，请选择同一天的记录。');
   if(!parts.every(s=>/^(?:0|[1-9]\d?)(?:\.(?:0|[1-9]\d?)){0,7}$/.test(s)))throw Error('航迹码的舱室编号无效。');
   const trails=parts.map(s=>s.split('.').map(Number));
   if(!validDailyTrails(maps,trails))throw Error('这条航迹没有沿当日航图的舱门相连。');
+  if((format==='YAKA2')!==(maps[0].rotationRoom!==undefined))throw Error('两条航迹的首领规则版本不同。');
   return trails;
 }
 function describeDailyTrails(maps,own,other){
@@ -56,7 +58,7 @@ function renderDailyHistory(selectedId){
     ' · '+(row.won?'返航':'战败')+' · '+row.trails.flat().length+' 舱 · '+row.elapsed+' 秒',row.id)));
   if(recent.some(row=>row.id===selected))select.value=selected;
   select.onchange=()=>{
-    const entry=entries.get(select.value),maps=dailyCharts(entry.seed),code=$('#daily-code'),peer=$('#daily-peer'),status=$('#daily-status');
+    const entry=entries.get(select.value),maps=dailyCharts(entry.seed,entry.bossRoster??null),code=$('#daily-code'),peer=$('#daily-peer'),status=$('#daily-status');
     const mapView=other=>{
       $('#daily-map').innerHTML=maps.map((map,i)=>{
         const trail=entry.trails[i]??[];

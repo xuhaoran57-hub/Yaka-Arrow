@@ -50,9 +50,12 @@ test('新版按实际试玩版本和已选择的双门汇总，受击、收益�
   const battle=option('战斗','限时'),repair=option('修理'),event=option('事件'),elite=option('精英');
   const door=(options,chosen)=>({sector:'内核',layer:3,hp:3,options,chosen,battle:null,after:null});
   const risk={...door([battle,repair],0),battle:{won:true,hurt:2,seconds:8,reward:'升档'},
+    recallWindows:{sector:'外环',room:'弧翼包抄',layer:4,casts:6,offered:{any:3,near:2,multi:2},
+      taken:{any:2,near:1,multi:1},hit:{any:1,near:0,multi:1}},
     after:{hp:1,crystals:4,echoes:2,gained:['宽轨']}};
   const safe={...door([battle,repair],1),after:{hp:5,crystals:-3,echoes:0,gained:[]}};
-  const doors=[risk,safe,door([elite,event],null),door([event],0),door([event,event],1),door([battle,repair],0)];
+  const bossDoor={...door([option('首领')],0),battle:{won:true,hurt:0,seconds:18,reward:'通关',bossMechanic:{name:'双钳门卫',action:'双轴卸钳',count:2}}};
+  const doors=[bossDoor,risk,safe,door([elite,event],null),door([event],0),door([event,event],1),door([battle,repair],0)];
   const run={id:'a',seed:3,build,startedAt:start,endedAt:start+500,won:true,
     recalls:{active:2,passive:1,system:0},doors,doorsPartial:false};
   const legacy={playerId:'P',format:'whistle-arrow-random-v1',exportedAt:start,exportDay:day,days:[day],
@@ -77,6 +80,10 @@ test('新版按实际试玩版本和已选择的双门汇总，受击、收益�
   assert.match(recent,/进入威胁 2 次 · 战斗清场 1\/1.*场均受击 2.0 次，耗时 8.0 秒 · 已结算 1 舱，舱均净频晶 4.0、残响 2.0、取得模块 1.0 张/);
   assert.match(recent,/避开威胁 1 次 · 战斗清场 0\/0.*已结算 1 舱，舱均净频晶 -3.0/);
   assert.match(recent,/上一次选门的依据 · 1 人填写\n  体力低，选修理。/);
+  assert.match(recent,/外环 · 弧翼包抄 · 1 舱\n    任一 3\/6（50.0%）、2\/3（66.7%）、1\/2（50.0%）/);
+  assert.match(recent,/近身 2\/6（33.3%）、1\/2（50.0%）、0\/1（0.0%）/);
+  assert.match(recent,/双钳门卫 · 双轴卸钳 · 触发 1\/1（100.0%） 场，同场至少两次 1 场，共 2 次/);
+  assert.doesNotMatch(old,/逐舱收箭机会/);
   fs.writeFileSync(files[0],JSON.stringify({...current,runs:[{...run,doors:[door([battle,repair],3)]}]}));
   assert.throws(()=>execFileSync(process.execPath,[cli,files[0]],{stdio:'pipe'}),/文件格式不符合/);
 });

@@ -30,12 +30,12 @@ const achievements={
   chain:['十二连音','同一次出箭完成 12 跳连锁。',40],
   marks:['六印同归','一次召回引爆 6 枚标记。',60],
   clean:['未断的呼号','一个星区从进站到击破首领，战斗受击为零。',60],
-  summit:['静默尽头','在静默 20 级击破终局的静默核心。',100]
+  summit:['静默尽头','在静默 20 级击破终局首领。',100]
 };
 const sectorStories=[
   ['第一声回哨','外环的灯从近到远亮了七盏。最后一扇气闸送回一声短哨。领航员认得它，那是值夜人交班的暗号。'],
   ['空泊位','船坞的吊臂还守着一处空泊位。旧班表上，最后一班撤离船已经离港，送它走的人却一直没有签退。'],
-  ['镜后的手迹','执政官身后的镜面留着一道擦痕。领航员擦去灰，看见自己当年写的值班指令：听见求救，就把回音送回去。'],
+  ['镜后的手迹','内核值班台的镜面留着一道擦痕。领航员擦去灰，看见自己当年写的值班指令：听见求救，就把回音送回去。'],
   ['第一条回复','核心停机后，中继台收到了积压多年的呼号。领航员逐条作答。第一条回复很短：“外环收到。你可以松手了。”']
 ];
 const arrowStories={
@@ -88,7 +88,7 @@ function recordCoreClear(level){
   return titles;
 }
 function recordBossClear(){
-  if(!archiveEnabled || training || currentNode()?.type!=='boss' || n!==sectorPlans[sector].bossRoom)return '';
+  if(!archiveEnabled || training || currentNode()?.type!=='boss' || n!==currentNode().room)return '';
   const titles=[],forms=[];
   if(discover('sector/'+sector))titles.push(sectorStories[sector][0]);
   if(discover('memory/'+voyageArrow)){
@@ -106,8 +106,9 @@ function knowsArrowForm(type,index){
   return index===0 || archiveFacts.has((index===1?'memory/':'core-arrow/')+type);
 }
 function discoverEnemy(enemy){
+  if(enemy.type===rigPartType)return;
   discover('enemy/'+enemy.type);
-  if(enemy.boss)discover('phase/'+sector+'/'+enemy.phase);
+  if(enemy.boss)discover(rotationActor(enemy)?'boss-phase/'+enemy.type+'/'+enemy.phase:'phase/'+sector+'/'+enemy.phase);
 }
 function countReturnMarks(amount){
   if(!archiveEnabled || training || !amount || archiveFacts.has('achievement/marks'))return;

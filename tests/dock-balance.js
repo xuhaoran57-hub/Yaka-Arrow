@@ -1,8 +1,12 @@
 // Replays use the real combat clock, formations, collision and input handlers.
 // All builds in a comparison apply the same release and re-cast rules to the
 // arrow's visible state. Changes in flight time therefore don't eat a later press.
+// These benchmarks compare the same authored enemies and builds across versions.
+function authoredBossRun(battleSeed){
+  newRun(battleSeed);bossRoster=null;chart=voyageChart(0);writeVoyage();
+}
 function enterCarrierTrial(battleSeed,modules){
-  newRun(battleSeed);
+  authoredBossRun(battleSeed);
   completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
   route=chartRoutes(chart)[0].slice(0,-1);
   owned=[...modules];enterNode(chart.boss);
@@ -22,7 +26,7 @@ function flyDockBattle(useSwap=false,recallAfter=4){
 }
 
 function enterMirrorTrial(battleSeed,build,room,arrow='标准'){
-  newRun(battleSeed);
+  authoredBossRun(battleSeed);
   voyageArrow=arrow;
   if(arrow==='共振' || arrow==='静默')voyagePoolVersion=currentPoolVersion;
   completedRoutes=[chartRoutes(chart)[0],chartRoutes(voyageChart(1))[0]];
@@ -32,7 +36,7 @@ function enterMirrorTrial(battleSeed,build,room,arrow='标准'){
   route=path.slice(0,path.indexOf(node.id));enterNode(node.id);
 }
 function enterFinaleBattle(battleSeed,build,arrow='标准'){
-  newRun(battleSeed);
+  authoredBossRun(battleSeed);
   voyageArrow=arrow;
   completedRoutes=[chartRoutes(chart)[0],chartRoutes(voyageChart(1))[0],chartRoutes(voyageChart(2))[0]];
   sector=finaleSector;chart=voyageChart(sector);route=[chart.start];owned=[...build];setHealth(capacity());enterNode(chart.boss);
@@ -133,7 +137,7 @@ function runDockBalance(){
     for(const addition of paired?[[rare],[legend],[rare,legend]]:[[rare],[legend]]){
       const fights=[];
       for(const battleSeed of seeds){
-        newRun(battleSeed);
+        authoredBossRun(battleSeed);
         const outer=chartRoutes(chart)[0];
         owned=[...moduleCatalog[rare].roots,...addition];
         if(room===3){
@@ -203,7 +207,7 @@ function runDockBalance(){
       if(node)trials.push({s,id:node.id,path:chartRoutes(map).find(trail=>trail.includes(node.id))});
     }
     function startTrial({s,id,path},build){
-      newRun(s);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
+      authoredBossRun(s);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
       owned=[...build];setHealth(capacity());route=path.slice(0,path.indexOf(id));enterNode(id);
     }
     for(const build of builds){
@@ -273,7 +277,7 @@ function runDockBalance(){
       let triggered=0,hurt=0;
       for(const s of trials){
         if(barrage){enterMirrorTrial(s,build,beaconRoom);primeBellBarrage();}
-        else{newRun(s);owned=build;route=chartRoutes(chart)[0].slice(0,-1);enterNode(chart.boss);}
+        else{authoredBossRun(s);owned=build;route=chartRoutes(chart)[0].slice(0,-1);enterNode(chart.boss);}
         flyTwoHitBattle(barrage?0:288);
         if(phase==='end' && p.hp>0)times.push(t);
         if(Number.isFinite(m.firstUse[id]))triggered++;
@@ -305,7 +309,7 @@ function runDockBalance(){
   for(const extra of [[],[24],[51],[24,51]]){
     const times=[],early=[],expired=[],opening=[];
     for(const s of seeds){
-      newRun(s);voyageTunings=[51];owned=[3,6,...extra];
+      authoredBossRun(s);voyageTunings=[51];owned=[3,6,...extra];
       route=chartRoutes(chart)[0].slice(0,-1);enterNode(chart.boss);flyTwoHitBattle(403);
       if(phase==='end' && p.hp>0)times.push(t);
       if(extra.includes(51) && !(m.restBreaks || m.restExpired))failures.push('种子 '+s+' 的休止符未兑现');
@@ -325,7 +329,7 @@ function runDockBalance(){
       let triggered=0;
       for(const s of seeds){
         if(room===13){
-          newRun(s);voyageArrow=arrow;owned=[...build];
+          authoredBossRun(s);voyageArrow=arrow;owned=[...build];
           completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);enterNode(chart.start);
         }else if(room===regentRoom)enterMirrorTrial(s,build,room,arrow);
         else enterFinaleBattle(s,build,arrow);
@@ -349,7 +353,7 @@ function runDockBalance(){
       for(const s of seeds){
         const build=[3,5,17,...extra];
         if(hive){
-          newRun(s);voyageArrow=type;owned=build;setHealth(capacity());
+          authoredBossRun(s);voyageArrow=type;owned=build;setHealth(capacity());
           completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);enterNode(chart.start);
         }else enterFinaleBattle(s,build,type);
         const readings=()=>[t,m.hurt,m.back,m.dividedCasts??0,m.crossHits??0,m.mergeHits??0];
@@ -373,7 +377,7 @@ function runDockBalance(){
     for(const extra of [[],[46],[47],[46,47]]){
       const opening=[],times=[],singles=[],multiples=[];
       for(const s of seeds){
-        newRun(s);owned=[0,3,...extra];completedRoutes=[chartRoutes(chart)[0]];
+        authoredBossRun(s);owned=[0,3,...extra];completedRoutes=[chartRoutes(chart)[0]];
         sector=1;chart=voyageChart(sector);enterNode(chart.start);flyDockBattle(false,hops);
         if(phase==='end' && p.hp>0)times.push(t);
         opening.push(m.damage5);
@@ -400,7 +404,7 @@ function runDockBalance(){
       const build=type==='标准'?[0,3,6,17]:[3,5,17];
       if(id!==null)build.push(id);
       if(room===13){
-        newRun(s);voyageArrow=type;owned=build;completedRoutes=[chartRoutes(chart)[0]];
+        authoredBossRun(s);voyageArrow=type;owned=build;completedRoutes=[chartRoutes(chart)[0]];
         sector=1;chart=voyageChart(sector);enterNode(chart.start);
       }else if(room===regentRoom)enterMirrorTrial(s,build,room,type);
       else enterFinaleBattle(s,build,type);

@@ -1,6 +1,7 @@
 // One voyage: the base, then a hidden sector chart. Each finished chamber opens one or two
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
+let bossRoster=null;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,roomVersion=0,voyageTunings=[];
 let voyageArrow='标准',voyageForm=0,standardExclusives=true,voyagePoolVersion=currentPoolVersion;
 const launchPoolVersion=()=>dailyMode?dailyPoolVersion:trialMode==='recall'?2:currentPoolVersion;
@@ -93,13 +94,14 @@ const nodeDecks={event:['observation',-1],shop:['drydock',1],repair:['drydock',-
 const combatKinds=new Set(['battle','elite','challenge','boss']);
 
 const currentNode=()=>chart && nodeId!==null?chart.nodes[nodeId]:null;
-function voyageChart(index){return generateChart(seed,index,dockLayout,coreLayout,roomVersion,silenceLevel);}
+function voyageChart(index){return generateChart(seed,index,dockLayout,coreLayout,roomVersion,silenceLevel,bossRoster);}
 function activeRoomTitle(){return roomTitle(n,currentNode());}
 function gainCrystals(amount){crystals+=amount;if(amount>0)sound.play('coin');}
 function heal(amount){setHealth(Math.min(capacity(),health+amount));}
 
-function startVoyage(comparison,difficulty=0){
+function startVoyage(comparison,difficulty=0,rotateBosses=true){
   roomVersion=trialMode==='recall' || comparisonMode || comparison?0:1;
+  bossRoster=roomVersion && rotateBosses?drawBossRoster(seed):null;
   silenceLevel=roomVersion && validSilence(difficulty)?Math.min(difficulty,unlockedSilence()):0;sectorClean=true;
   sector=0;dockLayout=2;coreLayout=2;chart=voyageChart(sector);nodeId=null;route=[];completedRoutes=[];
   voyageId=newLocalId();
@@ -139,8 +141,8 @@ function closeBaseFacility(){
 }
 function showSmith(){
   const catches=catchProgress().total,archived=launchPoolVersion()<5?'固定试玩使用原箭型':'';
-  const requirement={双生:knowsTwinArrow()?'':'击破裂刃守卫解锁',重鸣:knowsHeavyArrow()?'':'击破蜂群母舰解锁',
-    共振:archived || (catches>=100?'':'完美接箭 '+catches+'/100'),静默:archived || (knowsSilentArrow()?'':'击破终局静默核心解锁')};
+  const requirement={双生:knowsTwinArrow()?'':'击破外环首领解锁',重鸣:knowsHeavyArrow()?'':'击破船坞首领解锁',
+    共振:archived || (catches>=100?'':'完美接箭 '+catches+'/100'),静默:archived || (knowsSilentArrow()?'':'击破终局首领解锁')};
   const actions=Object.entries(arrowTypes).map(([type,arrow])=>{
     const equipped=voyageArrow===type,locked=requirement[type];
     return [type+'箭 · '+(equipped?'已装备':locked||'装备')+'　'+arrow.description,()=>{
@@ -245,7 +247,7 @@ function openExits(saved){
     ],saved);
   }else{
     const prompt=sector===1 && node.layer===1?'船坞前哨 · 选择泊位。':
-      sector===1 && node.exits.includes(chart.boss)?'母舰锚地已开放。':node.exits.length>1?'两扇舱门已开启。':'前方舱门已开启。';
+      sector===1 && node.exits.includes(chart.boss)?nodeTitle(chart.nodes[chart.boss])+'已开放。':node.exits.length>1?'两扇舱门已开启。':'前方舱门已开启。';
     openDoorway({kind:'exits',prompt},node.exits.map(id=>exitSpec(chart.nodes[id],echo)),saved);
   }
   if(!saved)sound.doors(hallDoors.map(door=>door.kind));
@@ -295,7 +297,7 @@ function nodeChoice(node){
     case 'repair':return {kind:'repair'};
     case 'prep':
       if(sector===0)return {...moduleReward('prep','首领前整备 · 选取调音模块后整备。'),next:'prep'};
-      if(sector===finaleSector)return {...moduleReward('boss','执政官战利品 · 选取模块后整备。'),next:'prep'};
+      if(sector===finaleSector)return {...moduleReward('boss',bossTitle(bossRoster?.[2]??regentRoom)+'战利品 · 选取模块后整备。'),next:'prep'};
       return {kind:'prep'};
   }
   const event=node.event;
@@ -359,13 +361,13 @@ function encounterReward(){
     const recovery=silenceLevel>=7?1:2;
     gainCrystals(5);runEchoes+=35;heal(recovery);
     let unlock='';
-    if(!dailyMode && sector===0 && n===sectorPlans[0].bossRoom && rememberOuterVictory())unlock='双生箭已解锁。';
-    if(!dailyMode && sector===1 && n===carrierRoom && rememberCarrierVictory())unlock='重鸣箭已解锁。';
+    if(!dailyMode && sector===0 && n===chart.nodes[chart.boss].room && rememberOuterVictory())unlock='双生箭已解锁。';
+    if(!dailyMode && sector===1 && n===chart.nodes[chart.boss].room && rememberCarrierVictory())unlock='重鸣箭已解锁。';
     if(!dailyMode && sector===finaleSector && !knowsSilentArrow()){coreVictory=true;saveVictory(silentArrowKey);unlock='静默箭已解锁。';}
     unlock+=recordBossClear();
-    if(sector>0 || rewardHistory.prepClaimed)return {kind:'notice',text:sectorPlans[sector].bossName+'已击破 · 频晶 +5 · 回复 '+recovery+' 体力。'+unlock};
+    if(sector>0 || rewardHistory.prepClaimed)return {kind:'notice',text:bossTitle(n)+'已击破 · 频晶 +5 · 回复 '+recovery+' 体力。'+unlock};
     // Older v2 voyages already past prep still receive their outstanding card.
-    return moduleReward('boss','首领击破 · 回复 '+recovery+' 体力。'+unlock);
+    return moduleReward('boss',bossTitle(n)+'已击破 · 回复 '+recovery+' 体力。'+unlock);
   }
   gainCrystals(2);
   if(kind==='distress')return moduleReward('rescue','救援成功 · 频晶 +2。');
@@ -404,7 +406,8 @@ function showReward(){
       const node=currentNode();
       if(sector>0 && warpFrom(chart,node)){
         if((readMeta()??meta).lastPaid===voyageId)return panel(choice.text,[['返航结算',()=>afterReward(true)]]);
-        const onward=sector===2?'前往终局　2 舱 · 静默核心':coreLayout===1?'开启内核试航　2 舱 · 镜面执政官':'前往内核　8 舱 · 镜面执政官';
+        const nextChart=voyageChart(sector+1);
+        const onward=(sector===2?'前往终局　2 舱':coreLayout===1?'开启内核试航　2 舱':'前往内核　8 舱')+' · '+bossTitle(nextChart.nodes[nextChart.boss].room);
         return panel(choice.text+' 续航途中战败，整趟航次的残响保留一半。',[
           ['返航结算　'+(runEchoes+5)+' 残响',()=>afterReward(true)],
           [onward,()=>afterReward((readMeta()??meta).lastPaid===voyageId)]
@@ -578,12 +581,11 @@ function showVoyageResult(won){
   phase='end';
   const kept=settleVoyageEchoes(won?runEchoes:Math.floor(runEchoes/2),won);
   const node=currentNode();
-  const plan=sectorPlans[sector];
   let result;
-  if(won)result=sector===finaleSector?'静默核心已击破，领航员完成了全部 25 舱航程。':(node?.type==='boss'?plan.bossName+'已击破，':'')+'领航员从'+names[n]+'返航。';
+  if(won)result=sector===finaleSector?bossTitle(n)+'已击破，领航员完成了全部 25 舱航程。':(node?.type==='boss'?bossTitle(n)+'已击破，':'')+'领航员从'+names[n]+'返航。';
   else{
     result='信号消失于'+activeRoomTitle()+'。';
-    if(bossPhase)result+='倒在'+plan.bossName+'第 '+bossPhase+' 阶段。'+(sector===0?'提示：截频可以打断呼援，打断后有 2 秒破绽。':'');
+    if(bossPhase)result+='倒在'+bossTitle(n)+'第 '+bossPhase+' 阶段。'+bossHint(n,bossPhase);
   }
   if(won && sector===finaleSector && silenceLevel>=10)result+=' 《'+trueEnding[0]+'》'+trueEnding[1];
   renderRouteMap();
@@ -596,13 +598,13 @@ function showVoyageResult(won){
   }
   panel(result+' '+currentReportSummary()+' · 残响 +'+kept+'（余额 '+meta.echoes+'） · 种子 '+seed+(saveIssue?'　'+saveIssue:''),[
     ['查看航迹图',()=>setBookOpen(true)],
-    ['相同种子重开',()=>requestNewVoyage(seed,silenceLevel)],
+    ['相同种子重开',()=>requestNewVoyage(seed,silenceLevel,!!bossRoster)],
     ['新航次',()=>requestNewVoyage()]
   ]);
 }
 function validJournalEntry(e){
   return e && typeof e.id==='string' && Number.isInteger(e.seed) && e.seed>=0 && e.seed<=0xffffffff &&
-    typeof e.won==='boolean' && Number.isSafeInteger(e.at) && e.at>=0 && e.at<=8.64e15 &&
+    validBossRoster(e.bossRoster,e.seed) && (!e.bossRoster || e.roomVersion===1) && typeof e.won==='boolean' && Number.isSafeInteger(e.at) && e.at>=0 && e.at<=8.64e15 &&
     Number.isFinite(e.elapsed) && e.elapsed>=0 && Number.isSafeInteger(e.earned) && e.earned>=0 && Object.hasOwn(arrowTypes,e.arrow) &&
     [1,2].includes(e.dockLayout) && [1,2].includes(e.coreLayout) && [0,1].includes(e.roomVersion??0) && validSilence(e.silenceLevel??0) &&
     Number.isInteger(e.form??0) && (e.form??0)>=0 && (e.form??0)<arrowForms[e.arrow].length &&
@@ -611,7 +613,7 @@ function validJournalEntry(e){
     Array.isArray(e.owned) && e.owned.every(id=>Number.isInteger(id) && !!moduleCatalog[id]) &&
     Array.isArray(e.logs) && e.logs.every(line=>typeof line==='string') && typeof e.place==='string' &&
     (e.stats===undefined || (validVoyageStats(e.stats) && (e.grade===null || ['S','A','B','C'].includes(e.grade)))) &&
-    (dailyMode?e.dailyVersion===1 && dailyDate(e.seed) && validDailyTrails(dailyCharts(e.seed),e.trails):e.dailyVersion===undefined) &&
+    (dailyMode?e.dailyVersion===1 && dailyDate(e.seed) && validDailyTrails(dailyCharts(e.seed,e.bossRoster??null),e.trails):e.dailyVersion===undefined) &&
     (e.comparison===undefined || validComparisonResult(e.comparison)) &&
     (e.trialText===undefined || (typeof e.trialText==='string' && typeof e.trialNote==='string'));
 }
@@ -619,7 +621,7 @@ function journalEntry(won,earned){
   return {id:voyageId,seed,won,earned,at:Date.now(),elapsed:Math.round(elapsed),arrow:voyageArrow,form:voyageForm,
     stats:{...voyageStats},grade:voyageGrade(voyageStats,won),
     ...(comparisonMode?{comparison:comparisonResult()}:{}),...(dailyMode?{dailyVersion:1}:{}),
-    place:currentNode()?nodeTitle(currentNode()):'中转舱',dockLayout,coreLayout,roomVersion,silenceLevel,
+    ...(bossRoster?{bossRoster:[...bossRoster]}:{}),place:currentNode()?nodeTitle(currentNode()):'中转舱',dockLayout,coreLayout,roomVersion,silenceLevel,
     trails:comparisonMode?[]:[...completedRoutes,route].map(trail=>[...trail]),owned:[...owned],logs:[...logs],
     ...(trialDraft?{trialText:trialDraftText(),trialNote:trialDraft.note}:{})};
 }

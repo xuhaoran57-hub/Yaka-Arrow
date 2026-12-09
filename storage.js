@@ -35,7 +35,7 @@ function changePreferences(values) {
 
 // Enemies are shared by targeting, chaining and return-hit bookkeeping. Persist their
 // indices so all these references point to the same restored enemy objects.
-const arrowTargets=['goal','last','tetherFirst'], arrowGroups=['visited','chain','hit','block','crossPending','returnDamaged','recallTargets'];
+const arrowTargets=['goal','last','tetherFirst','firstWindowHit'], arrowGroups=['visited','chain','hit','block','crossPending','returnDamaged','recallTargets','windowTargets','windowThreats'];
 function packArrow(flight=a) {
   const arrow={...flight};
   const ids=new Map(es.map((enemy,i)=>[enemy,i]));
@@ -52,7 +52,7 @@ function unpackArrow(stored,enemies) {
 function captureVoyage() {
   const stage=doorway?'hub':pendingReward?'reward':'battle';
   const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,voyageStats:{...voyageStats},silenceLevel,sectorClean,
-    sector,dockLayout,coreLayout,roomVersion,threatVersion,voyageTunings,voyageMirror,voyageArrow,voyageForm,voyagePerfect,standardExclusives,voyagePoolVersion,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
+    ...(bossRoster?{bossRoster:[...bossRoster]}:{}),sector,dockLayout,coreLayout,roomVersion,threatVersion,voyageTunings,voyageMirror,voyageArrow,voyageForm,voyagePerfect,standardExclusives,voyagePoolVersion,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
   if(dailyMode)data.dailyVersion=1;
   if(trialDraft)data.trialDraft=trialDraft;
   if(stage==='hub'){
@@ -81,12 +81,12 @@ function savedCoreLayout(data){
 function recoverArrowUnlocks(data){
   if(dailyMode)return;
   const outerReceipt=data.stage==='hub' || (data.stage==='reward' && ['module','notice'].includes(data.reward.kind));
-  const pastOuter=data.sector>0 || (outerReceipt && data.room===sectorPlans[0].bossRoom &&
-    data.node===generateChart(data.seed,0,savedDockLayout(data),savedCoreLayout(data),data.roomVersion??0,data.silenceLevel??0).boss);
+  const pastOuter=data.sector>0 || (outerReceipt && data.room===(data.bossRoster?.[0]??sectorPlans[0].bossRoom) &&
+    data.node===generateChart(data.seed,0,savedDockLayout(data),savedCoreLayout(data),data.roomVersion??0,data.silenceLevel??0,data.bossRoster).boss);
   if((pastOuter || data.voyageArrow==='双生') && !knowsTwinArrow())rememberOuterVictory();
-  const pastCarrier=data.sector>=2 || (data.sector===1 && data.room===carrierRoom && data.stage!=='battle');
+  const pastCarrier=data.sector>=2 || (data.sector===1 && data.room===(data.bossRoster?.[1]??carrierRoom) && data.stage!=='battle');
   if((pastCarrier || data.voyageArrow==='重鸣') && !knowsHeavyArrow())rememberCarrierVictory();
-  if((data.voyageArrow==='静默' || (data.sector===finaleSector && data.room===sectorPlans[finaleSector].bossRoom && data.stage==='reward')) && !knowsSilentArrow()){
+  if((data.voyageArrow==='静默' || (data.sector===finaleSector && data.room===(data.bossRoster?.[finaleSector]??sectorPlans[finaleSector].bossRoom) && data.stage==='reward')) && !knowsSilentArrow()){
     coreVictory=true;saveVictory(silentArrowKey);
   }
 }
@@ -120,7 +120,9 @@ function validVoyage(data) {
     !point(data.pilot) || typeof data.facingLeft!=='boolean')return false;
   if(!validMirror(data.voyageMirror??[]))return false;
   if(data.voyageStats!==undefined && !validVoyageStats(data.voyageStats))return false;
-  const versionedRooms=data.roomVersion??0,composed=data.room>=templateRoomStart;
+  const versionedRooms=data.roomVersion??0,variant=rotationRoom(data.room);
+  const composed=data.room>=templateRoomStart && !variant;
+  if(!validBossRoster(data.bossRoster,data.seed) || (data.bossRoster && !versionedRooms))return false;
   const silence=data.silenceLevel??0;
   const form=data.voyageForm??0;
   if(!index(form,arrowForms[type].length) || !validSilence(silence) || ((silence>0 || form>0) && (!archiveEnabled || versionedRooms!==1)) ||
@@ -137,20 +139,21 @@ function validVoyage(data) {
     !distinct(history.banished,cards.length,id=>history.seen.includes(id))))return false;
   if(history?.version!==1 && (history?.seen!==undefined || history?.banished!==undefined))return false;
   if(!between(data.health,1,maxHp) || !between(data.pilot.hp,1,maxHp))return false;
-  if(composed?(versionedRooms!==1 || data.room!==templateRoomStart+data.sector):data.room>=galleryRoom && data.sector!==2)return false;
+  if(composed?(versionedRooms!==1 || data.room!==templateRoomStart+data.sector):!variant && data.room>=galleryRoom && data.sector!==2)return false;
   // The route has to follow the hidden chart, door by door, from the sector entrance.
   if(data.dockLayout!==undefined && ![1,2].includes(data.dockLayout))return false;
   if(data.coreLayout!==undefined && ![1,2].includes(data.coreLayout))return false;
-  const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence);
+  const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence,data.bossRoster);
   if(!validChartTrail(chart,data.route))return false;
   const prior=data.completedRoutes===undefined?[]:data.completedRoutes;
   if(!Array.isArray(prior) || prior.length!==data.sector || !prior.every((trail,i)=>{
-    const previous=generateChart(data.seed,i,savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence);
+    const previous=generateChart(data.seed,i,savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence,data.bossRoster);
     return validChartTrail(previous,trail) && previous.boss!==null && trail.at(-1)===previous.boss;
   }))return false;
   const node=data.route.length?chart.nodes[data.route.at(-1)]:null;
   const fight=node?.type==='event'?node.event:node;
-  if((composed || node?.formation!==undefined) && data.room!==fight?.room)return false;
+  if((composed || node?.formation!==undefined || variant || (data.bossRoster && node?.type==='boss')) && data.room!==fight?.room)return false;
+  if(variant && (node?.type!=='boss' || !data.bossRoster || data.room!==data.bossRoster[data.sector]))return false;
   if(data.sector>=2 && savedDockLayout(data)!==2)return false;
   if(data.sector===finaleSector && savedCoreLayout(data)!==2)return false;
   if(data.node!==(node?node.id:null) || (data.sector>0 && !node))return false;
@@ -217,11 +220,14 @@ function validVoyage(data) {
   }
   if(data.stage!=='battle' || !validEncounter(data.encounter) || !index(data.room,names.length))return false;
   const b=data.battle;
+  const outerOpening=outerOpeningWave(data.room,data.encounter,silence,data.trialDraft?.build??null);
   const groups=roomWaves(data.room,data.encounter.formation);
   if(!b || !between(b.wave,1,groups.length) || typeof b.mirror!=='boolean' || (composed && b.mirror!==roomMirrored(data.seed,data.room)) ||
     ![b.inv,b.fast,b.remainder,b.endEffectTime].every(positive) || !b.metrics ||
     !['hurt','fire','active','back','passive','returnActive','boosts','breaks'].every(k=>uint(b.metrics[k])) ||
     (b.metrics.system!==undefined && !uint(b.metrics.system)) ||
+    (b.metrics.bossMoves!==undefined && (!variant || !uint(b.metrics.bossMoves))) ||
+    (b.metrics.recallWindows!==undefined && !validRecallWindows(b.metrics.recallWindows)) ||
     (b.metrics.comparisonUses!==undefined && !uint(b.metrics.comparisonUses)) ||
     (b.metrics.rearReachedAt!==undefined && (data.room!==regentRoom || !comparisonMode || (b.metrics.rearReachedAt!==null &&
       (!positive(b.metrics.rearReachedAt) || b.metrics.rearReachedAt>data.time+1e-8)))) ||
@@ -255,6 +261,8 @@ function validVoyage(data) {
         at>=data.time-1e-8 && at<=data.time+2+1e-8 && (!i || at>=e.rests[i-1])))) &&
       (e.elite===undefined || (versionedRooms?eliteAffixes:originalAffixes).includes(e.elite)) &&
       (e.silenceWing===undefined || (e.silenceWing===true && silence>=3 && e.type===0 && !e.bay && !e.elite && !e.boss)) &&
+      (e.flanking===undefined || (e.flanking===true && e.type===0 && outerOpening===outerFlankWave && (b.wave===1 || e.hp<=0))) &&
+      (e.crossfireLane===undefined || (e.type===0 && outerOpening===crossfireWave && index(e.crossfireLane,crossfireWave.reserve.length) && (b.wave===1 || e.hp<=0))) &&
       (e.resonanceShield===undefined || (versionedRooms===1 && !e.prism && !e.pillar && positive(e.resonanceShield))) &&
       (e.type!==hiveType || data.room===hatcheryRoom || data.room===lockdownRoom || (composed && data.sector===2)) &&
       (e.type!==beaconType || data.room===beaconRoom || data.room===lockdownRoom || (composed && data.sector===2)) &&
@@ -275,6 +283,7 @@ function validVoyage(data) {
   const tiles=composed?terrainElements(data.sector,data.encounter.terrain,b.mirror):[];
   const posts=b.enemies.filter(e=>e.relayPost),anchors=tiles.filter(tile=>tile.kind==='relay');
   if(posts.length!==anchors.length || !anchors.every(anchor=>posts.some(e=>e.x===anchor.x && e.y===anchor.y)))return false;
+  if(!validRotationBattle(data,b))return false;
   const machines=b.enemies.filter(e=>e.type===mirrorMachineType);
   function validMirrorPath(path,minimum){
     return Array.isArray(path) && path.length>=minimum && path.length<=8192 &&
@@ -282,10 +291,10 @@ function validVoyage(data) {
   }
   if(machines.length && (machines.length!==1 || data.room!==galleryRoom || data.sector!==2 || b.wave!==2))return false;
   for(const enemy of b.enemies){
-    if(enemy.nextPath!==undefined && (enemy.type!==mirrorMachineType || !validMirrorPath(enemy.nextPath,2)))return false;
+    if(enemy.nextPath!==undefined && (![mirrorMachineType,scribeBoss].includes(enemy.type) || !validMirrorPath(enemy.nextPath,2)))return false;
     const echo=enemy.replay;
     if(echo===undefined)continue;
-    if(enemy.type!==mirrorMachineType || !point(echo) || !validMirrorPath(echo.path,2) ||
+    if(![mirrorMachineType,scribeBoss].includes(enemy.type) || !point(echo) || !validMirrorPath(echo.path,2) ||
       !between(echo.index,1,echo.path.length-1) || !positive(echo.start) || echo.start>data.time+mirrorWarningTime+1e-8 ||
       typeof echo.hit!=='boolean' || segmentDistance(echo,echo.path[echo.index-1],echo.path[echo.index])>1e-7)return false;
   }
@@ -317,7 +326,7 @@ function validVoyage(data) {
        (ruler.shieldFlash!==undefined && !positive(ruler.shieldFlash)) ||
        (ruler.charge && ((!['点射','扇射','重炮'].includes(ruler.action) && !echoSalvo(ruler.action)) || !positive(ruler.until))))return false;
   }
-  if(data.sector===finaleSector){
+  if(data.sector===finaleSector && !variant){
     const cores=b.enemies.filter(e=>e.type===8),core=cores[0];
     if(node.type!=='boss' || cores.length!==1 || !isFinalCore(core) || core.maxHp!==finalCoreHealth ||
       core.hp<=0 || core.hp>core.maxHp || core.phase!==(core.hp>core.maxHp/2?1:core.hp>core.maxHp*.3?2:3) ||
@@ -340,7 +349,10 @@ function validVoyage(data) {
       Number.isFinite(v[1])&&v[1]>=0&&v[1]<=16&&Number.isFinite(v[2])&&v[2]>=0&&v[2]<=10;
     const doubled=data.encounter.threat==='增援加倍';
     if(!list(b.reserve,doubled?8:4,member))return false;
-    if(b.reserve.length && !doubled && (data.encounter.density<6||!groups[b.wave-1].support))return false;
+    if(b.reserve.length && !doubled && (data.encounter.density<6||!groups[b.wave-1].support)){
+      if(b.wave!==1 || outerOpening?.reserve.length!==b.reserve.length ||
+        !outerOpening.reserve.every((member,i)=>member.every((value,j)=>value===b.reserve[i][j])))return false;
+    }
   }
   const enemyId=id=>index(id,b.enemies.length);
   if((b.catchStreak!==undefined&&!between(b.catchStreak,0,2)) ||
@@ -350,7 +362,17 @@ function validVoyage(data) {
     if(!point(arrow) || !['hand','out','wait','held','back'].includes(arrow.state) ||
       !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
       !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
-    if(arrow.mirrorTrace!==undefined && (!machines.length || !validMirrorPath(arrow.mirrorTrace,1) ||
+    if(arrow.observedWindows!==undefined && (!b.metrics.recallWindows || arrow!==b.arrow || !between(arrow.observedWindows,0,3)))return false;
+    if(arrow.windowTargets!==undefined || arrow.windowThreats!==undefined){
+      if(!arrow.observedWindows || !Array.isArray(arrow.windowTargets) || !Array.isArray(arrow.windowThreats) ||
+        !arrow.windowThreats.every(id=>arrow.windowTargets.includes(id)))return false;
+    }
+    if(arrow.firstWindowHit!==undefined && !arrow.windowTargets?.includes(arrow.firstWindowHit))return false;
+    if(arrow.hitWindows!==undefined && (arrow.firstWindowHit===undefined || !between(arrow.hitWindows,0,3)))return false;
+    if(arrow.nextWindowSample!==undefined && (arrow.observedWindows===undefined || !positive(arrow.nextWindowSample) ||
+      arrow.nextWindowSample>data.time+.05+1e-8))return false;
+    if(arrow.sampledReturn!==undefined && (arrow.sampledReturn!==true || !Array.isArray(b.arrow.windowTargets)))return false;
+    if(arrow.mirrorTrace!==undefined && ((!machines.length && variant!==rotationBosses[scribeBoss-firstRotationType]) || !validMirrorPath(arrow.mirrorTrace,1) ||
       (arrow.state!=='back' && !(type==='双生' && arrow.state==='hand'))))return false;
     if(arrow.plateEnd!==undefined && (arrow.state!=='out' || type==='静默' || arrow.goal!=null || arrow.bend!=null ||
       !tiles.some(tile=>tile.kind==='plate') || !point(arrow.plateEnd) || arrow.plateEnd.x<0 || arrow.plateEnd.x>16 ||
@@ -524,7 +546,7 @@ function restoreVoyage(slot) {
   slotBaseline=slot.raw;saveIssue='';
   seed=data.seed;rng=data.rng;elapsed=data.elapsed;health=data.health;owned=data.owned;logs=data.logs;
   voyageId=data.voyageId??('v2-'+data.seed+'-'+data.savedAt);
-  sector=data.sector;dockLayout=savedDockLayout(data);coreLayout=savedCoreLayout(data);roomVersion=data.roomVersion??0;
+  sector=data.sector;dockLayout=savedDockLayout(data);coreLayout=savedCoreLayout(data);roomVersion=data.roomVersion??0;bossRoster=data.bossRoster??null;
   silenceLevel=data.silenceLevel??0;
   sectorClean=data.sectorClean??(!data.route.length || (data.route.length===1 && data.stage==='battle' && data.battle.metrics.hurt===0) ||
     (data.voyageStats?.partial===false && data.voyageStats.hurt===0 && !data.battle?.metrics.hurt));

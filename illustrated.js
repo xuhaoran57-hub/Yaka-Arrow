@@ -56,7 +56,7 @@ const floorMarks=document.createElement('canvas');
 floorMarks.width=16*pixelsPerUnit; floorMarks.height=10*pixelsPerUnit;
 // Rooms below zero: -1 is the base deck with its rails; -2 is a quiet chamber given an explicit deck.
 function prepareRoomDeck(room,deck) {
-  const [key,flip]=deck||(room<0?['gantry',1]:roomDecks[room]);
+  const [key,flip]=deck||(room<0?['gantry',1]:roomDecks[room]??roomDecks[sectorPlans[Math.floor((room-firstRotationRoom)/2)].bossRoom]);
   if (arenaElement) {
     arenaElement.style.translate='';
     arenaElement.style.setProperty('--deck-image','url("'+new URL(key+'.png',arcadeRoot).href+'")');

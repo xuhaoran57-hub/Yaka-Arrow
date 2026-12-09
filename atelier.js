@@ -2,7 +2,7 @@ const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.
 const shadowOffsets=[.30,.41,.34,.19,.40,.27,.18,.32,.31,.43];
 const pilotStride=[0,13,14,13];
 let pilotFacingLeft=false;
-const enemySize=e=>enemySpriteSizes[e.type]*(e.elite?1.3:1);
+const enemySize=e=>(e.type===rigPartType?.95:rotationActor(e)?2.55:enemySpriteSizes[e.type])*(e.elite?1.3:1);
 
 function groundShadow(x,y,radius,height) {
   // Three stepped spans form a hard pixel shadow directly under the feet.
@@ -37,6 +37,7 @@ function drawMirrorWall(wall){
   ctx.restore();
 }
 function drawEnemy(e,now=t) {
+  if(e.type===rigPartType || rotationActor(e)){drawRigActor(e);return;}
   // Use stepped poses so windup, discharge, impact and destruction read at sprite resolution.
   function poseAxes(){
     screenAxes();
@@ -366,7 +367,7 @@ function drawChainGuides(target,arrow=a) {
     }
     ctx.strokeStyle=arrow===twinArrow?'#91efdfad':'#ffa59288';ctx.stroke();
     for(const e of standing){
-      if(e.pillar || (has(18) && !reflectsArrow(e)) || (e.type===carrierType && !arrow.visited?.has(e)) || !mirrorGuideHits(e,points,sweep,arrow))continue;
+      if(e.pillar || (has(18) && !reflectsArrow(e) && !e.part && !(boss?.type===tideBoss && e===boss)) || (e.type===carrierType && !arrow.visited?.has(e)) || !mirrorGuideHits(e,points,sweep,arrow))continue;
       const spot=e.type===regentType?regentCore(e):e;
       dial(spot.x,spot.y,e.type===regentType?.41:enemySize(e)*.48+(arrow===twinArrow?.21:.14),arrow===twinArrow?'#91efdf':'#ffa592');
     }
@@ -409,6 +410,7 @@ function drawMirrorReplay(echo){
 function paintCombat(effectTime) {
   beginArcadeFrame();
   if(roomTerrain.length)drawRoomTerrain();
+  if(rotationActor(boss))drawBossArena(boss);
   const wall=mirrorWallAt(t);
   if(wall)drawMirrorWall(wall);
   if(isFinalCore(boss) && boss.phase===3){
@@ -425,6 +427,18 @@ function paintCombat(effectTime) {
     ctx.lineWidth=1/pixelsPerUnit;ctx.setLineDash([.20,.14]);ctx.lineDashOffset=-t*.24;
     ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();ctx.stroke();
     ctx.restore();
+  }
+  if(wave===1 && encounter?.formation===8 && outerOpeningWave(n,encounter,silenceLevel)===outerFlankWave){
+    const from=waveReserve.length?{x:mirror?16-outerFlankBee[1]:outerFlankBee[1],y:outerFlankBee[2]}:
+      es.find(e=>e.flanking && e.hp>0);
+    if(from){
+      const exit=outerFlankExit(mirror),signal='#ffb579';
+      ctx.save();ctx.setLineDash([.20,.13]);ctx.lineDashOffset=-t;
+      line(from.x,from.y,exit.x,exit.y,signal,1.5/pixelsPerUnit);
+      ctx.setLineDash([]);ctx.translate(exit.x,exit.y);ctx.rotate(Math.atan2(exit.y-from.y,exit.x-from.x));
+      line(-.34,-.17,0,0,signal,2/pixelsPerUnit);line(-.34,.17,0,0,signal,2/pixelsPerUnit);ctx.restore();
+      dial(from.x,from.y,.55+.08*Math.sin(t*7),signal);
+    }
   }
   const central=centralSilence();
   if(central)drawSilenceField(central.x,central.y);

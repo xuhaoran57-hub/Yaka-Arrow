@@ -17,6 +17,8 @@ function validTrialDoor(row){
     (row.battle===null || (row.battle && Number.isFinite(row.battle.seconds) && row.battle.seconds>=0 &&
       count(row.battle.hurt) && typeof row.battle.won==='boolean' && typeof row.battle.reward==='string' &&
       (row.battle.recalls===undefined || ['active','passive','system'].every(k=>count(row.battle.recalls?.[k]))))) &&
+    (row.battle?.bossMechanic===undefined || (rotationBosses.some(spec=>spec.name===row.battle.bossMechanic?.name && spec.metric===row.battle.bossMechanic.action) && count(row.battle.bossMechanic.count))) &&
+    (row.battle?.recallWindows===undefined || validRecallWindows(row.battle.recallWindows)) &&
     (row.after===null || (row.after && count(row.after.hp) && count(row.after.crystals) && count(row.after.echoes) &&
       build(row.after.gained) && build(row.after.removed)));
 }
@@ -65,6 +67,9 @@ function recordTrialBattle(won,reward){
   if(!row)return;
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
   if(trialDraft.startedAt)row.battle.recalls={active:m.active,passive:m.passive,system:m.system??0};
+  if(m.recallWindows)row.battle.recallWindows=m.recallWindows;
+  const spec=rotationRoom(n);
+  if(spec)row.battle.bossMechanic={name:spec.name,action:spec.metric,count:m.bossMoves??0};
   if(!won)finishTrialDoor();
 }
 function finishTrialDoor(){

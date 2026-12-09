@@ -1,0 +1,311 @@
+// The numeric room and actor IDs are part of saved voyages.
+const firstRotationRoom=27,firstRotationType=19,rigPartType=27;
+const [crabBoss,ramBoss,craneBoss,tugBoss,scribeBoss,tideBoss,trainBoss,conductorBoss]=[19,20,21,22,23,24,25,26];
+const rotationBosses=[
+  {name:'双钳门卫',hp:60,at:[9,4],parts:[['lamp',10,2.3],['farClaw',10.9,5.4],['nearClaw',11.2,6.4]],metric:'双轴卸钳',
+   notes:['借背灯把箭送过钳轴，双圈亮起时松手。','伸钳侧交替，等两轴就位再收。']},
+  {name:'撞轨哨车',hp:60,at:[8,3],parts:[],metric:'诱撞缓冲墩',
+   notes:['站在车头与条纹墩之间，瞄线锁定后横移。','短冲后另有长冲，用第二次锁线诱撞。']},
+  {name:'落锤吊机',hp:64,at:[9,4],parts:[['hoist',5,2.4],['hook',5,3.45]],metric:'配重命中',
+   notes:['吊起哨箭，等箱影套住机座，收箭扫过方扣。','看轨道箭头，远轨会先停再折返。']},
+  {name:'并舷拖舰',hp:64,at:[8,3.75],parts:[['gun',5.6,4.8],['hive',10.4,4.8]],metric:'舷部停工',
+   notes:['拆左炮减轻弹幕，或拆右巢腾出走廊。','舰桥折向高桅船，两舷靠拢时可借蜂连打。']},
+  {name:'回声书记官',hp:64,at:[8,3.5],parts:[['reel',8,2]],metric:'回声击中读头',
+   notes:['把回程写过竖起的读头，然后离开自己的轨迹。','读头交替竖起，把下一条回程写到对侧。']},
+  {name:'引潮星仪',hp:64,at:[8,5],parts:[['probe',8,2.2],['lens',8,3.65]],metric:'透镜反潮',
+   notes:['借横流调整虚线，让回程先过透镜再穿球心。','透镜停靠后会折返，背风板后可等退潮。']},
+  {name:'断环列车',hp:100,at:[3,4],parts:[['wagon',3,5.8],['coupler',8,5.3]],metric:'截停列车',
+   notes:['踩亮道岔踏板，让下一辆车驶入检修支线。','先放机车通过，再踩板可把供电车留在近侧。','两车并线时，把回程拉过受电臂，车组会断电停车。']},
+  {name:'终曲指挥机',hp:100,at:[8,3.4],parts:[['leftHorn',5.7,4.65],['rightHorn',10.3,4.65]],metric:'回送广播',
+   notes:['去程触到张开的号角，灯环落入刻槽时松手。','跟随张口的领拍号角，侧移避开另一舷慢弹。','两次落拍都可应答，回送一次就能让指挥臂停摆。']}
+];
+function rotationRoom(room){return rotationBosses[room-firstRotationRoom];}
+function rotationActor(enemy){return enemy && rotationBosses[enemy.type-firstRotationType];}
+function drawBossRoster(voyageSeed){
+  return sectorPlans.map((plan,s)=>{
+    // Separate streams for the four draws. Combat, doors and rewards keep their own RNG.
+    let bits=voyageSeed^Math.imul(s+1,0x9e3779b9);
+    bits=Math.imul(bits^(bits>>>16),0x85ebca6b);
+    bits=Math.imul(bits^(bits>>>13),0xc2b2ae35);
+    const pick=((bits^(bits>>>16))>>>0)%3;
+    return pick?firstRotationRoom+2*s+pick-1:plan.bossRoom;
+  });
+}
+function validBossRoster(rooms,voyageSeed){
+  if(rooms==null)return true;
+  const expected=drawBossRoster(voyageSeed);
+  return Array.isArray(rooms) && rooms.length===expected.length && expected.every((room,i)=>rooms[i]===room);
+}
+function bossTitle(room){return rotationRoom(room)?.name??sectorPlans.find(plan=>plan.bossRoom===room)?.bossName;}
+function bossHint(room,phase=1){return rotationRoom(room)?.notes[phase-1]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[phase-1]??'';}
+function rigX(x){return mirror?16-x:x;}
+function rigPart(slot){return es.find(e=>e.part===slot);}
+function positionPart(slot,x,y,active=true){
+  const part=rigPart(slot);
+  part.x=rigX(x);part.y=y;part.hp=active?part.maxHp:0;
+  return part;
+}
+function setupRotationBoss(room){
+  const spec=rotationRoom(room),type=firstRotationType+room-firstRotationRoom;
+  const e=spawn(type,rigX(spec.at[0]),spec.at[1],.8,true);
+  e.boss=true;e.phase=1;e.hp=e.maxHp=spec.hp;boss=e;
+  for(const [slot,x,y] of spec.parts){
+    const part=spawn(rigPartType,rigX(x),y,.8,true);
+    part.part=slot;part.hp=part.maxHp=type===tugBoss?6:1;
+  }
+  if(type===trainBoss){rigPart('coupler').hp=0;rigPart('wagon').hp=0;}
+  newBossCycle(e,e.spawn);
+}
+function newBossCycle(e,start,phaseChange=false){
+  const round=phaseChange?0:(e.rig?.round??-1)+1;
+  const onPlate=e.rig?.onPlate;
+  e.rig={start,round};
+  if(e.type===trainBoss)e.rig.onPlate=onPlate??(dist(p,railPlate)<.65);
+  if(e.type===ramBoss)e.rig.origin={x:e.x,y:e.y};
+}
+function bossCue(e,msg){fx.push({x:e.x,y:e.y-.55,msg,end:t+.8});}
+function rewardBossMove(e,message,damage=0){
+  m.bossMoves=(m.bossMoves??0)+1;bossCue(e,message);sound.play('chord');
+  if(damage)loseEnemyHealth(e,damage);
+}
+function crossesTime(age,dt,at){return age>=at && age-dt<at;}
+function aimedVolley(source,count,spread,speed){source.angle=Math.atan2(p.y-source.y,p.x-source.x);volley(source,count,spread,speed);}
+function clampUnit(v){return Math.max(0,Math.min(1,v));}
+function ramp(v,lo,hi){return clampUnit((v-lo)/(hi-lo));}
+function fixedPoint(x,y){return {x:rigX(x),y};}
+function stepGateCrab(e,s,u,dt){
+  const side=e.phase===2 && s.round%2?-1:1,edge=x=>side>0?x:16-x;
+  e.x=rigX(edge(9));rigPart('lamp').x=rigX(edge(10));
+  const closing=u>=3.8 && u<4.45;
+  for(const [slot,x,y,delay,bit] of [['farClaw',10.9,5.4,.15,1],['nearClaw',11.2,6.4,.65,2]]){
+    const reach=ramp(u,delay,delay+.65)*(1-ramp(u,4.45,5.4));
+    const arm=positionPart(slot,edge(8.4+(x-8.4)*reach),4+(y-4)*reach,!s.unlatched && u<5.4 && !(s.stopped&bit));
+    if(closing && arm.hp>0 && Math.abs(p.x-arm.x)<.64 && p.y>=arm.y-.4)hurt();
+  }
+  if(s.round && crossesTime(u,dt,5.55))aimedVolley(e,3,.26,3.2);
+  if(u>=6.6)newBossCycle(e,t);
+}
+const trackBuffers=[[3,8.35],[13,8.35]];
+function stepRailRam(e,s,u,dt){
+  const probe=e.phase===2 && s.round%2===0,lock=.95,go=1.62,duration=probe?.44:1.6;
+  if(!s.aim || u<lock)s.aim={x:p.x,y:p.y};
+  if(u>=go && !s.stall){
+    const dx=s.aim.x-s.origin.x,dy=s.aim.y-s.origin.y,length=Math.hypot(dx,dy)||1;
+    const next={x:e.x+9*dt*dx/length,y:e.y+9*dt*dy/length};
+    e.angle=Math.atan2(dy,dx);
+    const buffered=!probe && trackBuffers.some(([x,y])=>{
+      const buffer=fixedPoint(x,y);return dist(buffer,e)>=.67 && segmentDistance(buffer,e,next)<.67;
+    });
+    e.x=Math.max(.8,Math.min(15.2,next.x));e.y=Math.max(.8,Math.min(9.2,next.y));
+    if(dist(e,p)<.70)hurt();
+    const wall=next.x!==e.x || next.y!==e.y;
+    if(buffered || wall || u>=go+duration){
+      s.backing=wall && !buffered;
+      s.stall=t+(buffered?2:probe?.55:.9);
+      if(buffered){e.breach=s.stall;rewardBossMove(e,'撞墩 · 飞轮外露');}
+    }
+  }
+  if(s.backing && t>=s.stall-.45)move(e,s.origin,2.3*dt);
+  if(s.stall && t>=s.stall)newBossCycle(e,t);
+}
+function stepCargoCrane(e,s,u,dt){
+  const reverse=e.phase===2 && s.round%2;
+  const x=reverse?11+2*ramp(u,0,1)-10*ramp(u,1.7,6.6):3+10*ramp(u,0,6.6);
+  const railY=reverse?1.65:2;
+  positionPart('hoist',x,railY);
+  const hook=positionPart('hook',x,railY+1.3,!s.drop && u<6.6);
+  if(!s.drop && u>=6.6)s.drop={x:hook.x,y:4,at:t};
+  if(s.drop && !s.landed && t>=s.drop.at+.65){
+    s.landed=true;const onBase=Math.abs(s.drop.x-e.x)<.95;
+    for(const bee of live().filter(f=>f.type===0 && dist(f,s.drop)<1.65))loseEnemyHealth(bee,8);
+    if(dist(p,s.drop)<1.25)hurt();
+    if(onBase){s.suppressed=true;rewardBossMove(e,'配重击中机座',6);}
+  }
+  if(e.rig!==s || e.hp<=0)return;
+  if(crossesTime(u,dt,1.0) && !live().some(f=>f.type===0))spawn(0,rigX(4),4.5,.8,true);
+  if(crossesTime(u,dt,7.5) && !s.suppressed)aimedVolley(e,5,.19,3.7);
+  if(u>=8.4)newBossCycle(e,t);
+}
+function stepTwinTug(e,s,u,dt){
+  const gap=e.phase===2?1.25+2.95*Math.sin(u*Math.PI/7)**2:2.4;
+  const gun=rigPart('gun'),hive=rigPart('hive');
+  gun.x=rigX(8-gap);hive.x=rigX(8+gap);e.x=rigX(e.phase===2?8-gap:8);
+  if(gun.hp>0 && (crossesTime(u,dt,1.3)||crossesTime(u,dt,4.6))){
+    gun.angle=Math.atan2(8-gun.y,rigX(u<3?4:11)-gun.x);volley(gun,5,.14,3.6);
+  }
+  if(hive.hp>0 && crossesTime(u,dt,2.3)){
+    const missing=2-es.filter(f=>f.tugBee && f.hp>0).length;
+    for(let i=0;i<missing;i++)spawn(0,hive.x+i*.4,hive.y+.4,.7,true).tugBee=true;
+  }
+  if(crossesTime(u,dt,5.75)){e.angle=Math.PI/2;volley(e,2,.85,4);}
+  if(u>=7)newBossCycle(e,t);
+}
+function readerStand(e){return fixedPoint(e.phase===2 && e.rig.round%2?5.6:10.4,5.2);}
+function stepEchoScribe(e,s,u,dt){
+  const head=readerStand(e);
+  move(e,u>=3.2?head:fixedPoint(8,3.5),4*dt);
+  if(crossesTime(u,dt,3.6) && e.nextPath){
+    const path=e.nextPath;delete e.nextPath;
+    e.replay={path,index:1,start:t+1,x:path[0].x,y:path[0].y,hit:false};
+  }
+  if(e.replay && t>=e.replay.start){
+    const echo=e.replay;
+    let travel=8*dt;
+    while(travel>0 && echo.index<echo.path.length){
+      const from={x:echo.x,y:echo.y},to=echo.path[echo.index],step=Math.min(travel,dist(echo,to));
+      const arrived=move(echo,to,step);travel-=step;
+      if(!echo.hit && segmentDistance(p,from,echo)<.43){echo.hit=true;hurt();}
+      if(segmentDistance(head,from,echo)<.55){
+        delete e.replay;e.breach=t+1.8;s.suppressed=true;rewardBossMove(e,'回声震停读头',5);break;
+      }
+      if(arrived)echo.index++;else break;
+    }
+    if(echo.index>=echo.path.length)delete e.replay;
+  }
+  if(e.rig!==s || e.hp<=0)return;
+  if(crossesTime(u,dt,5.0) && !s.suppressed)aimedVolley(e,3,.27,3.4);
+  if(u>=7.2 && !e.replay)newBossCycle(e,t);
+}
+function tideDirection(e){return (e.rig.round%2?-1:1)*(mirror?-1:1);}
+function tideFlow(e){
+  const s=e.rig,u=t-s.start;
+  return u>=1.2 && u<4.7?tideDirection(e)*(s.reversed?-1:1)*1.65:0;
+}
+function stepTideOrrery(e,s,u,dt){
+  const side=s.round%2?-1:1;
+  const path=e.phase===1?ramp(u,1,4.6):u<2.3?ramp(u,1,2.3):1-ramp(u,3,4.6);
+  positionPart('lens',8+side*(1-2*path),3.65);
+  const flow=tideFlow(e);
+  if(flow && !(p.y>6 && Math.abs(p.x-8)>4.6)){p.x+=flow*dt;constrainPilot(p);}
+  for(const arrow of [a,twinArrow])if(arrow?.state==='wait')arrow.x=deckPoint(arrow.x+flow*dt,arrow.y).x;
+  for(const b of shots)b.x+=flow*dt;
+  if(crossesTime(u,dt,1.55)||crossesTime(u,dt,3.5))aimedVolley(e,5,.23,2.6);
+  if(u>=6.5)newBossCycle(e,t);
+}
+const railPlate={x:8,y:7.55};
+function trainX(u){return u<5.6?2+12*ramp(u,0,5.6):14-12*ramp(u,5.6,8.8);}
+function stepSwitchTrain(e,s,u,dt){
+  const wagon=rigPart('wagon'),joint=rigPart('coupler'),plate=dist(p,railPlate)<.65;
+  if(plate && !s.onPlate && !s.divert && u<4.25){
+    s.divert=u<=2.05?'engine':e.phase>=2?'wagon':null;
+    if(s.divert)bossCue(e,s.divert==='engine'?'机车进支线':'供电车进支线');
+  }
+  s.onPlate=plate;
+  const cut=s.powerCut!==undefined,unpowered=cut && u<s.powerCut+2;
+  const clock=cut?u-Math.min(2,u-s.powerCut):u;
+  function drive(body,age,diverted){
+    const stop=diverted?2*ramp(age,2.05,4.05):0;
+    body.x=rigX(trainX(Math.max(0,age-stop)));
+    body.y=diverted?4+1.65*(ramp(age,1.55,2.05)-ramp(age,4.05,4.7)):4;
+  }
+  drive(e,clock,s.divert==='engine');
+  if(e.phase>=2){wagon.hp=1;drive(wagon,clock-2.2,s.divert==='wagon');}
+  const stoppedAt=s.divert==='engine'?2.05:4.25;
+  if(s.divert && crossesTime(u,dt,stoppedAt)){
+    if(s.divert==='engine')e.breach=t+2;
+    rewardBossMove(e,s.divert==='engine'?'机车停靠 · 腹甲打开':'供电车停靠');
+  }
+  if(e.phase===3 && clock>=5.5 && clock<7.4){
+    wagon.x=e.x+(mirror?-1:1)*1.0;wagon.y=e.y+1.65;
+    joint.hp=cut?0:1;joint.x=(e.x+wagon.x)/2;joint.y=(e.y+wagon.y)/2;
+  }else joint.hp=0;
+  if(!unpowered && ((dist(e,p)<.7) || (wagon.hp>0 && dist(wagon,p)<.65)))hurt();
+  if(crossesTime(u,dt,5.1) && !s.powerCut)aimedVolley(e,3,.25,3.5);
+  if(clock>=9.2)newBossCycle(e,t);
+}
+function singingHorn(e,u){
+  const second=e.phase===3 && u>=3.3;
+  const right=(e.phase>=2 && e.rig.round%2===1)!==second;
+  return right?'rightHorn':'leftHorn';
+}
+function musicBeat(e){const u=t-e.rig.start;return e.phase===3 && u>=3.3?u-3.3:u;}
+function stepFinalConductor(e,s,u,dt){
+  const phrases=e.phase===3?2:1;
+  for(let i=0;i<phrases;i++){
+    if(crossesTime(u,dt,3.15+3.3*i) && !s.answered){
+      const horn=rigPart(singingHorn(e,u));
+      horn.angle=Math.atan2(p.y-horn.y,p.x-horn.x);
+      for(const side of [-1,1]){horn.angle+=side*.50;volley(horn,3,.14,3.8);horn.angle-=side*.50;}
+    }
+  }
+  if(e.phase>=2 && crossesTime(u,dt,1.05)){
+    const other=rigPart(singingHorn(e,u)==='leftHorn'?'rightHorn':'leftHorn');
+    aimedVolley(other,1,0,3.0);
+  }
+  if(u>=3.3*phrases+1.65)newBossCycle(e,t);
+}
+const bossPatterns=[stepGateCrab,stepRailRam,stepCargoCrane,stepTwinTug,stepEchoScribe,stepTideOrrery,stepSwitchTrain,stepFinalConductor];
+function stepRotationBoss(e,dt){
+  if(t<e.spawn || e.shieldUntil>t)return;
+  const s=e.rig,u=t-s.start;
+  bossPatterns[e.type-firstRotationType](e,s,u,dt);
+  if(e.hp<=0 || e.rig!==s)return;
+  if(silenceLevel>=8 && s.round%4===3 && crossesTime(u,dt,.3)){e.action='回声齐射';e.charge=true;e.interruptible=true;e.until=t+1;}
+  if(e.charge && t>=e.until){aimedVolley(e,5,.3,4.5);e.charge=false;}
+}
+function changeRotationPhase(e){
+  delete e.nextPath;delete e.replay;delete e.breach;
+  for(const f of [a,twinArrow])if(f){delete f.mirrorTrace;delete f.lensCycle;delete f.hornBeat;delete f.clawMask;}
+  for(const [slot,x,y] of rotationActor(e).parts){
+    const part=positionPart(slot,x,y,slot!=='coupler' && (slot!=='wagon'||e.phase>=2));
+    delete part.defeatedAt;part.knot=0;
+  }
+  newBossCycle(e,e.shieldUntil,true);
+}
+function bossOutboundContact(e,arrow){
+  if(boss?.type===conductorBoss && !(boss.shieldUntil>t) && !boss.rig.answered && e.part===singingHorn(boss,t-boss.rig.start)){
+    const u=musicBeat(boss);
+    if(u>=0 && u<3.15)arrow.hornBeat=boss.rig.start+(boss.phase===3 && t-boss.rig.start>=3.3?3.3:0);
+  }
+}
+function answerBossBeat(flights){
+  if(boss?.type!==conductorBoss || boss.shieldUntil>t || boss.rig.answered)return;
+  const u=musicBeat(boss),stamp=boss.rig.start+(boss.phase===3 && t-boss.rig.start>=3.3?3.3:0);
+  if(u>=2.15 && u<3.15 && flights.some(f=>f.hornBeat===stamp)){
+    boss.rig.answered=true;boss.breach=t+2;rewardBossMove(boss,'回送 · 音浪取消',5);
+  }
+}
+function bossReturnContact(e,arrow){
+  const b=boss;if(!rotationActor(b) || b.shieldUntil>t || b.hp<=0)return;
+  const s=b.rig,u=t-s.start;
+  if(b.type===crabBoss && ['farClaw','nearClaw'].includes(e.part) && u>=.8 && u<4.45){
+    const bit=e.part==='farClaw'?1:2;s.stopped=(s.stopped??0)|bit;
+    if(a.clawCycle!==s.start){a.clawCycle=s.start;a.clawMask=0;}
+    a.clawMask|=bit;e.hp=0;
+    if(a.clawMask===3 && !s.unlatched){s.unlatched=true;b.breach=t+2;rewardBossMove(b,'卸钳 · 电池外露');}
+  }else if(b.type===craneBoss && e.part==='hook' && !s.drop && u<6.6){
+    s.drop={x:e.x,y:4,at:t};e.hp=0;sound.play('warn');
+  }else if(b.type===tideBoss && e.part==='lens'){
+    arrow.lensCycle=s.start;
+  }else if(b.type===tideBoss && e===b && arrow.lensCycle===s.start && !s.reversed && tideFlow(b)){
+    s.reversed=true;for(const shot of shots){shot.angle=tideDirection(b)>0?Math.PI:0;shot.speed=7;}
+    rewardBossMove(b,'反潮',5);
+  }else if(b.type===trainBoss && e.part==='coupler' && !s.powerCut){
+    s.powerCut=u;b.breach=t+2;rewardBossMove(b,'断电停靠',4);
+  }
+}
+function inertRigPart(e){return e.type===rigPartType && e.part!=='gun' && e.part!=='hive';}
+
+// Every moving attachment has a stable enemy index, including while retracted or destroyed.
+function validRotationBattle(data,battle){
+  const spec=rotationRoom(data.room),foes=battle.enemies;
+  if(!spec)return foes.every(e=>e.type<firstRotationType && e.part===undefined && e.rig===undefined);
+  const type=firstRotationType+data.room-firstRotationRoom,leaders=foes.filter(e=>e.boss),e=leaders[0];
+  const point=v=>v && Number.isFinite(v.x) && Number.isFinite(v.y) && v.x>=0 && v.x<=16 && v.y>=0 && v.y<=10;
+  const time=value=>Number.isFinite(value) && value>=0;
+  if(leaders.length!==1 || e.type!==type || e.maxHp!==spec.hp || e.hp<=0 || e.hp>e.maxHp ||
+    e.phase!==(e.hp>e.maxHp*.5?1:spec.notes.length===3 && e.hp<=e.maxHp*.3?3:2) ||
+    !point(e) || !e.rig || !time(e.rig.start) || e.rig.start>data.time+1.5+1e-8 ||
+    !Number.isSafeInteger(e.rig.round) || e.rig.round<0 || battle.wave!==1 || battle.mirror!==roomMirrored(data.seed,data.room))return false;
+  const parts=foes.filter(f=>f.type===rigPartType);
+  if(parts.length!==spec.parts.length || !spec.parts.every(([slot])=>parts.some(f=>f.part===slot && point(f) &&
+    f.maxHp===(type===tugBoss?6:1) && f.hp<=f.maxHp)))return false;
+  if(foes.some(f=>f!==e && f.type!==rigPartType && (f.type!==0 || !(f.silenceWing || type===craneBoss || type===tugBoss))))return false;
+  const s=e.rig;
+  if(type===ramBoss && (!point(s.origin) || (s.aim!==undefined && !point(s.aim))))return false;
+  if(s.drop!==undefined && (type!==craneBoss || !point(s.drop) || !time(s.drop.at)))return false;
+  if(s.divert!=null && (type!==trainBoss || !['engine','wagon'].includes(s.divert)))return false;
+  if([s.powerCut,s.stall,e.shieldUntil].some(v=>v!==undefined && !time(v)))return false;
+  if(s.stopped!==undefined && (!Number.isInteger(s.stopped) || s.stopped<0 || s.stopped>3))return false;
+  return [s.answered,s.unlatched,s.suppressed,s.reversed,s.onPlate,s.landed,s.backing].every(v=>v===undefined || typeof v==='boolean');
+}

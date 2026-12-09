@@ -4,7 +4,7 @@ function showArrowForms(){
   const type=voyageArrow;
   const actions=arrowForms[type].map((form,i)=>{
     const known=knowsArrowForm(type,i);
-    const status=voyageForm===i?'已装备':known?'装备':i===1?'用此箭击破任一首领解锁':'用此箭击破终局核心解锁';
+    const status=voyageForm===i?'已装备':known?'装备':i===1?'用此箭击破任一首领解锁':'用此箭击破终局首领解锁';
     return [form.name+' · '+status+'　'+form.description,()=>{
       if(phase!=='smith' || voyageArrow!==type || !knowsArrowForm(type,i))return;
       voyageForm=i;updateRoomHud();writeVoyage();closeBaseFacility();
@@ -19,7 +19,7 @@ function showSilenceSettings(){
   const limit=unlockedSilence(),select=document.createElement('select'),label=document.createElement('label');
   for(let i=0;i<=Math.max(limit,silenceLevel);i++)select.add(new Option(i?'静默 '+i+' 级':'常规航次',String(i)));
   select.value=String(silenceLevel);select.id='silence-level';
-  panel(limit?'静默等级 · 各级条件累积生效，击破终局核心可解锁下一级。':'击破终局的静默核心后，可从静默 1 级开始挑战。',[
+  panel(limit?'静默等级 · 各级条件累积生效，击破终局首领可解锁下一级。':'击破终局首领后，可从静默 1 级开始挑战。',[
     ['应用到本次出航',()=>{
       const value=Number(select.value);
       if(phase!=='mirror' || !validSilence(value) || (value!==silenceLevel && value>unlockedSilence()))return;
@@ -78,7 +78,7 @@ function recoverJournalArchive(entries){
   recoverArchive(null,[],knowsSilentArrow()?4:knowsHeavyArrow()?2:knowsTwinArrow()?1:0);
   for(const entry of entries){
     if(entry.comparison || !entry.trails.length)continue;
-    const s=entry.trails.length-1,map=generateChart(entry.seed,s,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0);
+    const s=entry.trails.length-1,map=generateChart(entry.seed,s,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster);
     const cleared=s+Number(entry.won && map.boss!=null && entry.trails[s].at(-1)===map.boss);
     recoverArchive(entry.arrow,entry.owned,cleared,entry.logs,entry.silenceLevel??0);
     if(entry.stats?.longest>=12)discover('achievement/chain');
@@ -97,13 +97,13 @@ function renderArchive(entries){
   document.getElementById('story-count').textContent='航站拾遗 · '+known.length+' / '+stories.length;
   for(const [,name,copy] of known)archiveRow(storyHost,name,copy);
   const codex={
-    enemy:labels.map((name,i)=>['enemy/'+i,name,enemyNotes[i]]),
+    enemy:labels.slice(0,rigPartType).map((name,i)=>['enemy/'+i,name,enemyNotes[i]??rotationBosses[i-firstRotationType]?.notes[0]]),
     module:moduleCatalog.map(c=>['module/'+c.id,c.name,qualityNames[c.quality]+' · '+c.description]),
     arrow:Object.entries(arrowTypes).map(([name,a])=>{
       const forms=arrowForms[name].filter((f,i)=>i && knowsArrowForm(name,i)).map(f=>f.name);
       return ['arrow/'+name,name+'箭',a.description+(forms.length?' 已开放形态：'+forms.join('、')+'。':'')];
     }),
-    phase:phaseNotes.flatMap((notes,s)=>notes.map((note,i)=>['phase/'+s+'/'+(i+1),sectorPlans[s].bossName+' · 第 '+(i+1)+' 阶段',note]))
+    phase:phaseNotes.flatMap((notes,s)=>notes.map((note,i)=>['phase/'+s+'/'+(i+1),sectorPlans[s].bossName+' · 第 '+(i+1)+' 阶段',note])).concat(rotationBosses.flatMap((spec,j)=>spec.notes.map((note,i)=>['boss-phase/'+(firstRotationType+j)+'/'+(i+1),spec.name+' · 第 '+(i+1)+' 阶段',note])))
   };
   const select=document.getElementById('codex-kind'),list=document.getElementById('archive-codex');
   select.onchange=()=>{

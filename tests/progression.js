@@ -54,7 +54,7 @@ function runProgressionRegressions(){
     equal(readMeta().journal[0].silenceLevel,level,'战报保存实际难度');
     equal(unlockedSilence(),Math.min(20,level+1),'逐级解锁');
   }
-  newRun(5);
+  newRun(22); // This seed draws all four original bosses.
   if(!archiveEnabled){
     equal(silenceLevel,0,'固定试玩使用常规难度');
     check(!discover('ending') && !archiveFacts.size,'固定试玩和对照不收录档案');
@@ -147,7 +147,7 @@ function runProgressionRegressions(){
   check(document.getElementById('archive-stories').children.length===14 && document.getElementById('archive-stories').textContent.includes(trueEnding[1]) && readMeta().journal.length===12,'十二趟战报之外，十四段拾遗均可阅读');
   const oldFacts=[...archiveFacts].sort();archiveFacts.clear();loadArchive();
   equal([...archiveFacts].sort(),oldFacts,'永久档案可从浏览器存储完整重建');
-  newRun(5);selectLevel(20);enter(hallDoors[0]);
+  newRun(22);selectLevel(20);enter(hallDoors[0]);
   check(centralSilence() && inSilenceField({x:8,y:5}),'普通战斗的中央静默场');
   save();check(navigationHint.textContent.includes('静默圈'),'重读普通舱后仍能看到静默圈的提示');
   const pilot=p.hp;hurt();equal([p.hp,inv],[pilot-1,t+.7],'受击保护时长');

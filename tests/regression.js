@@ -302,6 +302,39 @@ function runCombatRegressions() {
       equal(trialDraft.startedAt,undefined,'早期存档不补造开局时间');
     });
 
+    check('收箭机会按发射去重，松手即时复核，直接命中跨存档结算',()=>{
+      if(trialMode!=='random')return;
+      launchVoyage();t=1;es=[];p.x=8;p.y=9;
+      spawn(0,8,7.8,0,true);spawn(2,8,5.4,0,true);
+      const goal=spawn(2,11,3,0,true);
+      input(' ',true);Object.assign(a,{x:8,y:3,first:false,hops:1,energy:1,goal});
+      sampleFlightWindows();observeRecallWindow([a]);
+      const both={any:1,near:1,multi:1},zero={any:0,near:0,multi:0};
+      writeVoyage();const outgoing=readVoyage(),id=voyageId;
+      const progress=()=>randomTrialSample().runs.find(r=>r.id===id).doors[0];
+      equal([progress().battle,progress().recallWindows.casts,progress().recallWindows.offered],[null,1,both],'途中 JSON 含本舱，窗口去重');
+      input(' ',false,undefined,false);equal(m.recallWindows.taken,zero,'系统召回排除');
+      restoreVoyage(savedSlot(outgoing.raw));es[0].x=13;es[1].x=13;input(' ',false);
+      equal(m.recallWindows.taken,zero,'错过窗口再松手单列为未使用');
+      restoreVoyage(savedSlot(outgoing.raw));input(' ',false);
+      equal(m.recallWindows.taken,both,'一个时机可同时解围和双穿');
+      tickUntil(()=>a.firstWindowHit,'回程先扫到炮台');writeVoyage();const returning=readVoyage();
+      equal(m.recallWindows.hit,zero,'只命中远处一台还没有兑现');
+      es[0].x=13;tickUntil(arrowsHome,'追兵离开回程线');equal(m.recallWindows.hit,zero,'预览命中和实际伤害分开');
+      equal(restoreVoyage(savedSlot(returning.raw)),true,'回程可以中途续玩');
+      tickUntil(arrowsHome,'续玩后扫到追兵');equal(m.recallWindows.hit,both,'同一发命中两类窗口各一次');
+      for(const e of es)e.hp=0;tick(simulationStep);
+      equal([progress().battle.won,progress().recallWindows.hit],[true,both],'结算将同一舱的采样写回原行');
+      launchVoyage();t=1;es=[];p.x=8;p.y=9;voyageArrow='双生';twinArrow={...p,state:'hand'};
+      spawn(1,8,7.8,0,true);const far=spawn(2,12,3,0,true);
+      input(' ',true);
+      for(const shaft of [a,twinArrow])Object.assign(shaft,{x:8,y:3,first:false,hops:1,energy:1,goal:far});
+      input(' ',false);tickUntil(arrowsHome,'两支箭先后扫过同一追兵');
+      const nearOnly={any:1,near:1,multi:0};
+      equal([m.recallWindows.casts,m.recallWindows.offered,m.recallWindows.taken,m.recallWindows.hit],
+        [1,nearOnly,nearOnly,nearOnly],'双生合算一次，同一目标受击两次不能算双穿');
+    });
+
     check('随机试玩随存档更新 JSON，结算一次下载一份，可以关闭',()=>{
       if(trialMode!=='random'){equal(sampleJsonOption.parentElement.hidden,true,'其他入口隐藏试玩开关');return;}
       const download=downloadReportText,files=[];
@@ -1108,7 +1141,7 @@ function runCombatRegressions() {
       ];
       for(const fixture of fixtures){
         newRun(fixture.seed);
-        roomVersion=0;chart=voyageChart(0);rewardHistory=newRewardHistory();
+        roomVersion=0;bossRoster=null;chart=voyageChart(0);rewardHistory=newRewardHistory();
         hallDoors[0].button.click();arrive();
         voyagePoolVersion=2;threatVersion=0; // Published 53-card routes and their original reward odds.
         for(const [step,pick] of fixture.picks.entries()){
@@ -1532,7 +1565,7 @@ function runCombatRegressions() {
       }
     });
     check('跃标试玩种子经正常舱门取得两张牌，进首领战首次触发',()=>{
-      newRun(29);hallDoors[0].button.click();arrive();
+      authoredBossRun(29);hallDoors[0].button.click();arrive();
       if(trialMode!=='recall'){voyagePoolVersion=2;threatVersion=0;}
       equal([voyagePoolVersion,threatVersion],[2,0],'固定试玩沿用已发布的出牌与战斗规则');
       const path=[0,1,3,6,8,10,11],picks=[0,'shop',3,46,'shop',47];
@@ -1683,7 +1716,7 @@ function runCombatRegressions() {
     check('旧航次穿门与母舰战斗原位续玩，新航次采用八层船坞',()=>{
       newRun(runSeed);
       function loadOldSlot(){
-        const data=captureVoyage();delete data.dockLayout;
+        const data=captureVoyage();delete data.dockLayout;delete data.bossRoster;
         localStorage.setItem(voyageKey,JSON.stringify(data));
         const old=readVoyage();equal(old.state,'ready','无航图版本号的旧档可读');
         restoreVoyage(old);return old;
@@ -1955,7 +1988,7 @@ function runCombatRegressions() {
 
     function boardShipyard(s,arrow='标准',build=[],legacy=false){
       newRun(s);voyageArrow=arrow;
-      if(legacy)roomVersion=0;
+      if(legacy){roomVersion=0;bossRoster=null;}
       if(arrow==='静默' || arrow==='共振')voyagePoolVersion=currentPoolVersion;
       completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
       owned=[...build];route=[chart.start];nodeId=chart.start;
@@ -2674,7 +2707,7 @@ function runCombatRegressions() {
       }
       try{
         clearVictory();newRun(runSeed);instruments['smith-open'].click();
-        equal([phase,smithButton('重鸣').disabled,smithButton('重鸣').textContent.includes('蜂群母舰')],['smith',true,true],'第一次出航能看到解锁条件');panelButtons().at(-1).click();
+        equal([phase,smithButton('重鸣').disabled,smithButton('重鸣').textContent.includes('击破船坞首领')],['smith',true,true],'第一次出航能看到解锁条件');panelButtons().at(-1).click();
         enterCarrierTrial(runSeed,[0,3,22,26]);loadOld(readVoyage());
         equal([voyageArrow,knowsHeavyArrow()],['标准',false],'战斗中的旧母舰未达成解锁');
         const wallet=meta.echoes;flyDockBattle();const receipt=readVoyage();
@@ -2911,7 +2944,7 @@ function runCombatRegressions() {
       function clear(){outerVictory=carrierVictory=false;localStorage.removeItem(twinArrowKey);localStorage.removeItem(heavyArrowKey);}
       try{
         clear();newRun(runSeed);instruments['smith-open'].click();
-        equal([smithButton('双生').disabled,smithButton('双生').textContent.includes('裂刃守卫')],[true,true],'出航前显示外环解锁条件');
+        equal([smithButton('双生').disabled,smithButton('双生').textContent.includes('击破外环首领')],[true,true],'出航前显示外环解锁条件');
         panelButtons().at(-1).click();route=chartRoutes(chart)[0].slice(0,-1);enterNode(chart.boss);
         restoreVoyage(readVoyage());equal(knowsTwinArrow(),false,'守卫战斗中不能补记');
         flyDockBattle();
@@ -3240,7 +3273,7 @@ function runCombatRegressions() {
       newRun(runSeed);syncClock();
       const first=clearRun();
       equal([sector,completedRoutes[0].length,route.length,readVoyage().state],[1,7,8,'empty'],'经过七个外环节点和八个船坞节点');
-      equal(document.querySelector('#panel').textContent.includes('蜂群母舰已击破'),true,'母舰锚地返航');
+      equal(document.querySelector('#panel').textContent.includes(bossTitle(chart.nodes[chart.boss].room)+'已击破'),true,'母舰锚地返航');
       panelButtons()[1].click();syncClock();
       equal([seed,phase,doorway.kind,route.length,owned.length,crystals],[runSeed,'hub','base',0,0,0],'同种子重开');
       equal(clearRun(),first,'同种子重开后的航线、门牌与奖励一致');

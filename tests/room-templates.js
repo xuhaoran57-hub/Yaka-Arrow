@@ -1,8 +1,8 @@
 function runRoomTemplateRegressions(){
   function check(value,message){if(!value)throw Error(message);}
   function near(actual,expected,message){check(Math.abs(actual-expected)<1e-6,message+' ('+actual+' / '+expected+')');}
-  const samples=[new Map(),new Map(),new Map()],elites=new Map(),events=new Map(),plates=new Map();
-  for(let i=0;i<220;i++){
+  const samples=[new Map(),new Map(),new Map()],elites=new Map(),events=new Map(),plates=new Map(),flanks=new Map(),crossfires=new Map();
+  for(let i=0;i<400;i++){
     const sampleSeed=Math.imul(i,0x9e3779b1)>>>0;
     for(let s=0;s<3;s++){
       const map=generateChart(sampleSeed,s,2,2,1),original=generateChart(sampleSeed,s);
@@ -13,6 +13,9 @@ function runRoomTemplateRegressions(){
         if(node.event?.formation!==undefined)events.set(node.event.kind,sample);
         if(node.formation===undefined)continue;
         samples[s].set(node.formation+','+node.terrain,sample);
+        const opening=outerOpeningWave(node.room,{...node,threat:threatFor(node,sampleSeed,s,1)},0,trialBuild);
+        if(opening===outerFlankWave)flanks.set(roomMirrored(sampleSeed,node.room),sample);
+        if(opening===crossfireWave)crossfires.set(roomMirrored(sampleSeed,node.room)+','+node.terrain,sample);
         if(node.type==='elite')elites.set(node.affix,sample);
         if(s===0 && node.terrain===1 && node.type==='battle' && !threatFor(node,sampleSeed,s,1)){
           const mirrored=roomMirrored(sampleSeed,node.room);
@@ -21,8 +24,9 @@ function runRoomTemplateRegressions(){
       }
     }
   }
-  function board(sample){
+  function board(sample,build){
     newRun(sample.seed);
+    if(build && trialMode==='random')trialDraft.build=build;
     completedRoutes=Array.from({length:sample.sector},(_,s)=>chartRoutes(voyageChart(s))[0]);
     sector=sample.sector;chart=voyageChart(sector);
     const node=chart.nodes[sample.id],path=chartRoutes(chart).find(trail=>trail.includes(node.id));
@@ -45,7 +49,7 @@ function runRoomTemplateRegressions(){
     for(const sample of cases.values()){
       const node=board(sample),title=nodeTitle(node);
       check(n===templateRoomStart+s && title===activeRoomTitle() && encounterHint().includes(sectorTerrains[s][node.terrain][0]),'编队名称和战术提示');
-      const spawnPlan=planWave(n,0,encounter.density,mirror,false,node.formation);
+      const spawnPlan=planWave(n,0,encounter.density,mirror,false,node.formation,outerOpeningWave(n,encounter,silenceLevel));
       const fighters=es.filter(e=>!e.relayPost),posts=es.filter(e=>e.relayPost);
       check(spawnPlan.opening.every(([type,x,y],i)=>fighters[i].type===type && fighters[i].x===(mirror?16-x:x) && fighters[i].y===y),'首波站位与门后编队一致');
       check(posts.length===roomTerrain.filter(e=>e.kind==='relay').length,'中继桩数量');
@@ -60,7 +64,90 @@ function runRoomTemplateRegressions(){
     }
   }
   check(elites.size===5 && events.size===2 && plates.size===2,'五词缀、伏击、救援、双向弹射均可生成');
+  check(flanks.size===2,'左右侧舷均可经普通舱门进入');
+  for(const sample of flanks.values()){
+    board(sample);
+    check(pendingOuterOpening()===outerFlankWave && es.filter(e=>!e.relayPost).length===4,'一只开场蜂延后');
+    checkpoint();
+    const x=mirror?16-outerFlankBee[1]:outerFlankBee[1],y=outerFlankBee[2];
+    t=1;p.x=x;p.y=y;loseEnemyHealth(live().find(e=>!e.relayPost),99);tick(simulationStep);
+    const id=es.findIndex(e=>e.flanking),bee=es[id];
+    check(!waveReserve.length && bee.x===x && bee.y===y && bee.spawn>t+.79,'首个击破后，已标出的舷门原地预警');
+    checkpoint();
+    for(let i=0;i<120;i++)tick(simulationStep);
+    near(es[id].x,x,'预警期间可以先走开');p.x=8;p.y=9;
+    for(let i=0;i<250;i++)tick(simulationStep);
+    const crossing=checkpoint(),exit=outerFlankExit(mirror);
+    check(es[id].flanking && dist(es[id],exit)<dist({x,y},exit),'侦察蜂沿预告路线横切');
+    for(let i=0;i<48;i++)tick(simulationStep);
+    const expected={x:es[id].x,y:es[id].y};localStorage.setItem(voyageKey,crossing.raw);restoreVoyage(readVoyage());
+    for(let i=0;i<48;i++)tick(simulationStep);
+    near(es[id].x,expected.x,'横切续档 X');near(es[id].y,expected.y,'横切续档 Y');
+    for(let i=0;i<250;i++)tick(simulationStep);
+    check(!es[id].flanking && es.filter(e=>!e.relayPost).length===5,'横切结束转入普通追击，整波不增员');
+  }
   for(const sample of events.values()){board(sample);checkpoint();}
+  check(crossfires.size===12,'交叉火力覆盖六种地形及左右镜像');
+  for(const sample of crossfires.values()){
+    board(sample);const guns=es.filter(e=>e.type===2),opening=checkpoint();
+    check(pendingOuterOpening()===crossfireWave && guns.length===2 && es.filter(e=>!e.relayPost).length===3,'双炮和铁卫先入场');
+    const bad=JSON.parse(opening.raw);bad.battle.reserve.reverse();check(!validVoyage(bad),'拒绝错位的双蜂队列');
+    t=1;loseEnemyHealth(es.find(e=>e.type===1),99);tick(simulationStep);
+    check(pendingOuterOpening()===crossfireWave,'只击破前卫不会提前放出双蜂');
+    loseEnemyHealth(es.find(e=>e.type===2),1);tick(simulationStep);
+    const ids=es.map((e,i)=>e.crossfireLane===undefined?-1:i).filter(i=>i>=0);
+    check(ids.length===2 && !waveReserve.length && es.filter(e=>!e.relayPost).length===5,'炮台中弹即调入原有的两只蜂');
+    for(const [lane,id] of ids.entries()){
+      const e=es[id],[,x,y]=crossfireWave.reserve[lane];
+      check(e.type===0 && e.hp===2 && e.spawn>t && e.x===(mirror?16-x:x) && e.y===y,'镜像入场点和基础血量');
+    }
+    const staging=checkpoint(),invalid=JSON.parse(staging.raw);invalid.battle.enemies[ids[0]].crossfireLane=2;
+    check(!validVoyage(invalid),'拒绝不存在的横穿路线');
+    while(t<es[ids[0]].spawn+1.25)tick(simulationStep);
+    const departure=ids.map(id=>({x:es[id].x,y:es[id].y}));
+    for(let i=0;i<120;i++)tick(simulationStep);
+    const crossing=checkpoint();
+    for(const [lane,id] of ids.entries()){
+      const e=es[id],to=crossfireExit(lane,mirror);
+      check(e.crossfireLane===lane && dist(e,to)<dist(departure[lane],to)-.1,'两蜂沿对应路线向中线飞行');
+    }
+    for(let i=0;i<48;i++)tick(simulationStep);
+    const expected=ids.map(id=>({x:es[id].x,y:es[id].y}));
+    localStorage.setItem(voyageKey,crossing.raw);restoreVoyage(readVoyage());
+    for(let i=0;i<48;i++)tick(simulationStep);
+    ids.forEach((id,lane)=>near(dist(es[id],expected[lane]),0,'两条路线均可从战斗中途重放'));
+    for(let i=0;i<1920 && ids.some(id=>es[id].crossfireLane!==undefined);i++)tick(simulationStep);
+    check(ids.every(id=>es[id].crossfireLane===undefined),'双蜂能越过地形，恢复普通追击');
+    for(const e of es)if(!e.relayPost)e.hp=0;
+    tick(simulationStep);
+    check(wave===2 && !waveReserve.length && !es.some(e=>e.hp>0 && e.crossfireLane!==undefined),'双蜂只在首波出现一次');
+  }
+  for(const sample of [crossfires.get('false,0'),crossfires.get('true,0')]){
+    board(sample);grant(0);
+    const sideKey=mirror?'a':'d',goalX=mirror?2.45:13.55;
+    let bees,flight,visibleAt=null;
+    for(let step=0;step<1440 && !flight;step++){
+      if(step%6===0){
+        input(sideKey,Math.abs(goalX-p.x)>.12);
+        if(arrowsHome() && live().some(e=>!e.prism))input(' ',true);
+        bees=es.filter(e=>e.crossfireLane!==undefined);
+        const safe=live().every(e=>![0,1,3,4].includes(e.type) || dist(e,p)>2);
+        const both=bees.length===2 && bees.every(e=>e.hp>0 && t>=e.spawn && mirrorGuideHits(e,[a,p],recallRadius(),a));
+        if(a.state==='out' && a.hops>0 && a.goal && safe && both)visibleAt??=t;
+        else visibleAt=null;
+        if(visibleAt!==null && t-visibleAt>=.17){flight=a;input(' ',false);}
+      }
+      tick(simulationStep);
+    }
+    check(flight?.deliberate,'横移至炮台一侧即可在安全距离看见双圈，连跳中松手');
+    for(let i=0;i<240 && a.state==='back';i++)tick(simulationStep);
+    check(!m.hurt && bees.every(e=>e.hp<=0 && flight.hit.has(e)),'同一支回程箭实际击破两只侦察蜂');
+    if(trialMode==='random')check(m.recallWindows.hit.multi===1 && !m.recallWindows.taken.near,'纯进攻松手计入双穿');
+  }
+  if(trialMode==='random'){
+    board(crossfires.values().next().value,'2026-12-09.1');checkpoint();
+    check(!waveReserve.length && es.filter(e=>!e.relayPost).length===5 && !!m.recallWindows,'上一批航次保留原编队及逐舱采样');
+  }
   for(const [affix,sample] of elites){
     board(sample);t=1;
     const source=es.find(e=>e.elite===affix);check(source,'精英和门牌一致');
@@ -155,7 +242,7 @@ function runRoomTemplateRegressions(){
     }
   }
   const sample=samples[0].get('0,0');
-  newRun(sample.seed);roomVersion=0;chart=voyageChart(0);
+  newRun(sample.seed);roomVersion=0;bossRoster=null;chart=voyageChart(0);
   const path=chartRoutes(chart).find(trail=>trail.includes(sample.id)),oldRoom=chart.nodes[sample.id].room;
   route=path.slice(0,path.indexOf(sample.id));enterNode(sample.id);
   const legacy=JSON.parse(readVoyage().raw);delete legacy.roomVersion;

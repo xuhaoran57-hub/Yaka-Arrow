@@ -121,13 +121,34 @@ const waves=[
   ]
 ];
 
+const rotationWaves=[{opening:[]}];
 function roomWaves(room,formation){
+  if(rotationRoom(room))return rotationWaves;
   return room<templateRoomStart?waves[room]:sectorFormations[room-templateRoomStart][formation].waves;
 }
 function roomMirrored(seed,room){
   return room>0 && room!==2 && ((Math.imul(seed^(room*2654435761),1597334677)>>>0)%65536)<32768;
 }
-function planWave(room,index,cleared,mirrored=false,escortBerth=false,formation){
+// One opening scout enters from the marked side hatch after the first defeat.
+const outerFlankBee=[0,12.6,5.6];
+const outerFlankWave={reserve:[outerFlankBee]};
+function outerFlankExit(mirrored){return {x:mirrored?1.6:14.4,y:8.2};}
+// Crossfire keeps its guard and two guns. The original two scouts cross midfield abreast.
+const crossfireWave={
+  opening:[[1,7.2,4.9],[2,9.8,2.4],[2,12.1,2.9]],
+  reserve:[[0,11.8,5.35],[0,12.35,6.05]]
+};
+function crossfireExit(lane,mirrored){
+  const [,start,y]=crossfireWave.reserve[lane],x=start-5.8;
+  return {x:mirrored?16-x:x,y};
+}
+function outerOpeningWave(room,spec,silence,build=trialDraft?.build){
+  if(room!==templateRoomStart || spec?.type!=='battle' || spec.layer<3 || spec.layer>5 || spec.threat || silence || dailyMode)return null;
+  if(spec.formation===8)return outerFlankWave;
+  if(spec.formation===9 && (trialMode!=='random' || trialBuildAtLeast(build,'2026-12-09.2')))return crossfireWave;
+  return null;
+}
+function planWave(room,index,cleared,mirrored=false,escortBerth=false,formation,openingWave=null){
   const group=roomWaves(room,formation)[index];
   const base=(escortBerth && group.berthOpening) || (mirrored && group.mirroredOpening) || group.opening;
   if(!group.support || cleared<2)return {opening:base,reserve:[]};
@@ -135,6 +156,10 @@ function planWave(room,index,cleared,mirrored=false,escortBerth=false,formation)
   const roster=base.concat(group.support);
   if(cleared<6){
     const count=index===0 || base.length===5 ? 5 : 6;
+    if(openingWave && index===0){
+      if(openingWave===crossfireWave)return crossfireWave;
+      return {opening:roster.slice(0,count-1),reserve:outerFlankWave.reserve};
+    }
     return {opening:roster.slice(0,count),reserve:[]};
   }
   const firstBatch=Math.max(4,base.length);

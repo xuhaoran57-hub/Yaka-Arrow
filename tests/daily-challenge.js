@@ -99,6 +99,10 @@ function runDailyRegressions(){
     equal(first.rewards,second.rewards,'跨档、跨日续玩和提前进货后同路线牌面与货架可复现');
     equal(first.code,second.code,'同路线导出相同航迹码');
     compare(first.code,'完全一致');
+    const previous={...readMeta().journal[0]};delete previous.bossRoster;
+    check(validJournalEntry(previous),'旧每日战报可读');
+    const legacyCode=dailyTrailCode(previous);
+    equal(readDailyTrail(legacyCode,day,dailyCharts(day,null)),first.trails,'旧每日航迹码按原首领航图重放');
     now=midnight-1000;
     showDailySetup();$('#daily-start').click();door('launch');finish();choose();door(2);
     check($('#route-map').querySelectorAll('svg').length===1 && !$('#route-map').innerHTML.includes('opacity="0.4"'),'航行中只显示走过的舱室');
@@ -109,7 +113,8 @@ function runDailyRegressions(){
     compare(first.code.replace(String(day),'20261208'),'日期不同');
     compare('YAKA1/'+day+'/0.99','没有沿');
     compare('YAKA1/'+day+'/0/0','没有沿');
-    compare('YAKA2/'+day+'/0','完整');
+    compare('YAKA1/'+day+'/0','规则版本不同');
+    compare('YAKA3/'+day+'/0','完整');
     check(!$('#daily-map').querySelector('[stroke-dasharray]'),'无效对照不保留旧叠线');
     $('#daily-start').click();door('launch');instruments.pause.click();buttons().at(-1).click();
     now=midnight+2000;showDailySetup();

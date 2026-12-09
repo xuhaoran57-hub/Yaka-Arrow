@@ -7,11 +7,27 @@ const rate=(n,d)=>n+'/'+d+(d?'（'+(n/d*100).toFixed(1)+'%）':'（暂无样本�
 function doorReport(players){
   const kinds=new Map(forkKinds.map(kind=>[kind,{offered:0,picked:0}]));
   const sectors=new Map();
+  const rooms=new Map(),bosses=new Map();
   let detailed=0,partial=0;
   for(const player of players.values())for(const run of player.runs.values()){
     if(!run.doors)continue;
     detailed++;if(run.doorsPartial)partial++;
     for(const door of run.doors){
+      const w=door.recallWindows;
+      if(w){
+        const name=w.sector+' · '+w.room,stats=rooms.get(name)??{casts:0,rooms:0,any:[0,0,0],near:[0,0,0],multi:[0,0,0]};
+        stats.casts+=w.casts;stats.rooms++;
+        for(const kind of ['any','near','multi']){
+          stats[kind][0]+=w.offered[kind];stats[kind][1]+=w.taken[kind];stats[kind][2]+=w.hit[kind];
+        }
+        rooms.set(name,stats);
+      }
+      const mechanic=door.battle?.bossMechanic;
+      if(mechanic){
+        const label=mechanic.name+' · '+mechanic.action,stats=bosses.get(label)??{fights:0,triggered:0,repeat:0,total:0};
+        stats.fights++;stats.triggered+=Number(mechanic.count>0);stats.repeat+=Number(mechanic.count>1);stats.total+=mechanic.count;
+        bosses.set(label,stats);
+      }
       if(door.options.length!==2 || door.chosen===null)continue;
       const chosen=door.options[door.chosen];
       for(const kind of new Set(door.options.map(o=>o.kind))){
@@ -43,6 +59,19 @@ function doorReport(players){
     lines.push('  '+sector+' · '+route+' '+s.choices+' 次 · 战斗清场 '+rate(s.wins,s.battles)+fight+' · 已结算 '+s.settled+' 舱'+reward);
   }
   const answers=[...players.values()].map(p=>p.answer?.trim()).filter(Boolean);
+  if(rooms.size){
+    lines.push('逐舱收箭机会 · 出现 / 发箭、当场松手 / 出现、实际命中 / 当场松手（近身与双穿可重合）');
+    for(const [name,stats] of rooms){
+      lines.push('  '+name+' · '+stats.rooms+' 舱');
+      for(const [kind,label] of [['any','任一'],['near','近身'],['multi','双穿']]){
+        const [offered,taken,hit]=stats[kind];
+        lines.push('    '+label+' '+rate(offered,stats.casts)+'、'+rate(taken,offered)+'、'+rate(hit,taken));
+      }
+    }
+  }
+  for(const [label,stats] of bosses){
+    lines.push(label+' · 触发 '+rate(stats.triggered,stats.fights)+' 场，同场至少两次 '+stats.repeat+' 场，共 '+stats.total+' 次');
+  }
   lines.push('上一次选门的依据 · '+answers.length+' 人填写',...answers.map(s=>'  '+s.replace(/\s+/g,' ')));
   return lines;
 }
@@ -117,9 +146,22 @@ function parseSample(s){
   const count=n=>Number.isSafeInteger(n) && n>=0;
   const validBuild=b=>typeof b==='string' && /^[A-Za-z0-9._-]{1,64}$/.test(b);
   const rowBuild=r=>r.build==null || validBuild(r.build);
+  function validRecallWindows(w){
+    if(!w || ![w.sector,w.room].every(name=>typeof name==='string' && name.length>0 && name.length<=64) ||
+      !count(w.layer) || w.layer<1 || !count(w.casts))return false;
+    let previous={any:w.casts,near:w.casts,multi:w.casts};
+    for(const current of [w.offered,w.taken,w.hit]){
+      if(!current || !['any','near','multi'].every(k=>count(current[k]) && current[k]<=previous[k]) ||
+        Math.max(current.near,current.multi)>current.any || current.any>current.near+current.multi)return false;
+      previous=current;
+    }
+    return true;
+  }
   const door=d=>d && typeof d.sector==='string' && count(d.layer) && count(d.hp) && Array.isArray(d.options) &&
     d.options.length>=1 && d.options.length<=2 && d.options.every(o=>o && typeof o.kind==='string' && (o.threat===null || typeof o.threat==='string')) &&
     (d.chosen===null || (count(d.chosen) && d.chosen<d.options.length)) &&
+    (d.battle?.bossMechanic===undefined || (d.battle.bossMechanic && [d.battle.bossMechanic.name,d.battle.bossMechanic.action].every(s=>typeof s==='string' && s.length>0 && s.length<=32) && count(d.battle.bossMechanic.count))) &&
+    (d.recallWindows===undefined || validRecallWindows(d.recallWindows)) &&
     (d.battle===null || (d.battle && typeof d.battle.won==='boolean' && count(d.battle.hurt) && Number.isFinite(d.battle.seconds) && d.battle.seconds>=0 && typeof d.battle.reward==='string')) &&
     (d.after===null || (d.after && count(d.after.hp) && Number.isSafeInteger(d.after.crystals) && Number.isSafeInteger(d.after.echoes) &&
       Array.isArray(d.after.gained) && d.after.gained.every(name=>typeof name==='string')));

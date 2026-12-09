@@ -181,14 +181,16 @@ function updateSectorIntel(){
   if(sectorIntel.parentNode!==parent)parent.prepend(sectorIntel);
   sectorIntel.hidden=!visible;
   if(!visible)return;
-  const name=sectorPlans[sector].name+'首领 · '+sectorPlans[sector].bossName;
+  const room=chart.nodes[chart.boss].room;
+  const name=sectorPlans[sector].name+'首领 · '+bossTitle(room)+'　'+bossHint(room);
   if(sectorIntel.lastElementChild.textContent!==name)sectorIntel.lastElementChild.textContent=name;
-  if(sectorIntel.dataset.sector===String(sector) || !actors.naturalWidth)return;
+  if(sectorIntel.dataset.room===String(room) || !actors.naturalWidth)return;
   const canvas=sectorIntel.firstElementChild,g=canvas.getContext('2d'),cell=actors.naturalWidth/4;
   g.clearRect(0,0,canvas.width,canvas.height);g.imageSmoothingEnabled=false;
-  for(const [tile,x,y,size] of bossSilhouettes[sector])g.drawImage(actors,tile%4*cell,Math.floor(tile/4)*cell,cell,cell,x,y,size,size);
+  if(rotationRoom(room))paintBossGlyph(g,room-firstRotationRoom,40,22,3);
+  else for(const [tile,x,y,size] of bossSilhouettes[sector])g.drawImage(actors,tile%4*cell,Math.floor(tile/4)*cell,cell,cell,x,y,size,size);
   g.globalCompositeOperation='source-in';g.fillStyle='#a3a1b7';g.fillRect(0,0,80,44);g.globalCompositeOperation='source-over';
-  sectorIntel.dataset.sector=String(sector);
+  sectorIntel.dataset.room=String(room);
 }
 function positionSwapTarget(button){
   const x=(arcadeView.left+a.x*pixelsPerUnit)/playCanvas.width;
@@ -262,6 +264,11 @@ function updateBattleHud() {
   hudText('frequency',(voyageArrow==='标准'?'':voyageArrow+' · ')+'频能 '+energyText+(resonanceUntil>t?' · 共振':'')+touchCue);
   pixelLabel('cast-tip',cue);
   if(training){updateTrainingHud();return;}
+  if(rotationRoom(n) && encounter?.type==='boss'){
+    const phases=rotationRoom(n).notes.length,stage=boss?.phase??(phase==='end'?phases:1);
+    instruments.encounter.dataset.phases=String(phases);
+    updateTargetMeter(bossTitle(n)+' '+stage+'/'+phases,Math.max(0,boss?.hp??0),rotationRoom(n).hp,true,bossTitle(n)+'体力');return;
+  }
   if(sector===finaleSector && n===sectorPlans[sector].bossRoom && encounter?.type==='boss'){
     const stage=boss?.phase??3;
     instruments.encounter.dataset.phases='3';

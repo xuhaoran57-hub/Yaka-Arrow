@@ -89,6 +89,10 @@ function runFullVoyage(difficulty=0){
       if(!sample?.won || sample.build!==trialBuild || sample.doorsPartial || sample.doors.length!==doors.length ||
         sample.doors.some((d,i)=>d.options[d.chosen]?.kind!==nodeKinds[doors[i].options.find(o=>o.key===doors[i].chosen).kind].label) ||
         sample.doors.reduce((sum,d)=>sum+d.after.echoes,0)!==entry.earned)throw Error('试玩 JSON 的实选门与整趟结算不符');
+      if(sample.doors.some((d,i)=>d.battle && (!validRecallWindows(d.recallWindows) ||
+        d.recallWindows.sector!==sectorPlans[doors[i].sector+Number(doors[i].chosen==='warp')].name))){
+        throw Error('逐舱收箭机会或跃迁后的实际战斗星区不符');
+      }
     }
   }
   showMainMenu();document.getElementById('menu-journal').click();

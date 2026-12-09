@@ -1,9 +1,75 @@
 // Random-playtest measurements stay in this browser and can be exported from the journal.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-07.4';
+const trialBuild='2026-12-09.3';
+const trialBuildOrder=new Intl.Collator('en',{numeric:true});
+function trialBuildAtLeast(build,release){
+  return typeof build==='string' && /^\d{4}-\d{2}-\d{2}\.\d+$/.test(build) && trialBuildOrder.compare(build,release)>=0;
+}
 const unsavedSample=new Map();
 let lastSampleDay;
+
+// Count volleys, including twins as one cast. A volley can offer both kinds at different times.
+const nearRecallWindow=1,multiRecallWindow=2;
+function newRecallWindows(room,layer){
+  const counts=()=>({any:0,near:0,multi:0});
+  return {sector:sectorPlans[sector].name,room,layer,casts:0,offered:counts(),taken:counts(),hit:counts()};
+}
+function validRecallWindows(row){
+  const count=n=>Number.isSafeInteger(n) && n>=0;
+  if(!row || ![row.sector,row.room].every(name=>typeof name==='string' && name.length>0 && name.length<=64) ||
+    !count(row.layer) || row.layer<1 || !count(row.casts))return false;
+  let previous={any:row.casts,near:row.casts,multi:row.casts};
+  for(const current of [row.offered,row.taken,row.hit]){
+    if(!current || !['any','near','multi'].every(k=>count(current[k]) && current[k]<=previous[k]) ||
+      Math.max(current.near,current.multi)>current.any || current.any>current.near+current.multi)return false;
+    previous=current;
+  }
+  return true;
+}
+function countRecallWindow(counts,previous,mask){
+  if(mask && !previous)counts.any++;
+  if((mask & nearRecallWindow) && !(previous & nearRecallWindow))counts.near++;
+  if((mask & multiRecallWindow) && !(previous & multiRecallWindow))counts.multi++;
+  return previous | mask;
+}
+function observeRecallWindow(flights,released=false){
+  if(a.observedWindows===undefined || has(18) || !flights.some(f=>f.state==='out' && f.hops>0))return;
+  const targets=new Set(),near=new Set(),standing=live(),radius=recallRadius();
+  const wall=mirrorWallAt(t,wallArrowMargin);
+  for(const flight of flights){
+    if(!['out','wait','held'].includes(flight.state))continue;
+    const path=wall?mirrorRecallPreview(flight):[flight,p];
+    for(const e of standing){
+      if(e.prism || inertRigPart(e) || tetherProtected(e) || (e.type===carrierType && !flight.visited?.has(e)) ||
+        (e.type!==regentType && e.shieldUntil>t) || !mirrorGuideHits(e,path,radius,flight))continue;
+      targets.add(e);
+      if(!e.bay && [0,1,3,4].includes(e.type) && dist(e,p)<=2)near.add(e);
+    }
+  }
+  const mask=(near.size?nearRecallWindow:0) | (targets.size>=2?multiRecallWindow:0);
+  if(!mask)return;
+  const stats=m.recallWindows;
+  a.observedWindows=countRecallWindow(stats.offered,a.observedWindows,mask);
+  if(released && !a.windowTargets){
+    countRecallWindow(stats.taken,0,mask);
+    a.windowTargets=targets;a.windowThreats=near;
+    for(const flight of flights)flight.sampledReturn=true;
+  }
+}
+function sampleFlightWindows(){
+  if(a.observedWindows===undefined || a.observedWindows===(nearRecallWindow|multiRecallWindow) ||
+    (a.state!=='out' && twinArrow?.state!=='out') || t<(a.nextWindowSample??0))return;
+  a.nextWindowSample=t+.05;
+  observeRecallWindow(twinArrow?[a,twinArrow]:[a]);
+}
+function recordWindowHit(enemy,flight){
+  if(!flight.sampledReturn || !a.windowTargets?.has(enemy))return;
+  let mask=a.windowThreats.has(enemy)?nearRecallWindow:0;
+  if(a.firstWindowHit && a.firstWindowHit!==enemy)mask|=multiRecallWindow;
+  a.firstWindowHit??=enemy;
+  a.hitWindows=countRecallWindow(m.recallWindows.hit,a.hitWindows??0,mask);
+}
 
 function sampleDay(at){
   const date=new Date(at);
@@ -46,13 +112,18 @@ function storeTrialRun(won){
   for(const room of rooms)for(const kind of Object.keys(recalls))recalls[kind]+=room[kind]??0;
   const {optional,taken}=trialForkCounts(trialDraft.doors);
   const {legendBeforeBoss,available,picked}=trialOfferStats();
-  const doors=trialDraft.doors.map(({sector,layer,hp,options,chosen,battle,after,crystals,echoes})=>({
-    sector:sectorPlans[sector].name,layer,hp,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat})),
-    chosen:chosen===null?null:options.findIndex(o=>o.key===chosen),
-    battle:battle && {won:battle.won,hurt:battle.hurt,seconds:battle.seconds,reward:battle.reward},
-    after:after && {hp:after.hp,crystals:after.crystals-crystals,echoes:after.echoes-echoes,
-      gained:after.gained.map(id=>moduleCatalog[id].name)}
-  }));
+  const fighting=!doorway && (phase==='play' || phase==='paused')?trialArrival():null;
+  const doors=trialDraft.doors.map(door=>{
+    const {sector,layer,hp,options,chosen,battle,after,crystals,echoes}=door;
+    const windows=battle?.recallWindows??(door===fighting?m.recallWindows:null);
+    return {sector:sectorPlans[sector].name,layer,hp,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat})),
+      chosen:chosen===null?null:options.findIndex(o=>o.key===chosen),
+      battle:battle && {won:battle.won,hurt:battle.hurt,seconds:battle.seconds,reward:battle.reward,
+        ...(battle.bossMechanic?{bossMechanic:battle.bossMechanic}:{})},
+      ...(windows?{recallWindows:windows}:{}),
+      after:after && {hp:after.hp,crystals:after.crystals-crystals,echoes:after.echoes-echoes,
+        gained:after.gained.map(id=>moduleCatalog[id].name)}};
+  });
   storeSample(key,{id:voyageId,build:trialDraft.build??null,seed,silenceLevel,arrow:voyageArrow,form:voyageForm,startedAt:trialDraft.startedAt,endedAt:typeof won==='boolean'?Date.now():null,
     doors,doorsPartial:trialDraft.doorsPartial,
     won:won??null,recalls,choices:{legendBeforeBoss,dualAvailable:available,dualPicked:picked,threatOffered:optional,threatTaken:taken}});
