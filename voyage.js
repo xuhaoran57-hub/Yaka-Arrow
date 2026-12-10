@@ -503,7 +503,11 @@ function showPrep(){
 function showUpgrade(choice){
   const options=upgradeChoices();
   rememberModules(options);
-  const actions=options.map(id=>[moduleCatalog[id].name+(level(id)?' → '+(level(id)+1)+' 级':'')+'　'+moduleCatalog[id].description,()=>{grant(id);afterReward();}]);
+  const actions=options.map(id=>{
+    const card=moduleCatalog[id],rank=level(id);
+    const effect=id===12?rewardMagnitude(card):card.description;
+    return [card.name+(rank?' → '+(rank+1)+' 级':'')+'　'+effect,()=>{grant(id);afterReward();}];
+  });
   actions.push(['返回',()=>openSub({kind:choice.back})]);
   panel('选择要强化的基础属性。',actions);
 }
@@ -516,7 +520,7 @@ function showRetune(choice){
   }
   const targets=retuneTargets(choice.from);
   rememberModules(targets);
-  const actions=targets.map(id=>[moduleCatalog[id].name+'　'+moduleCatalog[id].description,()=>{
+  const actions=targets.map(id=>[moduleCatalog[id].name+'　'+moduleDescription(moduleCatalog[id]),()=>{
     if(!retuneTargets(choice.from).includes(id))return;
     owned.splice(owned.indexOf(choice.from),1);setHealth(Math.min(health,capacity()));grant(id);afterReward();
   }]);

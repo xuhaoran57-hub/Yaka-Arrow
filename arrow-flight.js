@@ -19,6 +19,11 @@ const arrowForms=Object.fromEntries(Object.entries({
     {name:'归帆',description:'回程飞行速度提高 25%。',returnScale:1.25}]
 }).map(([type,variants])=>[type,[{...arrowTypes[type],name:'原型'},...variants.map(v=>({...arrowTypes[type],...v}))]]));
 function arrowProfile(type=voyageArrow,form=voyageForm){return arrowForms[type][form];}
+function baseOutboundDamage(tipLevel=level(12)){
+  const base=arrowProfile().outDamage;
+  if(!tipLevel)return base;
+  return usesLegacyPiercingTip()?base+tipLevel:base*(100+tipLevel*piercingTipPercent)/100;
+}
 function equippedArrowName(type=voyageArrow,form=voyageForm){return type+'箭'+(form?' · '+arrowProfile(type,form).name:'');}
 function silentEndpoint(origin,heading){
   const dx=Math.cos(heading),dy=Math.sin(heading);

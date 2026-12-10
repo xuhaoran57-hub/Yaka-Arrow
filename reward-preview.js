@@ -5,7 +5,7 @@ const rewardDemos=[
   ['mark','标记 5 秒 · 引爆 +2'],['burst','半径 2 身宽 · 溅射 2'],['wide','回程总宽度 +1 身宽'],
   ['interrupt','首击打断 · 免疫 3 秒'],['pull','向玩家牵引至多 2 身宽'],['return','打断后 1 秒内 · 回速 ×2'],
   ['pierce','强化击破 → 下跳穿透'],['burst','同趟第 2 次引爆起 +2'],['interrupt','2 秒内下次直伤 +2'],
-  ['out','去程伤害'],['out','去程速度'],['return','回程速度'],['return','回程伤害'],['walk','移动速度'],['heal','体力上限'],
+  ['out','基础去程伤害'],['out','去程速度'],['return','回程速度'],['return','回程伤害'],['walk','移动速度'],['heal','体力上限'],
   ['chain','续跳 +2 格 · 回程伤害 0'],['out','去程 +2 · 受伤 +1'],['return','自动召回 · 回程伤害 ×2'],
   ['doors','预告门后 1 层'],['burst','强化跳挂标并立即引爆'],['interrupt','打断 → 储存 1 次强化'],
   ['interrupt','主箭引爆 → 打断蓄力'],['split','2 枚副箭 · 邻敌 3 / 原目标 5'],['burst','追加 4 · 最多 3 个邻敌'],
@@ -24,7 +24,11 @@ const rewardDemos=[
 function rewardMagnitude(card){
   const caption=rewardDemos[card.id][1];
   if(card.kind!=='basic')return caption;
-  const amount=[1,20,25,1,12,2][card.id-12],unit=[13,14,16].includes(card.id)?'%':'';
+  if(card.id===12){
+    const rank=level(12);
+    return caption+' '+baseOutboundDamage(rank)+' → '+baseOutboundDamage(rank+1);
+  }
+  const amount=[20,25,1,12,2][card.id-13],unit=[13,14,16].includes(card.id)?'%':'';
   return caption+'加成 +'+level(card.id)*amount+unit+' → +'+(level(card.id)+1)*amount+unit;
 }
 function drawRewardDemo(canvas,card,progress){

@@ -85,7 +85,8 @@ function runRewardActionRegressions(){
   if(trialDraft)check(trialDraft.offers.filter(o=>o.edit==='reroll' && o.closed && !o.picked.length).length===2,'两次重抽记录成两次真实放弃');
 
   grant(12);openOffer([12,3,15]);
-  check(card(12).querySelector('.card-stat').textContent.includes('+1 → +2'),'基础卡显示当前与下一级伤害');
+  check(card(12).textContent.includes('20%'),'穿甲尖牌面给出每级比例');
+  equal(card(12).querySelector('.card-stat').textContent,'基础去程伤害 2.4 → 2.8','标准箭显示当前与下一级的实际伤害');
   const untouched=pendingReward.options.slice(1),wallet=crystals;
   action('banish').click();card(12).click();checkpoint();
   equal([pendingReward.options.slice(1),level(12),crystals,rewardHistory.banished],[untouched,1,wallet-4,[12]],'放逐只替换本位且保留已装配等级');

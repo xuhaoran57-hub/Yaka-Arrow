@@ -98,7 +98,7 @@ function renderArchive(entries){
   for(const [,name,copy] of known)archiveRow(storyHost,name,copy);
   const codex={
     enemy:labels.slice(0,rigPartType).map((name,i)=>['enemy/'+i,name,enemyNotes[i]??rotationBosses[i-firstRotationType]?.notes[0]]),
-    module:moduleCatalog.map(c=>['module/'+c.id,c.name,qualityNames[c.quality]+' · '+c.description]),
+    module:moduleCatalog.map(c=>['module/'+c.id,c.name,qualityNames[c.quality]+' · '+(journalAtBase?moduleDescription(c):c.description)]),
     arrow:Object.entries(arrowTypes).map(([name,a])=>{
       const forms=arrowForms[name].filter((f,i)=>i && knowsArrowForm(name,i)).map(f=>f.name);
       return ['arrow/'+name,name+'箭',a.description+(forms.length?' 已开放形态：'+forms.join('、')+'。':'')];

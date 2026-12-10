@@ -1,10 +1,13 @@
 // Random-playtest measurements stay in this browser and can be exported from the journal.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-09.3';
+const trialBuild='2026-12-10.1';
 const trialBuildOrder=new Intl.Collator('en',{numeric:true});
 function trialBuildAtLeast(build,release){
   return typeof build==='string' && /^\d{4}-\d{2}-\d{2}\.\d+$/.test(build) && trialBuildOrder.compare(build,release)>=0;
+}
+function usesLegacyPiercingTip(){
+  return trialMode==='random' && trialDraft!==null && !trialBuildAtLeast(trialDraft.build,'2026-12-10.1');
 }
 const unsavedSample=new Map();
 let lastSampleDay;

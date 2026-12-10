@@ -1,4 +1,5 @@
 // The row index is the permanent save ID. Draft pools contain only implemented cards.
+const piercingTipPercent=20;
 const moduleCatalog = [
   ['跃频','common','root',[0],'连续命中 3 个不同敌人，下一跳双速、双伤。'],
   ['远渡','common','branch',[0],'强化跳搜索半径增至 8 格。'],
@@ -12,7 +13,7 @@ const moduleCatalog = [
   ['余锋','rare','branch',[0],'强化跳击破后，下一跳可穿过另一敌人造成去程伤害。'],
   ['连锁回响','rare','branch',[3],'同趟回程从第二次引爆起，引爆伤害再加 2 点。'],
   ['破势','rare','branch',[6],'打断后 2 秒内，目标受到的下次直接伤害加 2 点。'],
-  ['穿甲尖','common','basic',[],'去程伤害 +1。'],
+  ['穿甲尖','common','basic',[],'每级增加当前箭型基础去程伤害的 '+piercingTipPercent+'%。'],
   ['加速箭','common','basic',[],'去程弹速 +20%。'],
   ['快回声','common','basic',[],'回程弹速 +25%。'],
   ['返刃','common','basic',[],'回程直接伤害 +1。'],
@@ -61,6 +62,10 @@ const moduleCatalog = [
   ['和音','rare','exclusive',[],'共鸣首击给目标和 3 格内最近的另一名敌人挂 5 秒标记，回程引爆每枚造成 2 点伤害。','共振'],
   ['无声折线','rare','exclusive',[],'去程穿透两名不同敌人后，本趟回程伤害 +3。','静默']
 ].map(([name,quality,kind,roots,description,arrow],id)=>({id,name,quality,kind,roots,description,arrow}));
+
+function moduleDescription(card){
+  return card.id===12 && usesLegacyPiercingTip()?'每级去程伤害 +1。':card.description;
+}
 
 const moduleEffects={jumpMark:22,cutJump:23,markCut:24,split:25,avalanche:26,tune:27,
   pursuit:29,hoverBoost:31,longChain:32,sideMark:36,rewrite:37,pairedMark:38,releaseEnergy:41,silence:42,lateBeat:44,

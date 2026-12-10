@@ -772,6 +772,8 @@ function deflectArrow(guard,arrow){
 function breakWard(enemy,kind){
  enemy.ward=0;fx.push({x:enemy.x,y:enemy.y,msg:'护盾破碎',end:t+.6});arrowImpact(enemy,kind??'echo');
 }
+// Store damage in hundredths so repeated fractional hits reach exact kill and phase thresholds.
+const roundDamage=value=>Math.round(value*100)/100;
 function loseEnemyHealth(enemy,amount,kind){
  if(enemy.hp<=0 || inertRigPart(enemy) || enemy.prism || enemy.pillar || enemy.shieldUntil>t || tetherProtected(enemy))return;
  if(reflectsArrow(enemy) && kind!=='return')return;
@@ -780,13 +782,13 @@ function loseEnemyHealth(enemy,amount,kind){
  let adjusted=enemy.tunedUntil>t?amount*(bossTarget?3:1.5):amount;
  if(enemy.resonanceShield>0){
   const absorbed=Math.min(enemy.resonanceShield,adjusted);
-  enemy.resonanceShield-=absorbed;adjusted-=absorbed;
+  enemy.resonanceShield=roundDamage(enemy.resonanceShield-absorbed);adjusted-=absorbed;
  }
  const firstHull=(enemy.type===carrierType || enemy.type===regentType || isFinalCore(enemy) || rotationActor(enemy)) && enemy.phase===1;
  const threshold=firstHull?enemy.maxHp/2:(isFinalCore(enemy) || (rotationActor(enemy) && sector===finaleSector)) && enemy.phase===2?enemy.maxHp*.3:0;
  const dealt=threshold?Math.min(adjusted,Math.max(0,enemy.hp-threshold)):adjusted;
- if(m.damage5!==undefined && t<=5)m.damage5+=Math.min(Math.max(0,enemy.hp),dealt);
- enemy.hp-=dealt;
+ if(m.damage5!==undefined && t<=5)m.damage5=roundDamage(m.damage5+Math.min(Math.max(0,enemy.hp),dealt));
+ enemy.hp=roundDamage(enemy.hp-dealt);
  enemy.flashUntil=t+2/60;
  if(threshold && enemy.hp<=threshold)enterBossPhase(enemy);
  if(enemy.hp<=0){
@@ -795,7 +797,7 @@ function loseEnemyHealth(enemy,amount,kind){
   arrowImpact(enemy,'shatter');
   if(enemy.elite==='共鸣'){
    for(const ally of live())if(!ally.prism && dist(enemy,ally)<=3){
-    ally.resonanceShield=(ally.resonanceShield??0)+2;
+    ally.resonanceShield=roundDamage((ally.resonanceShield??0)+2);
     fx.push({x:ally.x,y:ally.y,msg:'护盾 +2',end:t+.65});
    }
   }
@@ -864,7 +866,7 @@ function strikeOutbound(enemy,primary,impactFrom,arrow=a){
  if(enemy.part)bossOutboundContact(enemy,arrow);
  const hop=voyageArrow==='静默'?1:(arrow.hops??0)+1;
  const boost=primary && arrow.power;
- const base=arrowProfile().outDamage+level(12)+(has(19)?2:0);
+ const base=baseOutboundDamage()+(has(19)?2:0);
  const firstBonus=primary && volleyFirst(arrow) && arrow.resonant?2:0;
  const hullBonus=primary && enemy.type===carrierType && arrow.last?.bay?2:0;
  const pursuit=primary && !arrow.first && voyageArrow!=='静默' && has(moduleEffects.pursuit) && Math.hypot(enemy.x-arrow.fromX,enemy.y-arrow.fromY)>=3-1e-9;

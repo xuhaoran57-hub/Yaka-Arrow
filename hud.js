@@ -94,7 +94,7 @@ function renderModuleCard(button,card,options){
   });
   const title=document.createElement('strong'),description=document.createElement('span');
   title.textContent=card.name+(card.kind==='basic' && has(card.id)?' · '+(level(card.id)+1)+' 级':'');
-  description.textContent=card.description;
+  description.textContent=moduleDescription(card);
   button.dataset.module=card.id;button.dataset.quality=card.quality;
   button.classList.add('module-card');button.append(label,icon,title,description);
   const [pair]=combosWith(card.id,owned);

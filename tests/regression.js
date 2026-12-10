@@ -453,11 +453,52 @@ function runCombatRegressions() {
       equal([near.hp,far.hp,m.back,a.state,a.energy,a.hops],[healthBefore[0]-6,healthBefore[1],1,'hand',0,0],'满频回程伤害为六，回手清零');
     });
 
+    check('穿甲尖按箭型与形态的基础去程伤害逐级相加',()=>{
+      const [target]=practiceTargets();
+      for(const [type,form,rank,hp] of [
+        ['标准',0,0,48],['标准',0,1,47.6],['标准',0,2,47.2],['标准',0,3,46.8],
+        ['双生',0,1,48.8],['双生',2,1,47.6],['静默',1,1,46.4]
+      ]){
+        voyageArrow=type;voyageForm=form;owned=Array(rank).fill(12);target.hp=50;
+        strikeOutbound(target,true,p,{first:true});
+        equal(target.hp,hp,type+'形态 '+form+'、穿甲尖 '+rank+' 级实际扣血');
+      }
+      const [first]=practiceTargets([12,19]);
+      input(' ',true);a.resonant=true;landMainHit(a,first);
+      equal(first.hp,43.6,'尖啸和共鸣首击各自追加固定 2 点');
+      const [fifth]=practiceTargets([12]);
+      input(' ',true);a.hops=4;landMainHit(a,fifth);
+      equal(fifth.hp,48.6,'第五次普通主命中造成 1.4');
+    });
+
+    check('双生穿甲尖的五次命中恰好击破 6 血，护盾和易伤保留小数',()=>{
+      const [target,shielded]=practiceTargets([12]);
+      voyageArrow='双生';twinArrow={...a};input(' ',true);
+      target.hp=6;
+      for(const arrow of [a,twinArrow,a,twinArrow,a])landMainHit(arrow,target);
+      equal([target.hp,target.defeatedAt,m.damage5],[0,t,6],'两支箭各按 1.2 扣血，第五击击破');
+      shielded.resonanceShield=2;shielded.tunedUntil=t+2;
+      strikeOutbound(shielded,true,p,{first:true});
+      equal([shielded.resonanceShield,shielded.hp,m.damage5],[.2,50,6],'易伤后 1.8 点被盾吸收');
+      strikeOutbound(shielded,true,p,{first:true});
+      equal([shielded.resonanceShield,shielded.hp,m.damage5],[0,48.4,7.6],'第二击穿盾扣 1.6，前五秒伤害只计血量');
+    });
+
+    if(trialMode==='random')check('旧版随机试玩续档沿用开局时的穿甲尖数值',()=>{
+      practiceTargets([12]);trialDraft.build='2026-12-09.3';writeVoyage();
+      const old=readVoyage();newRun(runSeed);restoreVoyage(old);
+      input(' ',true);landMainHit(a,es[0]);
+      equal([trialDraft.build,es[0].hp,moduleDescription(moduleCatalog[12]),rewardMagnitude(moduleCatalog[12])],
+        ['2026-12-09.3',47,'每级去程伤害 +1。','基础去程伤害 3 → 4'],'旧航次扣血、牌面和升级预览一致');
+      const [fresh]=practiceTargets([12]);input(' ',true);landMainHit(a,fresh);
+      equal([trialDraft.build,fresh.hp],[trialBuild,47.6],'新航次使用当前版本及每级 20%');
+    });
+
     check('频能与强化跳、穿透、返刃及失真模块叠加',()=>{
       const [first,other]=practiceTargets([0,12]);
       input(' ',true);a.hops=4;a.energy=4;a.power=true;
       a.x=first.x;a.y=first.y;hit();
-      equal([first.hp,a.hops,a.energy,hitstopRemaining],[45,5,5,.05],'第五跳先算双伤，再扣一点并顿帧');
+      equal([first.hp,a.hops,a.energy,hitstopRemaining],[46.2,5,5,.05],'第五跳先算双伤，再扣一点并顿帧');
       writeVoyage();
       const frozen=readVoyage();
       equal([frozen.state,frozen.data.battle.hitstopRemaining],['ready',.05],'顿帧中可保存剩余时间');
@@ -467,10 +508,10 @@ function runCombatRegressions() {
       for(let step=0;step<12;step++)tick(simulationStep);
       equal(t,frozenAt,'强化跳冻结五十毫秒');
       tick(simulationStep);
-      equal([pierced.hp,a.hops,a.energy,other.hp],[4,5,6,50],'余锋穿透攒频，跳数只在抵达主目标时增加');
+      equal([pierced.hp,a.hops,a.energy,other.hp],[4.6,5,6,50],'余锋穿透攒频，跳数只在抵达主目标时增加');
       restoreVoyage(frozen);
-      equal([a.energy,a.hops,hitstopRemaining],[5,5,.05],'读档回到同一命中与顿帧');
-      for(const [modules,expected] of [[[15,20],10],[[18],0]]){
+      equal([es[0].hp,level(12),a.energy,a.hops,hitstopRemaining],[46.2,1,5,5,.05],'读档保留小数血量、模块等级与顿帧');
+      for(const [modules,expected] of [[[12,15,20],10],[[12,18],0]]){
         const [crossed,anchor]=practiceTargets(modules);
         releaseFrom(anchor.x,anchor.y,crossed);a.energy=5;
         seconds(.75);
@@ -1017,6 +1058,7 @@ function runCombatRegressions() {
       equal([pendingReward.kind,panelButtons()[0].disabled],['prep',true],'整备舱：满血时不能回复');
       panelButtons()[2].click();
       equal(pendingReward.kind,'upgrade','进入强化');
+      equal(panelButtons()[0].textContent.includes('基础去程伤害 2.8 → 3.2'),true,'强化三级前预览本箭型实际伤害');
       panelButtons()[0].click();
       equal([level(12),phase,hallDoors.map(d=>[d.key,d.kind])],[3,'hub',[[13,'boss']]],'穿甲尖强化到 3 级，门后是首领');
     }));
