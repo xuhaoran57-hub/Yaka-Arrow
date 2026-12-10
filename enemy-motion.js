@@ -1,0 +1,200 @@
+// All poses use simulation time. The deck, hit regions and targeting stay in world space.
+const quietEnemyMotion=matchMedia('(prefers-reduced-motion: reduce)');
+function enemyWindup(e){return e.windup??(rotationActor(e)?1:e.type>=6?1.35:1);}
+function chargeProgress(e,now){return e.charge && Number.isFinite(e.until)?clampUnit(1-(e.until-now)/enemyWindup(e)):0;}
+function motionPulse(age,duration){return age>=0 && age<duration?1-age/duration:0;}
+function enemyPose(e,now){
+  const alive=e.hp>0 && e.spawn<=now,ready=alive && !(e.shieldUntil>now);
+  const age=now-(e.firedAt??-Infinity),cut=ready?motionPulse(now-(e.staggerUntil-.14),.38):0;
+  const wind=ready?chargeProgress(e,now):0;
+  const moving=ready?motionPulse(now-(e.steppedAt??-Infinity),.12):0;
+  const chaser=e.type===0 || e.type===1 || e.type===4;
+  const brace=chaser && moving && !e.bay?clampUnit((1.55-dist(e,p))/.9):0;
+  return {wind,load:wind+(e.cutWind??0)*cut,cut,age,
+    kick:ready && !e.charge && !cut?motionPulse(age,.32):0,
+    brace,contact:ready?motionPulse(now-(e.contactAt??-Infinity),.26):0,
+    dash:ready && e.dash>now,step:moving*Math.sin((e.stride??0)*2*Math.PI),
+    idle:alive && !quietEnemyMotion.matches?Math.sin(Math.floor((now-e.spawn)*12)/12*4+e.x*.17):0,
+    death:e.hp<=0 && Number.isFinite(e.defeatedAt)?clampUnit((now-e.defeatedAt)/.22):0};
+}
+function paintBodyResponse(e,pose,now){
+  const hit=motionPulse(now-(e.flashUntil-2/60),.11);
+  if(!pose.death && !hit && !pose.cut)return;
+  ctx.translate(e.x,e.y);
+  if(pose.death){
+    ctx.globalAlpha*=1-pose.death;ctx.translate(0,.16*pose.death);
+    ctx.scale(1+.18*pose.death,1-.57*pose.death);
+  }else{
+    const angle=e.recoilAngle??e.angle??0;
+    ctx.translate(snap(Math.cos(angle)*hit*.085),snap(Math.sin(angle)*hit*.085));
+    ctx.rotate(pose.cut*.065);
+  }
+  ctx.translate(-e.x,-e.y);
+}
+
+// Polygons and pivots are in the 128-pixel cells of the original actor sheet.
+// Cut each joint out of the base once. Each cached strip also has its own hit-flash strip.
+const jointMasks={
+  2:[[[33,91],[63,89],[59,106],[54,127],[29,127]],[[73,90],[93,86],[109,121],[76,124]],
+     [[9,69],[35,64],[45,66],[39,77],[36,94],[13,99]],
+     [[91,65],[110,66],[125,75],[124,99],[106,94],[100,81]]],
+  3:[[[37,37],[59,37],[60,49],[58,81],[52,85],[41,83],[37,76]],
+     [[69,37],[91,37],[93,48],[91,78],[86,85],[73,83],[69,76]],
+     [[15,10],[110,10],[111,64],[99,77],[91,86],[37,86],[24,73],[15,64]]],
+  4:[[[13,13],[38,16],[65,32],[79,49],[69,53],[31,43]],[[16,112],[38,105],[65,85],[75,72],[65,67],[30,79]]],
+  5:[[[5,77],[38,72],[37,96],[41,126],[9,126]],[[68,102],[103,97],[124,125],[64,126]],
+     [[85,37],[111,32],[126,48],[126,92],[108,109],[87,108],[76,91],[77,55]]],
+  6:[[[9,12],[118,12],[124,52],[104,58],[82,38],[46,38],[26,59],[10,57]],
+     [[1,73],[24,74],[35,88],[49,96],[78,97],[102,88],[109,75],[127,73],[127,113],[2,113]]],
+  7:[[[0,34],[32,34],[34,61],[43,61],[43,70],[32,75],[18,81],[22,104],[0,104]],
+     [[99,35],[128,35],[128,103],[103,103],[107,81],[87,74],[85,66],[94,61],[102,62]]],
+  8:[[[1,10],[44,8],[57,34],[48,52],[4,65]],[[91,43],[127,42],[127,97],[104,90],[98,73]]],
+  9:[[[0,9],[37,9],[37,44],[27,52],[6,47]],[[90,9],[127,9],[127,47],[100,52],[90,45]],
+     [[0,84],[31,83],[41,96],[35,120],[0,120]],[[88,83],[127,84],[127,119],[90,119],[85,98]]]
+};
+const jointSheets=new Map();
+function jointsFor(id){
+  if(jointSheets.has(id))return jointSheets.get(id);
+  if(!actors.naturalWidth)return null;
+  const masks=jointMasks[id],normal=document.createElement('canvas'),flash=document.createElement('canvas');
+  normal.width=flash.width=(1+masks.length)*128;normal.height=flash.height=128;
+  const g=normal.getContext('2d'),cx=id%4*128,cy=Math.floor(id/4)*128;
+  g.drawImage(actors,cx,cy,128,128,0,0,128,128);
+  masks.forEach((points,i)=>{
+    const path=new Path2D();path.moveTo(...points[0]);
+    for(let j=1;j<points.length;j++)path.lineTo(...points[j]);
+    path.closePath();
+    // Later masks (the turret housing) contain only pixels left by earlier joints.
+    g.save();g.translate((i+1)*128,0);g.clip(path);g.drawImage(normal,0,0,128,128,0,0,128,128);g.restore();
+    g.save();g.clip(path);g.clearRect(0,0,128,128);g.restore();
+  });
+  if(id===3){
+    g.fillStyle='#383448';g.fillRect(33,64,63,20);
+    for(const x of [39,71])g.fillRect(3*128+x,42,19,32);
+  }
+  const white=flash.getContext('2d');white.drawImage(normal,0,0);
+  white.globalCompositeOperation='source-in';white.fillStyle='#fff6dc';white.fillRect(0,0,flash.width,128);
+  const pair={normal,flash};jointSheets.set(id,pair);return pair;
+}
+function joint(sheet,index,px=64,py=64,angle=0,dx=0,dy=0){
+  ctx.save();ctx.translate(px+dx,py+dy);if(angle)ctx.rotate(angle);
+  ctx.drawImage(sheet,index*128,0,128,128,-px,-py,128,128);ctx.restore();
+}
+function jet(x,y,length){
+  if(length<=0)return;
+  ctx.fillStyle='#f09b55';ctx.beginPath();ctx.moveTo(x,y-5);ctx.lineTo(x-length,y+1);ctx.lineTo(x,y+6);ctx.fill();
+  ctx.fillStyle='#ffe6a1';ctx.fillRect(x-length*.45,y-2,length*.45,4);
+}
+const firingPorts={'点射':[0],'重炮':[0],'扇射':[-.36,0,.36],'扫射':[-.6,-.3,0,.3,.6],'回声齐射':[-.6,-.3,0,.3,.6]};
+function drawFiringPorts(e,pose,now){
+  const ports=firingPorts[e.action];
+  if(!Array.isArray(ports) || e.type===2 || e.hp<=0 || e.shieldUntil>now)return;
+  // A rotation boss can fire its regular guns between two echo salvos.
+  const kick=rotationActor(e)?motionPulse(now-(e.echoFiredAt??-Infinity),.28):pose.kick;
+  if(!pose.load && !pose.cut && !kick)return;
+  const aim=rotationActor(e) && e.charge?Math.atan2(p.y-e.y,p.x-e.x):e.angle;
+  const heavy=e.action==='重炮',span=.26+(heavy?.31:.20)*pose.load-.12*kick;
+  ctx.save();ctx.translate(e.x,e.y);ctx.rotate(aim);
+  for(const offset of ports){
+    ctx.save();ctx.rotate(offset*(.65+.35*pose.wind));
+    pixelLine(.13,0,span,0,'#4b435d',heavy?6:4);
+    pixelLine(span-.10,0,span+.05,0,kick?'#fff0b3':'#e9a96b',heavy?4:2);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function drawEliteMotion(e,pose,now){
+  const {x,y}=e,r=Math.min(.80,enemySize(e)*.30);
+  if(e.elite==='加固'){
+    const breakAge=now-(e.shieldFlash-.23);
+    if(!e.ward && !(breakAge>=0 && breakAge<.23))return;
+    const fall=e.ward?0:breakAge/.23;
+    for(const side of [-1,1]){
+      const edge=x+side*(r+.20*fall);
+      pixelLine(edge-side*.12,y-.17+.35*fall,edge,y+.06+.35*fall,'#e5bb80',3);
+    }
+  }else if(e.elite==='召集' && (roomVersion || e.adds<6 || e.summonAt-now>7.6)){
+    const left=e.summonAt-now,last=e.summonAt-8;
+    const call=(left>=0?clampUnit(1-left/.8):0)+(last>e.spawn?motionPulse(now-last,.32):0);
+    for(const side of [-1,1])pixelLine(x+side*r*.42,y-r*.6,x+side*(r*.6+.18*call),y-r-.21*call,'#f5c47d',3);
+  }else if(e.elite==='共鸣' && pose.death){
+    for(const side of [-1,1])mirrorGem(x+side*(r+.30*pose.death),y-r*.65,.12,'#8ee7ff');
+  }else if(e.elite==='静默'){
+    const sweep=pose.idle*.32;
+    pixelLine(x-r*.45+sweep,y-r,x+r*.45+sweep,y-r-.06,'#c2a6ef',2);
+  }
+}
+function drawJointedEnemy(e,pose,x,y,size,angle,facing,now){
+  const id=e.type+1,pair=jointsFor(id);
+  if(!pair){sprite(id,x,y,size,angle,facing);return;}
+  const sheet=e.flashUntil>now?pair.flash:pair.normal;
+  const {step,load,wind,kick,cut,idle}=pose;
+  ctx.save();ctx.translate(snap(x),snap(y));ctx.rotate(angle);
+  if(facing)ctx.scale(-1,1);
+  ctx.scale(size/128,size/128);ctx.translate(-64,-64);
+  switch(id){
+    case 2:case 5:{
+      const heavy=id===5,reach=heavy?6:11;
+      joint(sheet,1,49,91,-.24*step,-reach*step,-7*Math.max(0,step));
+      joint(sheet,2,85,92,.24*step,reach*step,-7*Math.max(0,-step));
+      const lean=heavy?2:4;
+      joint(sheet,0,64,88,.045*step,lean*step,-3*Math.abs(step));
+      if(heavy){
+        const block=motionPulse(now-(e.flashUntil-2/60),.15);
+        joint(sheet,3,83,69,.06*step-.13*pose.brace,2*step+6*pose.brace+12*pose.contact+7*block,-2*Math.abs(step)-5*pose.brace);
+      }else{
+        joint(sheet,3,38,67,-.19*step+.22*pose.contact,3*step,0);
+        joint(sheet,4,98,67,.22*step-.54*pose.brace-.58*pose.contact,-3*step+11*pose.contact,-4*pose.brace);
+      }
+      break;}
+    case 3:{
+      joint(sheet,0);
+      const aim=e.action?e.angle:Math.PI/2;
+      ctx.translate(64,66);ctx.rotate(Math.round((aim-Math.PI/2)*32/Math.PI)*Math.PI/32);ctx.translate(-64,-66);
+      joint(sheet,3);
+      const side=(e.turn??1)%2?2:1;
+      for(const i of [1,2]){
+        const slide=Math.round(12*load-(i===side?23:5)*kick-8*cut);
+        joint(sheet,i,64,64,0,0,slide);
+        if(i===side && kick && pose.age<.09){
+          ctx.save();ctx.translate(i===1?49:81,79+slide);ctx.rotate(-Math.PI/2);jet(0,0,13*kick);ctx.restore();
+        }
+      }
+      break;}
+    case 4:{
+      const fold=pose.dash?.18:load;
+      ctx.translate(-7*load,2*load);
+      jet(27,62,pose.dash?18+6*idle:4*wind);
+      joint(sheet,1,70,48,-.68*fold+.20*cut);
+      joint(sheet,2,68,76,.62*fold-.20*cut);joint(sheet,0);
+      break;}
+    case 6:{
+      const spread=3*idle+14*load-13*kick-8*cut;
+      joint(sheet,2,64,78,0,0,spread);joint(sheet,0,64,64,0,0,-3*load);
+      joint(sheet,1,64,48,0,0,-spread);break;}
+    case 7:{
+      let left=.05*idle,right=-left;
+      switch(e.action){
+        case '横扫':left+=1.04*load-1.03*kick;right-=.48*load-.70*kick;break;
+        case '冲刺':left-=.64*load;right+=.64*load;if(pose.dash){left+=.8;right-=.8;}break;
+        case '呼援':left+=.95*load-.35*kick;right-=.95*load-.35*kick;break;
+        case '回声齐射':left-=.48*load-.70*kick;right+=.48*load-.70*kick;break;
+      }
+      joint(sheet,2,89,66,right+.25*cut);
+      joint(sheet,0,64,70,0,0,-3*load+3*kick);
+      joint(sheet,1,40,65,left-.30*cut);break;}
+    case 8:{
+      const hatch=e.action==='装配',open=hatch?load+.5*kick:0;
+      joint(sheet,0);joint(sheet,1,48,43,.55*open-.16*kick,0,-7*load+4*cut);
+      joint(sheet,2,101,75,-.40*open,9*load-14*kick,3*cut);break;}
+    case 9:{
+      joint(sheet,0);
+      const sweep=e.action==='扫射'?1:0,travel=4+15*load-12*kick;
+      for(let i=1;i<=4;i++){
+        const side=i%2?-1:1,upper=i<=2?-1:1;
+        joint(sheet,i,64+side*34,64+upper*24,side*(sweep*.46*load-.24*kick),side*(travel+2*idle),upper*(8*load-5*cut));
+      }
+      break;}
+  }
+  ctx.restore();
+}

@@ -135,6 +135,7 @@ function stepTwinTug(e,s,u,dt){
   }
   if(hive.hp>0 && crossesTime(u,dt,2.3)){
     const missing=2-es.filter(f=>f.tugBee && f.hp>0).length;
+    if(missing>0)hive.firedAt=t;
     for(let i=0;i<missing;i++)spawn(0,hive.x+i*.4,hive.y+.4,.7,true).tugBee=true;
   }
   if(crossesTime(u,dt,5.75)){e.angle=Math.PI/2;volley(e,2,.85,4);}
@@ -241,7 +242,7 @@ function stepRotationBoss(e,dt){
   bossPatterns[e.type-firstRotationType](e,s,u,dt);
   if(e.hp<=0 || e.rig!==s)return;
   if(silenceLevel>=8 && s.round%4===3 && crossesTime(u,dt,.3)){e.action='回声齐射';e.charge=true;e.interruptible=true;e.until=t+1;}
-  if(e.charge && t>=e.until){aimedVolley(e,5,.3,4.5);e.charge=false;}
+  if(e.charge && t>=e.until){e.echoFiredAt=t;aimedVolley(e,5,.3,4.5);e.charge=false;}
 }
 function changeRotationPhase(e){
   delete e.nextPath;delete e.replay;delete e.breach;

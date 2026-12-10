@@ -393,6 +393,7 @@ function gripArrow(enemy,arrow){
  return true;
 }
 function resumeFromGrip(arrow){
+ if(arrow.last?.type===catcherType)arrow.last.firedAt=t;
  delete arrow.heldUntil;
  arrow.fromX=arrow.x;arrow.fromY=arrow.y;
  if(arrow.silentEnd)arrow.state='out';
@@ -426,6 +427,7 @@ function recall(manual=true,only=null){
   arrow.returnRadius=recallRadius();
   arrow.block=new Set(live().filter(enemy=>dist(enemy.type===regentType?regentCore(enemy):enemy,arrow)<arrow.returnRadius));
   if(holder){
+   holder.firedAt=t;
    delete arrow.heldUntil;
    // The pull happens at the clamp. The returning shaft cannot hit it a second time.
    arrow.hit.add(holder);m.pullouts=(m.pullouts??0)+1;
@@ -589,6 +591,7 @@ function clearNearbyShots(origin,radius,limit){
  return cleared;
 }
 function interruptCharge(enemy,fromMark,fromReturn=false,arrow=a){
+ enemy.cutWind=chargeProgress(enemy,t);
  if(fromMark)recordModuleUse(moduleEffects.markCut);
  if(has(moduleEffects.cutJump))recordModuleUse(moduleEffects.cutJump);
  enemy.charge=false;enemy.immune=t+3;fast=t+1;m.breaks++;
@@ -759,6 +762,7 @@ function hitTether(enemy,amount,x,y,kind,arrow){
 }
 function reflectsArrow(enemy){return enemy.type===reflectorType && !enemy.shieldDown;}
 function deflectArrow(guard,arrow){
+ guard.shieldFlash=t+.23;
  // The shield faces the pilot and sheds the shot over its rim. Even the last guard
  // leaves a return path that can cross its body from outside the starting hit circle.
  const angle=dist(guard,p)>.01?Math.atan2(guard.y-p.y,guard.x-p.x):arrow.heading;
@@ -770,7 +774,7 @@ function deflectArrow(guard,arrow){
  arrowImpact(guard,'echo',arrow);fx.push({x:guard.x,y:guard.y-.4,msg:'反射',end:t+.45});
 }
 function breakWard(enemy,kind){
- enemy.ward=0;fx.push({x:enemy.x,y:enemy.y,msg:'护盾破碎',end:t+.6});arrowImpact(enemy,kind??'echo');
+ enemy.ward=0;enemy.shieldFlash=t+.23;fx.push({x:enemy.x,y:enemy.y,msg:'护盾破碎',end:t+.6});arrowImpact(enemy,kind??'echo');
 }
 // Store damage in hundredths so repeated fractional hits reach exact kill and phase thresholds.
 const roundDamage=value=>Math.round(value*100)/100;
@@ -946,13 +950,15 @@ function hit(impactFrom=a,arrow=a){
  }
  if(!gripArrow(e,arrow) && voyageArrow!=='静默')seekNextTarget(arrow);
 }
-function hurt(){
+function hurt(attacker){
  if(training || t<inv)return;
+ if(attacker)attacker.contactAt=t;
  m.hurt++;voyageStats.hurt++;sectorClean=false;
  sound.play('hurt');p.hp-=has(19)?2:1;p.hurtAt=t;inv=t+(silenceLevel>=9?.7:.85);
 }
 
 function volley(e,count,spread,speed){
+ e.firedAt=t;
  speed*=silenceLevel>=13?1.2:silenceLevel>=2?1.1:1;
  for(let j=0;j<count;j++)shots.push({x:e.x,y:e.y,angle:e.angle+(j-(count-1)/2)*spread,speed});
  m.fire+=count;
@@ -1055,7 +1061,7 @@ function enemyStep(e,dt){
   e.action=seq[e.turn++%seq.length];
   if(e.type===carrierType && !es.some(drone=>drone.bay && drone.hp>0))e.action='装配';
   if(silenceLevel>=8 && e.boss && e.turn%4===0)e.action='回声齐射';
-  e.angle=Math.atan2(p.y-e.y,p.x-e.x);e.charge=true;e.until=t+(e.windup??(e.type>=6?1.35:1));
+  e.angle=Math.atan2(p.y-e.y,p.x-e.x);e.charge=true;e.until=t+enemyWindup(e);
   const cadence=e.type===carrierType?(e.phase===2?2.45:3):e.type===6?(e.phase===2?2.2:2.8):3.8;
   e.next=t+cadence/haste;
   e.interruptible=['呼援','点射','引力场','装配','重炮','回声齐射'].includes(e.action);
@@ -1066,7 +1072,7 @@ function enemyStep(e,dt){
    if(e.type===8 && e.action==='重炮')reinforceCore(e);
   }
  }
- if(dist(p,e)<(e.type>=6?.85:e.elite?.8:.62))hurt()
+ if(dist(p,e)<(e.type>=6?.85:e.elite?.8:.62))hurt(e.type===0 || e.type===1 || e.type===4?e:undefined)
 }
 function movePilot(dt,speed){
  const x=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
@@ -1240,11 +1246,15 @@ const wall=mirrorWallAt(t,wallArrowMargin);
 const enemyWall=wall && mirrorWallAt(t,wallEnemyMargin);
 if(!training || training.step===3)for(const e of live()){
  if(roomTerrain.length && !e.relayPost)driftOnDeck(e,dt);
+ const footX=e.x,footY=e.y;
  if(enemyWall && e.type<6){
   const start={x:e.x,y:e.y};
   enemyStep(e,dt);slideAlongWall(start,e.x-start.x,e.y-start.y,enemyWall);
   e.x=start.x;e.y=start.y;
  }else enemyStep(e,dt);
+ if((e.type===0 || e.type===1 || e.type===4) && (e.x!==footX || e.y!==footY)){
+  e.stride=((e.stride??0)+Math.hypot(e.x-footX,e.y-footY)/.92)%1;e.steppedAt=t;
+ }
 }
 shots=shots.filter(b=>{
  const next={x:b.x+(Math.cos(b.angle)*b.speed+ventVelocity())*dt,y:b.y+Math.sin(b.angle)*b.speed*dt};

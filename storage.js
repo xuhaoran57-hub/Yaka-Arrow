@@ -255,6 +255,11 @@ function validVoyage(data) {
       (e.listenUntil===undefined||(data.owned.includes(moduleEffects.lateBeat) && positive(e.listenUntil) && e.listenUntil<=data.time+2+1e-8)) &&
       (e.defeatedAt===undefined||(e.hp<=0 && positive(e.defeatedAt) && e.defeatedAt<=data.time+1e-8)) &&
       (e.firedAt===undefined||(positive(e.firedAt) && e.firedAt<=data.time+1e-8)) &&
+      (e.echoFiredAt===undefined||(rotationActor(e) && positive(e.echoFiredAt) && e.echoFiredAt<=data.time+1e-8)) &&
+      (e.stride===undefined||(positive(e.stride) && e.stride<1)) &&
+      (e.steppedAt===undefined||(positive(e.steppedAt) && e.steppedAt<=data.time+1e-8)) &&
+      (e.contactAt===undefined||(positive(e.contactAt) && e.contactAt<=data.time+1e-8)) &&
+      (e.cutWind===undefined||(positive(e.cutWind) && e.cutWind<=1)) &&
       (e.etch===undefined||between(e.etch,1,2)) &&
       (e.aftermarks===undefined||list(e.aftermarks,128,(at,i)=>positive(at) && at>=data.time-1e-8 && at<=data.time+.4+1e-8 && (!i || at>=e.aftermarks[i-1]))) &&
       (e.rests===undefined||(data.owned.includes(moduleEffects.rest) && list(e.rests,512,(at,i)=>positive(at) &&

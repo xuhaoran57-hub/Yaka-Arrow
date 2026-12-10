@@ -5,7 +5,7 @@
 <title>哨箭战斗回归</title>
 <h1>哨箭战斗回归</h1>
 <p><a href="../index.html?trial=recall">试玩宽轨与群星归线（种子 29）</a> · <a href="../index.html?trial=random">随机种子试玩</a> · <a href="arrow-comparison.html">箭型对照试玩</a> · <a href="?trial=compare">箭型试玩回归</a> · <a href="?voyage">25 舱实跑</a> · <a href="?balance">船坞、内核与终局战斗对照</a> · <a href="?rooms">精英、地形与编队</a> · <a href="?rewards">奖励与构筑</a> · <a href="regression.html">全部回归</a></p>
-<p><a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a></p>
+<p><a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a> · <a href="?motion">敌人动作</a></p>
 <pre id="results">正在运行…</pre>
 <div hidden>
   <div id="menu-home"><button id="menu-start"></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
@@ -71,6 +71,7 @@
 <script src="../sound.js"></script>
 <script src="../mirror-wall.js"></script>
 <script src="../illustrated.js"></script>
+<script src="../enemy-motion.js"></script>
 <script src="../atelier.js"></script>
 <script src="../arrow-flight.js"></script>
 <script src="../hud.js"></script>
@@ -108,12 +109,19 @@
 <script src="reward-actions.js"></script>
 <script src="progression.js"></script>
 <script src="boss-rotation.js"></script>
+<script src="enemy-motion.js"></script>
 <script src="daily-challenge.js"></script>
 <script>
   try {
     if(dailyMode){
       document.querySelector('#results').textContent=runDailyRegressions();
       document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('motion')){
+      runEnemyMotionRegressions().then(text=>{
+        document.querySelector('#results').textContent=text;document.documentElement.dataset.status='passed';
+      }).catch(error=>{
+        document.querySelector('#results').textContent=error.stack;document.documentElement.dataset.status='failed';
+      });
     }else if(new URLSearchParams(location.search).has('bosses')){
       document.querySelector('#results').textContent=runBossRotationRegressions();
       document.documentElement.dataset.status='passed';
