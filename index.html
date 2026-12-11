@@ -4,12 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#100e20">
+  <meta name="description" content="在寂静轨道上操纵一支哨箭，借连跳穿过敌阵，抓住时机松手收箭。">
   <title>哨箭 · 寂静轨道｜像素街机</title>
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="stylesheet" href="atelier.css">
   <link rel="stylesheet" href="mobile.css">
   <link rel="stylesheet" href="menu.css">
   <link rel="preload" as="image" href="art/arcade/title-orbit.webp">
-  <link rel="preload" as="image" href="art/arcade/gantry.png">
+  <link rel="preload" as="image" href="art/arcade/deck-preview.webp">
+  <link rel="preload" as="image" href="art/arcade/observation.png" fetchpriority="low">
   <link rel="preload" as="image" href="art/arcade/doors.png">
   <link rel="preload" as="image" href="art/arcade/actors.png">
 </head>
@@ -20,13 +23,13 @@
     <h1 class="game-title"><img src="art/arcade/title.png" alt="哨箭"><span>寂静轨道</span></h1>
     <section id="menu-home" aria-label="主菜单">
       <nav class="menu-actions" aria-label="航次操作">
-        <button class="menu-button primary" id="menu-start" type="button"><i class="icon-play" aria-hidden="true"></i>开始游戏</button>
-        <button class="menu-button" id="menu-load" type="button" disabled aria-describedby="slot-status"><i class="icon-save" aria-hidden="true"></i>读取存档</button>
+        <button class="menu-button primary" id="menu-continue" type="button" hidden aria-describedby="slot-status"><i class="icon-save" aria-hidden="true"></i>继续航次</button>
+        <button class="menu-button primary" id="menu-start" type="button"><i class="icon-play" aria-hidden="true"></i><span id="menu-start-label">开始游戏</span></button>
         <button class="menu-button" id="menu-training" type="button"><i class="icon-training" aria-hidden="true"></i>训练舱<small>约 1 分钟</small></button>
         <button class="menu-button" id="menu-journal" type="button"><i class="icon-journal" aria-hidden="true"></i>航海日志</button>
         <button class="menu-button" id="menu-settings" type="button"><i class="icon-gear" aria-hidden="true"></i>设置</button>
       </nav>
-      <div class="mode-links"><a id="menu-daily" class="trial-link" href="?daily">每日挑战</a><a id="menu-compare" class="trial-link" href="?trial=compare">箭型对照试玩</a></div>
+      <div class="mode-links"><button id="menu-load" class="trial-link" type="button" hidden aria-describedby="slot-status">存档详情</button><a id="menu-daily" class="trial-link" href="?daily">每日挑战</a><a id="menu-compare" class="trial-link" href="?trial=compare" hidden>箭型对照试玩</a></div>
       <p class="slot-status" id="slot-status" aria-live="polite"></p>
     </section>
     <section class="front-panel" id="daily-view" aria-labelledby="daily-title" hidden>
@@ -98,7 +101,7 @@
       <label class="option-row" for="option-hints">舱门、战斗提示与连锁辅助线<input id="option-hints" type="checkbox" role="switch"></label>
       <label class="option-row" for="option-shake">受击震屏<input id="option-shake" type="checkbox" role="switch"></label>
       <label class="option-row" for="option-trial-json" hidden><span>自动保存试玩 JSON<br><small>随存档更新，结算时下载一次</small></span><input id="option-trial-json" type="checkbox" role="switch"></label>
-      <label class="option-row" for="option-trial-upload" hidden><span>自动提交试玩数据<br><small>在线试玩时提交给组织者，不含姓名和设备信息</small></span><input id="option-trial-upload" type="checkbox" role="switch"></label>
+      <label class="option-row" for="option-trial-upload" hidden><span>自动提交试玩数据<br><small>提交给组织者，不含姓名和设备信息</small></span><input id="option-trial-upload" data-collector="api/playtest" type="checkbox" role="switch"></label>
       <p id="options-status" class="slot-status" role="status"></p>
       <button class="menu-back" id="options-back" type="button">返回</button>
     </section>
@@ -125,17 +128,19 @@
   <section class="arena" aria-label="战场">
     <canvas id="battlefield" width="576" height="360" tabindex="-1" aria-label="使用 WASD 或方向键移动，按住空格发箭，松开召回"></canvas>
     <button type="button" id="swap-arrow" aria-label="与悬停箭换位" title="与悬停箭换位（E）" hidden><span>换位</span></button>
-    <div class="deck-readouts">
-      <small id="crystals" class="crystal-chip" aria-live="polite"></small>
-      <small id="frequency" class="crystal-chip" hidden></small>
-      <small id="threat-chip" class="crystal-chip" hidden></small>
-      <button id="tuning-open" type="button" hidden>调音台</button>
-      <button id="smith-open" type="button" hidden>箭匠</button>
-      <button id="mirror-open" type="button" hidden>镜舱</button>
-      <button id="wardrobe-open" type="button" hidden>衣柜</button>
-      <button id="archive-open" type="button" hidden>航海日志</button>
+    <div class="arena-readouts">
+      <div class="deck-readouts">
+        <small id="crystals" class="crystal-chip" aria-live="polite"></small>
+        <small id="frequency" class="crystal-chip" hidden></small>
+        <small id="threat-chip" class="crystal-chip" hidden></small>
+        <button id="tuning-open" type="button" hidden>调音台</button>
+        <button id="smith-open" type="button" hidden>箭匠</button>
+        <button id="mirror-open" type="button" hidden>镜舱</button>
+        <button id="wardrobe-open" type="button" hidden>衣柜</button>
+        <button id="archive-open" type="button" hidden>航海日志</button>
+      </div>
+      <aside id="sector-intel" role="status" hidden><canvas width="80" height="44" aria-hidden="true"></canvas><span></span></aside>
     </div>
-    <aside id="sector-intel" role="status" hidden><canvas width="80" height="44" aria-hidden="true"></canvas><span></span></aside>
     <div id="room-doors" role="group" aria-label="选择下一扇门" hidden></div>
     <button class="cast-key" type="button" data-k=" " aria-label="按住发箭，松开召回"><kbd>Space</kbd><span id="cast-tip" class="pixel-label"></span></button>
   </section>
@@ -163,9 +168,10 @@
     </details>
     <div id="voyage-report">
       <div id="route-map" class="route-map"></div><p id="route-caption" class="route-caption"></p>
-      <p id="build"></p><p id="records"></p>
+      <p id="build"></p><p id="room-summary"></p>
+      <details><summary>详细战斗数据</summary><p id="records"></p></details>
     </div>
-    <details><summary>操作说明</summary><p>用 WASD、方向键或左下角摇杆走进门，也可以点门自动前往。每完成一舱，门牌会标出下一舱的类型，进去就不能回头。</p><p>按空格发箭。触屏设备也可以用手指或鼠标左键点按战场发箭。按住可连跳攒频，松开可召回哨箭，穿过沿途敌人。每 2 点频能增加 1 点回程伤害。箭回手亮起金环时再按可触发共鸣，连续三次共鸣可扩大跳跃半径。</p><p>无伤返航评 S。返航时平均每场战斗受击不超过一次评 A，其余返航评 B，战败评 C。</p></details>
+    <details><summary>操作说明</summary><p>用 WASD、方向键或左下角摇杆走进门，也可以点门自动前往。每完成一舱，门牌会标出下一舱的类型，进去就不能回头。</p><p>按空格、在战场按鼠标左键或用手指按住战场均可发箭。按住可连跳攒频，松开可召回哨箭，穿过沿途敌人。每 2 点频能增加 1 点回程伤害。箭回手亮起金环时再按可触发共鸣，连续三次共鸣可扩大跳跃半径。</p><p>无伤返航评 S。返航时平均每场战斗受击不超过一次评 A，其余返航评 B，战败评 C。</p></details>
   </section>
   <div id="stick" role="group" aria-label="移动摇杆"><span id="knob"></span></div>
 </main>

@@ -174,7 +174,9 @@ const wakeColors=[
 ];
 const outfitWakes={
   紫电:[['#543871','#8051a5','#bc75d7','#e49cfc'],['#725689','#aa71bc','#e097dc','#ffb2ef']],
-  冰蓝:[['#354e84','#4d7fae','#67aeda','#95dcfa'],['#547092','#76a1c4','#9fd6e2','#c1f1f3']]
+  冰蓝:[['#354e84','#4d7fae','#67aeda','#95dcfa'],['#547092','#76a1c4','#9fd6e2','#c1f1f3']],
+  航标青焰:[['#255747','#39936b','#65d698','#b1ffd1'],['#42745c','#66b379','#a3e99c','#e0ffd1']],
+  双星流金:[['#705128','#a97a32','#edbd59','#ffe9a0'],['#9b6336','#d68b47','#ffbc73','#fff0b8']]
 };
 function drawWakeStrip(begin,end,now,wake){
   const palette=outfitWakes[outfit.trail];

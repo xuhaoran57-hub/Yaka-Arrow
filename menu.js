@@ -1,11 +1,11 @@
 const homeView=$('#menu-home'), slotView=$('#menu-slot'), optionsView=$('#menu-options');
 const journalView=$('#journal-view'),journalSelect=$('#journal-select');
-let fromPause=false,journalAtBase=false,slotAction='load',displayedSlot=null,replacementSeed,replacementDifficulty=0,replacementRotation=true;
+let fromPause=false,journalAtBase=false,slotAction='load',displayedSlot=null,replacementSeed,replacementDifficulty=0,replacementRotation=true,replacementBossRules=currentBossRules,replacementArrow='标准';
 const focusButton=button=>button?.focus({preventScroll:true});
 
 function displayMenu(view){
   phase='menu';document.body.dataset.phase='menu';
-  keys.clear();setBookOpen(false);
+  clearControlInputs();setBookOpen(false);
   for(const page of [homeView,slotView,optionsView,journalView,$('#comparison-view'),$('#daily-view')])page.hidden=page!==view;
 }
 function savedPlace(data){
@@ -36,18 +36,24 @@ function refreshHome(){
   const slot=readVoyage(),ready=slot.state==='ready';
   if(ready)recoverArrowUnlocks(slot.data);
   Object.assign(meta,readMeta()??meta);
-  $('#menu-load').disabled=!ready;
+  const resume=$('#menu-continue'),lostFocus=!ready && document.activeElement===resume;
+  resume.hidden=!ready;
+  $('#menu-start').classList.toggle('primary',!ready);
+  $('#menu-start-label').textContent=ready?'开始新航次':'开始游戏';
+  $('#menu-load').hidden=$('#menu-load').disabled=!ready;
+  if(lostFocus)focusButton($('#menu-start'));
   const echoes=meta.echoes || meta.unlocked.length?' · 可用残响 '+meta.echoes:'';
-  const trial=trialMode==='recall'?'跃标试玩 · 种子 29 · ':trialMode==='random'?'自由试玩 · 随机种子 · '+(trialUploadActive()?'记录自动提交给组织者 · ':''):'';
+  const trial=trialMode==='recall'?'跃标试玩 · 种子 29 · ':trialMode==='random'?'自由试玩 · 随机种子 · '+trialUploadStatus()+' ':'';
   $('#slot-status').textContent=trial+(ready?'本机存档 · '+placeName(slot.data)+' · '+voyageProgress(slot.data):slotMessages[slot.state])+echoes;
 }
-function showMainMenu(focusId='menu-start'){
+function showMainMenu(focusId){
   journalAtBase=false;
   if(dailyMode){showDailySetup();return;}
   if(comparisonMode){showComparisonSetup();return;}
   fromPause=false;displayMenu(homeView);refreshHome();
-  const target=document.getElementById(focusId);
-  focusButton(target.disabled?$('#menu-start'):target);
+  const primary=$('#menu-continue').hidden?$('#menu-start'):$('#menu-continue');
+  const target=focusId?document.getElementById(focusId):primary;
+  focusButton(target.hidden || target.disabled?primary:target);
 }
 function showJournal(){
   displayMenu(journalView);
@@ -92,8 +98,9 @@ $('#journal-back').onclick=()=>{
   if(!journalAtBase){showMainMenu('menu-journal');return;}
   journalAtBase=false;activateScene();updateRoomHud();draw();focusButton($('#archive-open'));
 };
-function showSlot(action,slot,runSeed,difficulty=0,rotateBosses=true){
-  slotAction=action;displayedSlot=slot.raw;replacementSeed=runSeed;replacementDifficulty=difficulty;replacementRotation=rotateBosses;
+function showSlot(action,slot,runSeed,difficulty=0,rotateBosses=true,bossRules=currentBossRules,openingArrow='标准'){
+  slotAction=action;displayedSlot=slot.raw;replacementSeed=runSeed;replacementDifficulty=difficulty;replacementRotation=rotateBosses;replacementBossRules=bossRules;
+  replacementArrow=openingArrow;
   displayMenu(slotView);
   const replace=action==='replace',ready=slot.state==='ready';
   $('#slot-title').textContent=replace?(dailyMode?'开始今日挑战':'开始新航次'):'读取存档';
@@ -116,13 +123,17 @@ function showSlot(action,slot,runSeed,difficulty=0,rotateBosses=true){
   focusButton(replace||accept.disabled?$('#slot-back'):accept);
 }
 $('#menu-start').onclick=()=>requestNewVoyage();
+$('#menu-continue').onclick=()=>{
+  const slot=readVoyage();
+  if(!restoreVoyage(slot))showSlot('load',slot);
+};
 $('#menu-training').onclick=()=>startTraining();
 $('#menu-load').onclick=()=>showSlot('load',readVoyage());
 $('#slot-accept').onclick=()=>{
   const slot=readVoyage();
   if(dailyMode && slotAction==='replace' && replacementSeed!==todayDailySeed()){showDailySetup();return;}
-  if(slot.raw!==displayedSlot){showSlot(slotAction,slot,replacementSeed,replacementDifficulty,replacementRotation);return;}
-  if(slotAction==='replace')newRun(replacementSeed,undefined,replacementDifficulty,replacementRotation);
+  if(slot.raw!==displayedSlot){showSlot(slotAction,slot,replacementSeed,replacementDifficulty,replacementRotation,replacementBossRules,replacementArrow);return;}
+  if(slotAction==='replace')newRun(replacementSeed,undefined,replacementDifficulty,replacementRotation,replacementBossRules,replacementArrow);
   else if(!restoreVoyage(slot))showSlot('load',slot);
 };
 $('#slot-back').onclick=()=>showMainMenu(slotAction==='replace'?'menu-start':'menu-load');
@@ -157,7 +168,7 @@ $('#options-back').onclick=()=>{
   }else showMainMenu('menu-settings');
 };
 function leaveVoyage(){
-  if((phase==='end'&&!pendingReward) || writeVoyage()){showMainMenu('menu-load');return;}
+  if((phase==='end'&&!pendingReward) || writeVoyage()){showMainMenu();return;}
   panel(saveIssue,[
     ['留在游戏',()=>{if(phase==='end')showReward();else showPause();}],
     ['放弃未保存的进度，返回主菜单',()=>showMainMenu()]
@@ -175,7 +186,7 @@ document.addEventListener('keydown',event=>{
     event.preventDefault();event.stopPropagation();return;
   }
   if(homeView.hidden || !['ArrowUp','ArrowDown'].includes(event.key))return;
-  const choices=[...homeView.querySelectorAll('button:enabled,a[href]:not([hidden])')];
+  const choices=[...homeView.querySelectorAll('button:enabled:not([hidden]),a[href]:not([hidden])')];
   const direction=event.key==='ArrowDown'?1:-1;
   const current=choices.indexOf(document.activeElement);
   const next=current<0?(direction>0?0:choices.length-1):(current+direction+choices.length)%choices.length;
@@ -196,20 +207,22 @@ window.addEventListener('storage',event=>{
   if(event.key===silentArrowKey || event.key===null)coreVictory=event.key===silentArrowKey && event.newValue==='1';
   if(phase==='smith' && [heavyArrowKey,twinArrowKey,silentArrowKey,catchKey,null].includes(event.key))showSmith();
   if(event.key===metaKey || event.key===null){
-    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[],mirror:[],journal:[],claimed:[]});
+    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[],mirror:[],styles:[],journal:[],claimed:[]});
     if(phase==='tuning'){showTuning();draw();}
     if(phase==='mirror'){showMirror();draw();}
   }
-  if(event.key===outfitKey || event.key===null){
-    Object.assign(outfit,readOutfit());if(phase==='wardrobe')showWardrobe();
+  if(event.key===outfitKey || event.key===metaKey || event.key===null){
+    Object.assign(outfit,readOutfit());
   }
+  if(phase==='wardrobe' && (event.key===null || event.key===outfitKey || event.key===metaKey || event.key?.startsWith(archivePrefix)))showWardrobe();
   if(phase!=='menu'||(event.key!==voyageKey&&event.key!==metaKey&&event.key!==null))return;
   if(dailyMode && !$('#daily-view').hidden)showDailySetup();
   else if(comparisonMode && !$('#comparison-view').hidden)showComparisonSetup(false);
   else if(!homeView.hidden)refreshHome();
-  else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed,replacementDifficulty,replacementRotation);
+  else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed,replacementDifficulty,replacementRotation,replacementBossRules);
   else if(!journalView.hidden)showJournal();
 });
 $('#menu-daily').hidden=!!trialMode || comparisonMode;
+$('#menu-compare').hidden=!trialMode && !new URLSearchParams(location.search).has('dev');
 if(dailyMode)window.addEventListener('focus',refreshDailyDate);
 showMainMenu();

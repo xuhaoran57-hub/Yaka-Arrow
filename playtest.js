@@ -14,6 +14,8 @@ function validTrialDoor(row){
       (o.rule===null || challengeRules.includes(o.rule)) &&
       typeof o.label==='string' && (o.threat===null || Object.hasOwn(doorThreats,o.threat))) &&
     (row.chosen===null || row.options.some(o=>o.key===row.chosen)) &&
+    (row.room===undefined || (row.chosen!==null && typeof row.room==='string' && row.room.length>0 && row.room.length<=64)) &&
+    (row.shopAffordable===undefined || typeof row.shopAffordable==='boolean') &&
     (row.battle===null || (row.battle && Number.isFinite(row.battle.seconds) && row.battle.seconds>=0 &&
       count(row.battle.hurt) && typeof row.battle.won==='boolean' && typeof row.battle.reward==='string' &&
       (row.battle.recalls===undefined || ['active','passive','system'].every(k=>count(row.battle.recalls?.[k]))))) &&
@@ -61,6 +63,15 @@ function trialArrival(){
   if(!row || row.chosen===null || row.sector+Number(row.chosen==='warp')!==sector)return null;
   const target=Number.isInteger(row.chosen)?row.chosen:chart.start;
   return target===nodeId?row:null;
+}
+function recordTrialRoom(node){
+  const row=trialArrival();
+  if(!row)return;
+  if(node.type==='boss')row.room=bossTitle(node.room);
+  else if(node.type==='event'){
+    const {kind,story}=node.event;
+    row.room=kind==='story'?eventStories[story]:({merchant:'隐藏商人',crate:'补给箱',ambush:'伏击'}[kind]??nodeTitle(node));
+  }else row.room=nodeTitle(node);
 }
 function recordTrialBattle(won,reward){
   const row=trialArrival();

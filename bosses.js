@@ -37,7 +37,13 @@ function validBossRoster(rooms,voyageSeed){
   return Array.isArray(rooms) && rooms.length===expected.length && expected.every((room,i)=>rooms[i]===room);
 }
 function bossTitle(room){return rotationRoom(room)?.name??sectorPlans.find(plan=>plan.bossRoom===room)?.bossName;}
-function bossHint(room,phase=1){return rotationRoom(room)?.notes[phase-1]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[phase-1]??'';}
+function bossHint(room,phase=1){
+  const hint=rotationRoom(room)?.notes[phase-1]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[phase-1]??'';
+  if(bossRulesVersion>=3 && room===firstRotationRoom+tideBoss-firstRotationType)return hint+' 反潮露核，同一发连续命中可穿甲。';
+  if(bossRulesVersion>=3 && room===firstRotationRoom+tugBoss-firstRotationType)return hint+' 拆掉任一舷会露出舰桥。';
+  if(bossRulesVersion>=3 && room===3)return hint+' 同一发折回再中守卫，可以击穿刚打出的裂口。';
+  return bossRulesVersion>=3 && hint?hint+' 同一发连续命中本体可穿甲。':hint;
+}
 function rigX(x){return mirror?16-x:x;}
 function rigPart(slot){return es.find(e=>e.part===slot);}
 function positionPart(slot,x,y,active=true){
@@ -66,7 +72,40 @@ function newBossCycle(e,start,phaseChange=false){
 function bossCue(e,msg){fx.push({x:e.x,y:e.y-.55,msg,end:t+.8});}
 function rewardBossMove(e,message,damage=0){
   m.bossMoves=(m.bossMoves??0)+1;bossCue(e,message);sound.play('chord');
-  if(damage)loseEnemyHealth(e,damage);
+  if(damage)loseEnemyHealth(e,damage,'mechanism');
+}
+// One flight includes its return, both twin arrows and their on-hit effects.
+// Chip damage always gets through. Closely spaced hits leave a deeper crack for the next impact.
+const hullArmor={
+  6:{strength:24,chip:.16,pierce:2.4},
+  [crabBoss]:{strength:11,chip:.34},
+  [ramBoss]:{strength:10,chip:.065,pierce:3.2},
+  10:{strength:23,chip:.59,pierce:3},
+  [craneBoss]:{strength:28,chip:.31,pierce:2.2},
+  [tugBoss]:{strength:30,chip:.27,pierce:2},
+  [regentType]:{strength:21,chip:.115},
+  [scribeBoss]:{strength:23,chip:.22,pierce:2.6},
+  [tideBoss]:{strength:20,chip:.08},
+  8:{strength:21,chip:.2},
+  [trainBoss]:{strength:25,chip:.28,pierce:2.6},
+  [conductorBoss]:{strength:13,chip:.10,pierce:3.5}
+};
+function damageThroughHull(e,amount,kind,arrow){
+  const armor=hullArmor[e.type];
+  if(bossRulesVersion<3 || !bossRoster || !e.boss || !armor || (e.type===6 && e.breach>t) || (isFinalCore(e) && e.phase===3) ||
+    kind==='mechanism' || kind==='reflected')return amount;
+  const stress=a.hullStress??0;
+  const charge=Math.max(0,(arrow.energy??0)-3);
+  const resistance=armor.strength-(e.breach>t?2:0)-.5*charge;
+  const piercing=Math.min(amount,Math.max(0,stress+amount-resistance));
+  const rapid=t-(a.hullHitAt??-1)<=.2;
+  a.hullStress=Math.min(armor.strength,stress+amount*(rapid?4:1));
+  a.hullHitAt=t;
+  if(piercing>0 && !a.hullPierced){a.hullPierced=true;bossCue(e,'穿甲');}
+  let weakPoint=0;
+  if(e.type===regentType && ['hit','boost','split','return'].includes(kind))weakPoint=amount*.7*charge;
+  if(e.type===6 && arrow.last===e && (kind==='hit' || kind==='boost'))weakPoint=amount*.4;
+  return amount*armor.chip+piercing*((armor.pierce??6.5)-armor.chip)+weakPoint;
 }
 function crossesTime(age,dt,at){return age>=at && age-dt<at;}
 function aimedVolley(source,count,spread,speed){source.angle=Math.atan2(p.y-source.y,p.x-source.x);volley(source,count,spread,speed);}
@@ -80,16 +119,22 @@ function stepGateCrab(e,s,u,dt){
   for(const [slot,x,y,delay,bit] of [['farClaw',10.9,5.4,.15,1],['nearClaw',11.2,6.4,.65,2]]){
     const reach=ramp(u,delay,delay+.65)*(1-ramp(u,4.45,5.4));
     const arm=positionPart(slot,edge(8.4+(x-8.4)*reach),4+(y-4)*reach,!s.unlatched && u<5.4 && !(s.stopped&bit));
-    if(closing && arm.hp>0 && Math.abs(p.x-arm.x)<.64 && p.y>=arm.y-.4)hurt();
+    if(closing && arm.hp>0 && Math.abs(p.x-arm.x)<.64 && p.y>=arm.y-.4)hurt(e,'合钳');
   }
   if(s.round && crossesTime(u,dt,5.55))aimedVolley(e,3,.26,3.2);
   if(u>=6.6)newBossCycle(e,t);
 }
 const trackBuffers=[[3,8.35],[13,8.35]];
+const ramLockTime=.95,ramDashTime=1.62,ramDashDuration=1.6;
+function ramChargeCommitted(e,clock,rules){
+  if(!rules || e.type!==ramBoss || e.phase!==1 || !e.rig?.aim || e.rig.stall)return false;
+  const age=clock-e.rig.start;
+  return age>=ramLockTime && age<=ramDashTime+ramDashDuration+simulationStep;
+}
 function stepRailRam(e,s,u,dt){
-  const probe=e.phase===2 && s.round%2===0,lock=.95,go=1.62,duration=probe?.44:1.6;
-  if(!s.aim || u<lock)s.aim={x:p.x,y:p.y};
-  if(u>=go && !s.stall){
+  const probe=e.phase===2 && s.round%2===0,duration=probe?.44:ramDashDuration;
+  if(!s.aim || u<ramLockTime)s.aim={x:p.x,y:p.y};
+  if(u>=ramDashTime && !s.stall){
     const dx=s.aim.x-s.origin.x,dy=s.aim.y-s.origin.y,length=Math.hypot(dx,dy)||1;
     const next={x:e.x+9*dt*dx/length,y:e.y+9*dt*dy/length};
     e.angle=Math.atan2(dy,dx);
@@ -97,12 +142,13 @@ function stepRailRam(e,s,u,dt){
       const buffer=fixedPoint(x,y);return dist(buffer,e)>=.67 && segmentDistance(buffer,e,next)<.67;
     });
     e.x=Math.max(.8,Math.min(15.2,next.x));e.y=Math.max(.8,Math.min(9.2,next.y));
-    if(dist(e,p)<.70)hurt();
+    if(dist(e,p)<.70)hurt(e,'冲锋');
     const wall=next.x!==e.x || next.y!==e.y;
-    if(buffered || wall || u>=go+duration){
+    if(buffered || wall || u>=ramDashTime+duration){
       s.backing=wall && !buffered;
       s.stall=t+(buffered?2:probe?.55:.9);
       if(buffered){e.breach=s.stall;rewardBossMove(e,'撞墩 · 飞轮外露');}
+      if(e.phase===1 && e.hp===e.maxHp/2){enterBossPhase(e);return;}
     }
   }
   if(s.backing && t>=s.stall-.45)move(e,s.origin,2.3*dt);
@@ -118,7 +164,7 @@ function stepCargoCrane(e,s,u,dt){
   if(s.drop && !s.landed && t>=s.drop.at+.65){
     s.landed=true;const onBase=Math.abs(s.drop.x-e.x)<.95;
     for(const bee of live().filter(f=>f.type===0 && dist(f,s.drop)<1.65))loseEnemyHealth(bee,8);
-    if(dist(p,s.drop)<1.25)hurt();
+    if(dist(p,s.drop)<1.25)hurt(e,'配重落点');
     if(onBase){s.suppressed=true;rewardBossMove(e,'配重击中机座',6);}
   }
   if(e.rig!==s || e.hp<=0)return;
@@ -155,7 +201,7 @@ function stepEchoScribe(e,s,u,dt){
     while(travel>0 && echo.index<echo.path.length){
       const from={x:echo.x,y:echo.y},to=echo.path[echo.index],step=Math.min(travel,dist(echo,to));
       const arrived=move(echo,to,step);travel-=step;
-      if(!echo.hit && segmentDistance(p,from,echo)<.43){echo.hit=true;hurt();}
+      if(!echo.hit && segmentDistance(p,from,echo)<.43){echo.hit=true;hurt(e,'回程重放');}
       if(segmentDistance(head,from,echo)<.55){
         delete e.replay;e.breach=t+1.8;s.suppressed=true;rewardBossMove(e,'回声震停读头',5);break;
       }
@@ -168,19 +214,51 @@ function stepEchoScribe(e,s,u,dt){
   if(u>=7.2 && !e.replay)newBossCycle(e,t);
 }
 function tideDirection(e){return (e.rig.round%2?-1:1)*(mirror?-1:1);}
+const tideEnd=4.7;
 function tideFlow(e){
   const s=e.rig,u=t-s.start;
-  return u>=1.2 && u<4.7?tideDirection(e)*(s.reversed?-1:1)*1.65:0;
+  return u>=1.2 && u<tideEnd?tideDirection(e)*(s.reversed?-1:1)*1.65:0;
+}
+function tideLensX(e,u){
+  const path=e.phase===1?ramp(u,1,4.6):u<2.3?ramp(u,1,2.3):1-ramp(u,3,4.6);
+  return 8+(e.rig.round%2?-1:1)*(1-2*path);
+}
+function driftTidePilot(pilot,flow,dt){
+  if(flow && !(pilot.y>6 && Math.abs(pilot.x-8)>4.6)){pilot.x+=flow*dt;constrainPilot(pilot);}
+}
+function tideRecallAligned(arrow,radius){
+  if(boss?.type!==tideBoss || boss.hp<=0 || boss.shieldUntil>t || boss.rig.reversed ||
+    !['out','wait'].includes(arrow.state))return false;
+  const flow=tideFlow(boss);
+  if(!flow)return false;
+  const speed=recallSpeed(arrow),end=boss.rig.start+tideEnd;
+  if(dist(arrow,boss)-radius>=(end-t)*speed)return false;
+  // Follow a recall with the current movement input, using the same step order as combat.
+  const home={x:p.x,y:p.y},tip={x:arrow.x,y:arrow.y},lens={...rigPart('lens')};
+  const pilotSpeed=4*(1+.12*level(16));
+  let lensBlocked=dist(tip,lens)<radius,coreBlocked=dist(tip,boss)<radius,crossedLens=false;
+  for(let when=t+simulationStep;when-boss.rig.start<tideEnd;when+=simulationStep){
+    movePilot(simulationStep,pilotSpeed,home);
+    driftTidePilot(home,flow,simulationStep);
+    lens.x=rigX(tideLensX(boss,when-boss.rig.start));
+    const x=tip.x,y=tip.y,arrived=move(tip,home,speed*simulationStep),dx=tip.x-x,dy=tip.y-y;
+    const lensHit=lensBlocked || crossedLens?null:returnEntryTime(lens,x,y,dx,dy,radius);
+    const coreHit=coreBlocked?null:returnEntryTime(boss,x,y,dx,dy,radius);
+    if(coreHit!==null)return crossedLens || (lensHit!==null && lensHit<coreHit);
+    if(arrived)break;
+    if(lensHit!==null)crossedLens=true;
+    if(lensBlocked && dist(tip,lens)>=radius)lensBlocked=false;
+    if(coreBlocked && dist(tip,boss)>=radius)coreBlocked=false;
+  }
+  return false;
 }
 function stepTideOrrery(e,s,u,dt){
-  const side=s.round%2?-1:1;
-  const path=e.phase===1?ramp(u,1,4.6):u<2.3?ramp(u,1,2.3):1-ramp(u,3,4.6);
-  positionPart('lens',8+side*(1-2*path),3.65);
+  positionPart('lens',tideLensX(e,u),3.65);
   const flow=tideFlow(e);
-  if(flow && !(p.y>6 && Math.abs(p.x-8)>4.6)){p.x+=flow*dt;constrainPilot(p);}
+  driftTidePilot(p,flow,dt);
   for(const arrow of [a,twinArrow])if(arrow?.state==='wait')arrow.x=deckPoint(arrow.x+flow*dt,arrow.y).x;
-  for(const b of shots)b.x+=flow*dt;
-  if(crossesTime(u,dt,1.55)||crossesTime(u,dt,3.5))aimedVolley(e,5,.23,2.6);
+  for(const b of shots)if(!b.reflected)b.x+=flow*dt;
+  if(crossesTime(u,dt,1.55) || (crossesTime(u,dt,3.5) && !(bossRulesVersion>=3 && e.breach>t)))aimedVolley(e,5,.23,2.6);
   if(u>=6.5)newBossCycle(e,t);
 }
 const railPlate={x:8,y:7.55};
@@ -210,7 +288,7 @@ function stepSwitchTrain(e,s,u,dt){
     wagon.x=e.x+(mirror?-1:1)*1.0;wagon.y=e.y+1.65;
     joint.hp=cut?0:1;joint.x=(e.x+wagon.x)/2;joint.y=(e.y+wagon.y)/2;
   }else joint.hp=0;
-  if(!unpowered && ((dist(e,p)<.7) || (wagon.hp>0 && dist(wagon,p)<.65)))hurt();
+  if(!unpowered && ((dist(e,p)<.7) || (wagon.hp>0 && dist(wagon,p)<.65)))hurt(e,'车组撞击');
   if(crossesTime(u,dt,5.1) && !s.powerCut)aimedVolley(e,3,.25,3.5);
   if(clock>=9.2)newBossCycle(e,t);
 }
@@ -245,6 +323,7 @@ function stepRotationBoss(e,dt){
   if(e.charge && t>=e.until){e.echoFiredAt=t;aimedVolley(e,5,.3,4.5);e.charge=false;}
 }
 function changeRotationPhase(e){
+  const flywheelTime=bossRulesVersion && e.type===ramBoss?Math.max(0,(e.breach??0)-t):0;
   delete e.nextPath;delete e.replay;delete e.breach;
   for(const f of [a,twinArrow])if(f){delete f.mirrorTrace;delete f.lensCycle;delete f.hornBeat;delete f.clawMask;}
   for(const [slot,x,y] of rotationActor(e).parts){
@@ -252,6 +331,7 @@ function changeRotationPhase(e){
     delete part.defeatedAt;part.knot=0;
   }
   newBossCycle(e,e.shieldUntil,true);
+  if(flywheelTime)e.breach=e.shieldUntil+flywheelTime;
 }
 function bossOutboundContact(e,arrow){
   if(boss?.type===conductorBoss && !(boss.shieldUntil>t) && !boss.rig.answered && e.part===singingHorn(boss,t-boss.rig.start)){
@@ -279,8 +359,18 @@ function bossReturnContact(e,arrow){
   }else if(b.type===tideBoss && e.part==='lens'){
     arrow.lensCycle=s.start;
   }else if(b.type===tideBoss && e===b && arrow.lensCycle===s.start && !s.reversed && tideFlow(b)){
-    s.reversed=true;for(const shot of shots){shot.angle=tideDirection(b)>0?Math.PI:0;shot.speed=7;}
-    rewardBossMove(b,'反潮',5);
+    s.reversed=true;
+    recordTideCue(arrow,'hit');
+    for(const shot of shots){
+      if(bossRulesVersion>=2){
+        shot.reflected=true;shot.angle=Math.atan2(b.y-shot.y,b.x-shot.x);
+      }else shot.angle=tideDirection(b)>0?Math.PI:0;
+      shot.speed=7;
+    }
+    if(bossRulesVersion>=3){
+      b.breach=t+1.6;
+      rewardBossMove(b,'反潮 · 核心外露',1+Math.min(3,arrow.piercedCount??0));
+    }else rewardBossMove(b,'反潮',bossRulesVersion>=2?7:5);
   }else if(b.type===trainBoss && e.part==='coupler' && !s.powerCut){
     s.powerCut=u;b.breach=t+2;rewardBossMove(b,'断电停靠',4);
   }
@@ -295,9 +385,11 @@ function validRotationBattle(data,battle){
   const point=v=>v && Number.isFinite(v.x) && Number.isFinite(v.y) && v.x>=0 && v.x<=16 && v.y>=0 && v.y<=10;
   const time=value=>Number.isFinite(value) && value>=0;
   if(leaders.length!==1 || e.type!==type || e.maxHp!==spec.hp || e.hp<=0 || e.hp>e.maxHp ||
-    e.phase!==(e.hp>e.maxHp*.5?1:spec.notes.length===3 && e.hp<=e.maxHp*.3?3:2) ||
     !point(e) || !e.rig || !time(e.rig.start) || e.rig.start>data.time+1.5+1e-8 ||
     !Number.isSafeInteger(e.rig.round) || e.rig.round<0 || battle.wave!==1 || battle.mirror!==roomMirrored(data.seed,data.room))return false;
+  const finishingCharge=e.hp===e.maxHp/2 && ramChargeCommitted(e,data.time,data.bossRulesVersion);
+  const expectedPhase=e.hp>e.maxHp/2 || finishingCharge?1:spec.notes.length===3 && e.hp<=e.maxHp*.3?3:2;
+  if(e.phase!==expectedPhase)return false;
   const parts=foes.filter(f=>f.type===rigPartType);
   if(parts.length!==spec.parts.length || !spec.parts.every(([slot])=>parts.some(f=>f.part===slot && point(f) &&
     f.maxHp===(type===tugBoss?6:1) && f.hp<=f.maxHp)))return false;

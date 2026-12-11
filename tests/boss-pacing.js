@@ -1,0 +1,97 @@
+// Follow the same reachable loop on both versions. It leaves enough room to dodge guards and board the carrier.
+const perimeterStops=[[13.4,8.65],[13.4,5.35],[2.6,5.35],[2.6,8.65]];
+function flyPerimeterTrial(){
+  let next=0;
+  for(let step=0;phase==='play' && step*simulationStep<100;step++){
+    const [side,y]=perimeterStops[next],x=rigX(side);
+    input('a',p.x>x+.05);input('d',p.x<x-.05);input('w',p.y>y+.05);input('s',p.y<y-.05);
+    if(Math.hypot(p.x-x,p.y-y)<.13)next=(next+1)%perimeterStops.length;
+    if(arrowsHome())input(' ',true);
+    if(volleyState()==='wait' || (volleyState()==='out' && (a.hops??0)>=4))input(' ',false);
+    tick(simulationStep);
+  }
+}
+
+function runBossPacing(){
+  const mixed=mixedTimingBuild,report=strongTimingBuild;
+  const dock=timingCards('跃频、超频、永鸣、回旋、长链、穿甲尖、加速箭');
+  const withoutSplit=build=>build.map(id=>id===moduleEffects.split?3:id);
+  const outerBuilds=[[0,12],[0,30],[0,25]];
+  const dockBuilds=[timingCards('跃频、标频、择新、扩幅、穿甲尖、加速箭、返刃'),withoutSplit(dock),dock];
+  const coreBuilds=[mixed,withoutSplit(report),report];
+  const ranges=[[40,50],[45,55],[50,60],[65,80]],builds=[outerBuilds,dockBuilds,coreBuilds,coreBuilds];
+  const rows=['静默 0 · 八种子中位数（秒） · 同一首领的新旧规则使用同一组牌和操作',
+    '首领 / 常规 / 近成型 / 成型 / 原成型 / 常规目标'];
+  const failures=[];
+  for(const [area,plan] of sectorPlans.entries()){
+    const first=firstRotationRoom+area*2;
+    for(const room of [plan.bossRoom,first,first+1]){
+      const seeds=[];
+      for(let s=0;seeds.length<8;s++)if(drawBossRoster(s)[area]===room)seeds.push(s);
+      const times=[];
+      for(const [rules,build] of [[2,builds[area][2]],...builds[area].map(b=>[currentBossRules,b])]){
+        const samples=[];
+        for(const seed of seeds){
+          boardTimingTrial(seed,null,build,rules,area);
+          if(n!==room)throw Error('首领舱门失配 '+seed);
+          if(boss.type===tideBoss)flyTideTrial('遇线');
+          else if(n===regentRoom)flyMirrorBattle();
+          else if(n===3 || n===carrierRoom)flyPerimeterTrial();
+          else flyDockBattle();
+          if(phase!=='end' || p.hp<=0 || boss.hp>0)failures.push(bossTitle(room)+' 种子 '+seed+' 未击破，规则 '+rules+'，模块 '+build.join(','));
+          else samples.push(t);
+        }
+        samples.sort((a,b)=>a-b);
+        times.push(samples.length===seeds.length?(samples[3]+samples[4])/2:NaN);
+      }
+      const [previous,regular,near,strong]=times,[lo,hi]=ranges[area];
+      if(!(regular>=lo && regular<=hi))failures.push(bossTitle(room)+' 常规时长超出目标');
+      if(Math.abs(strong-previous)>1)failures.push(bossTitle(room)+' 成型用时偏离原成绩超过 1 秒');
+      if(!(strong<near && near<regular))failures.push(bossTitle(room)+' 的近成型用时没有落在两档之间');
+      rows.push([bossTitle(room),regular.toFixed(2),near.toFixed(2),strong.toFixed(2),previous.toFixed(2),lo+'–'+hi].join(' / '));
+    }
+  }
+
+  boardTimingTrial(3975435671,null,report,currentBossRules,2);
+  if(!flyTideTrial('遇线') || Math.abs(t-6.98)>1 || !m.bossMoves)failures.push('原评测种子未复现约七秒的反潮速杀');
+  rows.push('原评测星仪 / '+t.toFixed(2)+' 秒 / 反潮 '+m.bossMoves+' 次');
+  const tideSeeds=[3975435671,1,3,6,7,14,16,17];
+  const tideWins=[0,0,0,0];
+  for(const runSeed of tideSeeds){
+    for(const [i,[build,policy]] of [[mixed,'悬停'],[mixed,'遇线'],[report,'悬停'],[report,'遇线']].entries()){
+      boardTimingTrial(runSeed,null,build,currentBossRules,2);
+      if(boss.type!==tideBoss)throw Error('当前星仪对照的种子失配');
+      if(flyTideTrial(policy))tideWins[i]++;
+      if(policy==='遇线' && !m.bossMoves)failures.push('抓住金线未触发反潮 '+runSeed);
+    }
+  }
+  if(tideWins[0]>=tideWins[1] || tideWins.slice(1).some(wins=>wins!==tideSeeds.length))failures.push('星仪两种配装的收箭对照失效');
+  rows.push('当前星仪 · 常规悬停 / 常规遇线 / 成型悬停 / 成型遇线（通关） '+tideWins.map(wins=>wins+'/8').join(' · '));
+  for(const arrow of ['标准','静默']){
+    boardTimingTrial(3975435671,null,arrow==='标准'?[0]:[],currentBossRules,2,arrow);
+    if(!flyTideTrial('遇线') || !m.bossMoves)failures.push(arrow+'箭基础反潮路线未通关');
+  }
+  const shared=timingCards('跃频、超频、长链、回声探路、永鸣、回旋、余锋、蓄鸣、穿甲尖、远渡、加速箭、返刃');
+  for(const [area,room] of [[2,firstRotationRoom+tideBoss-firstRotationType],[2,regentRoom],[finaleSector,sectorPlans[finaleSector].bossRoom]]){
+    let seed=0;
+    while(drawBossRoster(seed)[area]!==room)seed++;
+    for(const arrow of Object.keys(arrowTypes)){
+      boardTimingTrial(seed,null,shared,currentBossRules,area,arrow);
+      if(boss.type===tideBoss)flyTideTrial('遇线');
+      else if(room===regentRoom)flyMirrorBattle();
+      else flyDockBattle();
+      if(phase!=='end' || p.hp<=0 || boss.hp>0)failures.push(arrow+'箭未能通过 '+bossTitle(room));
+    }
+  }
+  let finalSeed=0;
+  while(drawBossRoster(finalSeed)[finaleSector]!==sectorPlans[finaleSector].bossRoom)finalSeed++;
+  boardTimingTrial(finalSeed,null,mixed,currentBossRules,finaleSector);
+  while(t<1)tick(simulationStep);
+  const relay=es.find(e=>e.relaySlot);
+  loseEnemyHealth(relay,relay.hp);
+  if(!boss.sweepOffline || !writeVoyage() || !restoreVoyage(readVoyage()) || !boss.sweepOffline)failures.push('核心中线断电没有随战斗续档');
+  boss.action='扫射';boss.charge=true;attack(boss);
+  if(shots.length!==4 || shots.some(s=>Math.abs(s.angle-boss.angle)<.44) || boss.sweepOffline)failures.push('续档后的断电扫射没有保留中央通道');
+  if(failures.length)throw Error([...failures,...rows].join('\n'));
+  return rows.join('\n');
+}

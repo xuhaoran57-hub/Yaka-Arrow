@@ -210,6 +210,8 @@ function drawModules(...args){
   return drawModuleOffer(...args).options;
 }
 
+const commonShopPrice=4,discountShopPrice=2;
+function regularShopPrice(card){return card.id===21?7:card.quality==='rare'?6:commonShopPrice;}
 function drawStock(pool,build,rand,arrow='标准',discount=false){
   const options=moduleOptions(pool,build,arrow),items=[];
   for(const quality of ['common','common','rare']){
@@ -218,7 +220,7 @@ function drawStock(pool,build,rand,arrow='标准',discount=false){
     if(!choices.length)choices=options.filter(card=>card.quality!=='legendary');
     if(!choices.length)break;
     const card=choices[Math.floor(rand()*choices.length)];
-    const price=discount && !items.length?2:card.id===21?7:card.quality==='rare'?6:4;
+    const price=discount && !items.length?discountShopPrice:regularShopPrice(card);
     items.push({id:card.id,price,sold:false});
     options.splice(options.indexOf(card),1);
   }

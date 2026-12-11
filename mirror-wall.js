@@ -129,7 +129,7 @@ function stepMirrorMachine(machine,dt){
   while(budget>0 && echo.index<echo.path.length){
     const to=echo.path[echo.index],from={x:echo.x,y:echo.y},length=dist(from,to);
     const arrived=move(echo,to,budget);
-    if(!echo.hit && segmentDistance(p,from,echo)<.42){hurt();echo.hit=true;}
+    if(!echo.hit && segmentDistance(p,from,echo)<.42){hurt(machine,'回程重放');echo.hit=true;}
     if(!arrived)break;
     budget-=length;echo.index++;
   }

@@ -132,6 +132,18 @@ function roomMirrored(seed,room){
 // One opening scout enters from the marked side hatch after the first defeat.
 const outerFlankBee=[0,12.6,5.6];
 const outerFlankWave={reserve:[outerFlankBee]};
+// The beacon covers the approach through the scout. The left side stays outside its field.
+const oldBeaconColumn={opening:[[0,8,6.6],[1,7.1,4.6],[beaconType,8.2,5.1],[2,12.4,3.5,'flankGun']]};
+// The guard and gun are outside the field. The jump to the rear scout leaves both on the return path.
+const beaconColumnWave={opening:[[0,12.15,2.55],[1,12.6,6.8],[beaconType,12.15,1.5],[2,12.65,5.5,'flankGun']]};
+const dockCrossGuns={opening:[[4,4.7,5.9],[1,7,4.6],[2,4.1,3.8],[2,12.4,4.6,'flankGun']]};
+function openingWaveFor(room,spec,silence){
+  if(bossRulesVersion>=3 && spec.type==='battle' && !spec.threat){
+    if(room===templateRoomStart+2 && spec.formation===0)return bossRulesVersion>=4?beaconColumnWave:oldBeaconColumn;
+    if(room===templateRoomStart+1 && spec.formation===9)return dockCrossGuns;
+  }
+  return outerOpeningWave(room,spec,silence);
+}
 function outerFlankExit(mirrored){return {x:mirrored?1.6:14.4,y:8.2};}
 // Crossfire keeps its guard and two guns. The original two scouts cross midfield abreast.
 const crossfireWave={
@@ -150,13 +162,14 @@ function outerOpeningWave(room,spec,silence,build=trialDraft?.build){
 }
 function planWave(room,index,cleared,mirrored=false,escortBerth=false,formation,openingWave=null){
   const group=roomWaves(room,formation)[index];
-  const base=(escortBerth && group.berthOpening) || (mirrored && group.mirroredOpening) || group.opening;
+  const base=(index===0 && openingWave!==crossfireWave && openingWave?.opening) ||
+    (escortBerth && group.berthOpening) || (mirrored && group.mirroredOpening) || group.opening;
   if(!group.support || cleared<2)return {opening:base,reserve:[]};
 
   const roster=base.concat(group.support);
   if(cleared<6){
     const count=index===0 || base.length===5 ? 5 : 6;
-    if(openingWave && index===0){
+    if(openingWave?.reserve && index===0){
       if(openingWave===crossfireWave)return crossfireWave;
       return {opening:roster.slice(0,count-1),reserve:outerFlankWave.reserve};
     }

@@ -5,11 +5,12 @@
 <title>哨箭战斗回归</title>
 <h1>哨箭战斗回归</h1>
 <p><a href="../index.html?trial=recall">试玩宽轨与群星归线（种子 29）</a> · <a href="../index.html?trial=random">随机种子试玩</a> · <a href="arrow-comparison.html">箭型对照试玩</a> · <a href="?trial=compare">箭型试玩回归</a> · <a href="?voyage">25 舱实跑</a> · <a href="?balance">船坞、内核与终局战斗对照</a> · <a href="?rooms">精英、地形与编队</a> · <a href="?rewards">奖励与构筑</a> · <a href="regression.html">全部回归</a></p>
-<p><a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a> · <a href="?motion">敌人动作</a></p>
+<p><a href="?pacing">十二位首领构筑与时长</a> · <a href="?timing">收箭、首领与侧翼增援对照</a> · <a href="?economy">商店与精英路线对照</a> · <a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a> · <a href="?motion">敌人动作</a></p>
 <pre id="results">正在运行…</pre>
 <div hidden>
-  <div id="menu-home"><button id="menu-start"></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
+  <div id="menu-home"><button id="menu-continue"></button><button id="menu-start"><span id="menu-start-label"></span></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
   <a id="menu-daily" href="?daily">每日挑战</a>
+  <a id="menu-compare" href="?trial=compare" hidden>箭型对照试玩</a>
   <section id="daily-view" hidden><p id="daily-date"></p><button id="daily-start"></button><button id="daily-resume" hidden></button>
     <details id="daily-history" hidden><summary>已结算航迹</summary><select id="daily-record"></select><input id="daily-code"><button id="daily-copy"></button>
       <input id="daily-peer"><button id="daily-compare"></button><p id="daily-status"></p><div id="daily-map"></div></details>
@@ -39,7 +40,7 @@
   <div id="metrics"><b id="life-value"></b><div id="life-pips"></div><span id="threat"></span></div>
   <span id="cast-tip"></span><button id="log-toggle"></button>
   <section id="logbook" hidden><h2 id="log-title"></h2><button id="log-close"></button><p id="training-report" hidden></p><p id="voyage-stats" hidden></p>
-    <div id="voyage-report"><div id="route-map"></div><p id="route-caption"></p><div id="build"></div><div id="records"></div></div>
+    <div id="voyage-report"><div id="route-map"></div><p id="route-caption"></p><div id="build"></div><p id="room-summary"></p><details><summary>详细战斗数据</summary><div id="records"></div></details></div>
   </section>
   <canvas id="battlefield" width="576" height="360"></canvas><small id="crystals"></small><small id="frequency"></small>
   <button id="swap-arrow" hidden><span>换位</span></button>
@@ -104,6 +105,8 @@
 </script>
 <script src="regression.js"></script>
 <script src="dock-balance.js"></script>
+<script src="recall-timing.js"></script>
+<script src="boss-pacing.js"></script>
 <script src="full-voyage.js"></script>
 <script src="room-templates.js"></script>
 <script src="reward-actions.js"></script>
@@ -115,6 +118,12 @@
   try {
     if(dailyMode){
       document.querySelector('#results').textContent=runDailyRegressions();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('pacing')){
+      document.querySelector('#results').textContent=runBossPacing();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('timing')){
+      document.querySelector('#results').textContent=runTimingComparisons();
       document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('motion')){
       runEnemyMotionRegressions().then(text=>{
@@ -136,6 +145,9 @@
       document.documentElement.dataset.status='passed';
     }else if(comparisonMode){
       document.querySelector('#results').textContent=runArrowComparisonRegressions();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('economy')){
+      document.querySelector('#results').textContent=runShopComparison();
       document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('voyage')){
       document.querySelector('#results').textContent=runFullVoyage(Number(new URLSearchParams(location.search).get('silence')));

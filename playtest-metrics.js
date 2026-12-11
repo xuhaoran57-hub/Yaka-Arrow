@@ -1,7 +1,7 @@
 // Random-playtest measurements stay in this browser and can be exported from the journal.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-10.2';
+const trialBuild='2026-12-11.5';
 const trialBuildOrder=new Intl.Collator('en',{numeric:true});
 function trialBuildAtLeast(build,release){
   return typeof build==='string' && /^\d{4}-\d{2}-\d{2}\.\d+$/.test(build) && trialBuildOrder.compare(build,release)>=0;
@@ -14,6 +14,18 @@ let lastSampleDay;
 
 // Count volleys, including twins as one cast. A volley can offer both kinds at different times.
 const nearRecallWindow=1,multiRecallWindow=2;
+const tideCueStages=['offered','taken','hit'];
+// Input can advance the simulation between frames. Count the cue the player actually saw.
+const visibleTideCues=new WeakSet();
+function recordTideCue(arrow,stage){
+  const counts=m.recallWindows?.tide;
+  if(!counts)return;
+  const step=tideCueStages.indexOf(stage);
+  if(tideCueStages.indexOf(arrow.tideCue)!==step-1)return;
+  // A twin volley can show two lines. Each stage counts once, and the guided arrow must hit.
+  if(![a,twinArrow].some(f=>f && tideCueStages.indexOf(f.tideCue)>=step))counts[stage]++;
+  arrow.tideCue=stage;
+}
 function newRecallWindows(room,layer){
   const counts=()=>({any:0,near:0,multi:0});
   return {sector:sectorPlans[sector].name,room,layer,casts:0,offered:counts(),taken:counts(),hit:counts()};
@@ -28,7 +40,9 @@ function validRecallWindows(row){
       Math.max(current.near,current.multi)>current.any || current.any>current.near+current.multi)return false;
     previous=current;
   }
-  return true;
+  const tide=row.tide;
+  return tide===undefined || (tide && tideCueStages.every(k=>count(tide[k])) &&
+    tide.hit<=tide.taken && tide.taken<=tide.offered && tide.offered<=row.casts);
 }
 function countRecallWindow(counts,previous,mask){
   if(mask && !previous)counts.any++;
@@ -37,7 +51,7 @@ function countRecallWindow(counts,previous,mask){
   return previous | mask;
 }
 function observeRecallWindow(flights,released=false){
-  if(a.observedWindows===undefined || has(18) || !flights.some(f=>f.state==='out' && f.hops>0))return;
+  if(a.observedWindows===undefined || has(18) || !flights.some(f=>f.state==='out' && f.hops>0))return 0;
   const targets=new Set(),near=new Set(),standing=live(),radius=recallRadius();
   const wall=mirrorWallAt(t,wallArrowMargin);
   for(const flight of flights){
@@ -51,7 +65,7 @@ function observeRecallWindow(flights,released=false){
     }
   }
   const mask=(near.size?nearRecallWindow:0) | (targets.size>=2?multiRecallWindow:0);
-  if(!mask)return;
+  if(!mask)return 0;
   const stats=m.recallWindows;
   a.observedWindows=countRecallWindow(stats.offered,a.observedWindows,mask);
   if(released && !a.windowTargets){
@@ -59,6 +73,7 @@ function observeRecallWindow(flights,released=false){
     a.windowTargets=targets;a.windowThreats=near;
     for(const flight of flights)flight.sampledReturn=true;
   }
+  return mask;
 }
 function sampleFlightWindows(){
   if(a.observedWindows===undefined || a.observedWindows===(nearRecallWindow|multiRecallWindow) ||
@@ -119,8 +134,12 @@ function storeTrialRun(won){
   const doors=trialDraft.doors.map(door=>{
     const {sector,layer,hp,options,chosen,battle,after,crystals,echoes}=door;
     const windows=battle?.recallWindows??(door===fighting?m.recallWindows:null);
-    return {sector:sectorPlans[sector].name,layer,hp,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat})),
+    const bossDoor=options.some(o=>o.key===chosen && o.kind==='boss');
+    const room=(bossDoor && (door.room || battle?.bossMechanic?.name)) || windows?.room || door.room;
+    return {sector:sectorPlans[sector].name,layer,hp,entryCrystals:crystals,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat})),
       chosen:chosen===null?null:options.findIndex(o=>o.key===chosen),
+      ...(room?{room}:{}),...(bossDoor?{bossBuild:door.build.map(id=>moduleCatalog[id].name)}:{}),
+      ...(door.shopAffordable!==undefined?{shopAffordable:door.shopAffordable}:{}),
       battle:battle && {won:battle.won,hurt:battle.hurt,seconds:battle.seconds,reward:battle.reward,
         ...(battle.bossMechanic?{bossMechanic:battle.bossMechanic}:{})},
       ...(windows?{recallWindows:windows}:{}),
@@ -220,14 +239,27 @@ async function refreshSavedSample(){
   catch{savedSampleButton.hidden=true;}
 }
 
-// Online random trials also send the same cumulative export to the organizer's collector.
-// The regression page replaces the sender. The first copy waits until every script has loaded.
+// Static and offline copies keep the same export locally. A collector must identify itself first.
 const uploadKey='auto-upload';
 const uploadOption=document.getElementById('option-trial-upload');
 const uploadNote=document.getElementById('trial-upload-note');
-let sendTrialUpload=/^https?:$/.test(location.protocol)?(text,closing)=>fetch('api/playtest',{method:'POST',
-  headers:{'Content-Type':'application/json'},body:text,keepalive:closing && new Blob([text]).size<60000}).then(response=>response.ok):null;
+let sendTrialUpload=null;
 let uploadDirty=false,uploadTimer=0,uploadedAt=0,uploadFailed=false,uploadReady=false;
+let uploadAttempt=0,lastUploadResult=0;
+
+async function connectTrialCollector(){
+  const url=uploadOption.dataset.collector;
+  if(!url || !/^https?:$/.test(location.protocol) || sendTrialUpload)return;
+  const identified=response=>response.ok && response.headers.get('X-Playtest-Collector')==='1';
+  try{
+    const response=await fetch(url,{method:'HEAD',cache:'no-store',mode:'same-origin',redirect:'error'});
+    if(!identified(response) || sendTrialUpload)return;
+  }catch{return;}
+  sendTrialUpload=(text,closing)=>fetch(url,{method:'POST',mode:'same-origin',redirect:'error',
+    headers:{'Content-Type':'application/json'},body:text,keepalive:closing && new Blob([text]).size<60000}).then(identified);
+  showUploadNote();
+  queueTrialUpload(true);
+}
 
 function trialUploadActive(){
   return trialMode==='random' && Boolean(sendTrialUpload) && sampleValue(uploadKey)!==false;
@@ -246,21 +278,31 @@ function flushTrialUpload(closing=false){
   uploadDirty=false;
   let text;
   try{text=JSON.stringify(randomTrialSample());}catch{return;}
-  const sentAt=Date.now();
+  const sentAt=Date.now(),attempt=++uploadAttempt;
   sendTrialUpload(text,closing).then(ok=>{
     if(!ok)throw Error('rejected');
-    uploadedAt=sentAt;uploadFailed=false;
+    uploadedAt=Math.max(uploadedAt,sentAt);
+    if(attempt>=lastUploadResult){lastUploadResult=attempt;uploadFailed=false;}
   }).catch(()=>{
+    if(attempt<lastUploadResult)return;
+    lastUploadResult=attempt;
     uploadFailed=true;uploadDirty=true;
-    if(!closing && !uploadTimer)uploadTimer=setTimeout(flushTrialUpload,120000);
+    if(!closing && !uploadTimer && trialUploadActive())uploadTimer=setTimeout(flushTrialUpload,120000);
   }).finally(showUploadNote);
 }
+function trialUploadStatus(){
+  if(!sendTrialUpload)return '记录保存在本机，可从航海日志导出 JSON。';
+  if(!trialUploadActive())return '自动提交已关闭，可从航海日志导出 JSON。';
+  const last=uploadedAt?'最近成功提交于 '+new Date(uploadedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+'。':'';
+  if(uploadFailed)return '上次提交未成功，将重试。也可导出 JSON。'+last;
+  return last || '已连接试玩收集服务，等待首次提交。';
+}
 function showUploadNote(){
-  uploadNote.hidden=trialMode!=='random' || !sendTrialUpload;
+  uploadNote.hidden=trialMode!=='random';
   if(uploadNote.hidden)return;
-  const time=uploadedAt?'最近一次提交于 '+new Date(uploadedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+'。':'';
-  uploadNote.textContent=sampleValue(uploadKey)===false?'已关闭自动提交。可在「设置」重新打开，或导出 JSON 交给组织者。':
-    '在线试玩会把本机随机试玩记录自动提交给组织者，不含姓名和设备信息，可在「设置」关闭。'+(uploadFailed?'上次提交未成功，稍后会重试。':time);
+  uploadOption.parentElement.hidden=!sendTrialUpload;
+  uploadNote.textContent=trialUploadStatus()+(trialUploadActive()?' 自动提交可在「设置」关闭。':'');
+  if(uploadReady && phase==='menu' && !homeView.hidden)refreshHome();
 }
 if(trialMode==='random'){
   sampleExport.hidden=false;
@@ -297,7 +339,6 @@ if(trialMode==='random'){
   document.addEventListener('visibilitychange',visitRandomTrial);
   visitRandomTrial();
   if(sampleValue(pendingJsonKey))autoSaveTrialJson();
-  uploadOption.parentElement.hidden=!sendTrialUpload;
   uploadOption.checked=sampleValue(uploadKey)!==false;
   uploadOption.onchange=()=>{
     const persisted=storeSample(uploadKey,uploadOption.checked);
@@ -313,5 +354,6 @@ if(trialMode==='random'){
   showUploadNote();
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flushTrialUpload(true);});
   window.addEventListener('pagehide',()=>flushTrialUpload(true));
-  window.addEventListener('load',()=>{uploadReady=true;queueTrialUpload(true);});
+  window.addEventListener('load',()=>{uploadReady=true;connectTrialCollector();});
+  window.addEventListener('online',connectTrialCollector);
 }

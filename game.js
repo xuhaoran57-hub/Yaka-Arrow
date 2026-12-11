@@ -7,6 +7,7 @@ const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8,10,4,5,6,6,
 const sectorRoomHints=['借卸货线上的工蜂跳到后排炮台。','先拆装配台侧后的护卫，再沿装配线收箭。','把回程拉过盾卫正面，再切入装配台。','借甲板边沿的装配蜂跃上母舰。','借铁卫靠近干扰器，拆掉它再跳到远炮。','观察两座炉的金环，优先打断先启动的一座。','从墙端换侧，给镜后的炮位留一条回程。','让箭停在执政官背后，回切发光的背核。','先击碎前排蜂巢，用新生蜂接向后排。','站在静默圈外续跳，或直接击破信标。','从蜂巢一翼切入，用回程穿过静默圈。'];
 const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','静默信标','抓箭者','干扰器','系链双子','反射盾卫','镜像机',...rotationBosses.map(spec=>spec.name),'首领部件'];
 let n=0,owned=[],keys=new Set(),phase,p,a,twinArrow=null,es,shots,t,m,logs=[],prev=0,inv,fast,fx,endEffectTime;
+const controlHolds=new Map();
 const simulationStep = 1 / 240;
 const maxEnergy = 8, perfectCatchWindow = .15, clearSlowMotion = .4;
 const swapCooldown=4,swapProtection=.2;
@@ -22,17 +23,17 @@ const level=(i,modules=owned)=>modules.filter(x=>x===i).length;
 const capacity=(modules=owned,perks=voyageMirror)=>6+Number(perks.includes('hull'))+2*level(17,modules);
 function nextRandomState(state){return (Math.imul(state,1664525)+1013904223)>>>0}
 function random(){rng=nextRandomState(rng);return rng/4294967296}
-function requestNewVoyage(runSeed=trialMode==='recall'?29:crypto.getRandomValues(new Uint32Array(1))[0],difficulty=0,rotateBosses=true){
+function requestNewVoyage(runSeed=trialMode==='recall'?29:crypto.getRandomValues(new Uint32Array(1))[0],difficulty=0,rotateBosses=true,bossRules=currentBossRules,openingArrow='标准'){
  const slot=readVoyage();
- if(slot.state==='ready'||slot.state==='invalid'||slot.state==='legacy')showSlot('replace',slot,runSeed,difficulty,rotateBosses);
+ if(slot.state==='ready'||slot.state==='invalid'||slot.state==='legacy')showSlot('replace',slot,runSeed,difficulty,rotateBosses,bossRules,openingArrow);
  else if(!knowsTraining() && !meta.echoes && !meta.unlocked.length)startTraining(runSeed);
- else newRun(runSeed,undefined,difficulty,rotateBosses);
+ else newRun(runSeed,undefined,difficulty,rotateBosses,bossRules,openingArrow);
 }
-function newRun(s,comparison,difficulty=0,rotateBosses=true){
+function newRun(s,comparison,difficulty=0,rotateBosses=true,bossRules=currentBossRules,openingArrow='标准'){
  rememberTraining();
  claimVoyageSlot();
  seed=s;rng=s;health=6;elapsed=0;owned=[];logs=[];
- $('#records').textContent='';startVoyage(comparison,difficulty,rotateBosses);
+ $('#records').textContent='';startVoyage(comparison,difficulty,rotateBosses,bossRules,openingArrow);
 }
 function spawn(type,x,y,delay=.8,atSource=false){
  if(!atSource && !training && n!==carrierRoom && dist(p,{x,y})<2){x=x<8?14:2;if(dist(p,{x,y})<2)y=y<5?8:2}
@@ -48,6 +49,7 @@ function spawnRoomEnemy([type, x, y, slot]) {
  if (slot === 'elite') makeElite(enemy);
  else if(slot==='prism'){enemy.prism=true;enemy.hp=enemy.maxHp=1;}
  else if(slot==='flank')enemy.hp=enemy.maxHp=12;
+ else if(slot==='flankGun')enemy.next+=.9;
  else if (slot==='lead' || slot==='lag'){
   enemy.hp=enemy.maxHp=Math.round(16*encounter.hpScale);
   if(slot==='lag')enemy.next+=1.9;
@@ -67,7 +69,7 @@ function makeElite(enemy){
 }
 function sendWave() {
  const berth=encounter.type==='battle' && encounter.layer===2 && isEscortBerth(sector,n,currentNode());
- const formation=planWave(n,wave,encounter.density,mirror,berth,encounter.formation,outerOpeningWave(n,encounter,silenceLevel));
+ const formation=planWave(n,wave,encounter.density,mirror,berth,encounter.formation,openingWaveFor(n,encounter,silenceLevel));
  wave++;
  waveReserve=formation.reserve;
  if(encounter.threat==='增援加倍'){
@@ -97,6 +99,9 @@ function reserveReady(remaining){
  if(!waveReserve.length)return false;
  const opening=pendingOuterOpening();
  if(opening===crossfireWave)return es.some(e=>e.type===2 && e.hp<e.maxHp);
+ // 护炉纵队、回钩屏障的侧翼在第三名守卫仍在场时进舱。
+ if(bossRulesVersion>=2 && encounter.type==='battle' && !encounter.threat &&
+   ((n===templateRoomStart+1 && encounter.formation===0) || (n===templateRoomStart+2 && encounter.formation===10)))return remaining<=3;
  return remaining<=(opening===outerFlankWave?3:2);
 }
 function deployWaveReserve(){
@@ -124,7 +129,7 @@ function activateScene() {
 }
 function resetSceneState(){
  roomTerrain=[];
- keys.clear();t=inv=fast=wave=0;waveReserve=[];boss=null;pendingReward=null;pilotFacingLeft=false;
+ clearControlInputs();t=inv=fast=wave=0;waveReserve=[];boss=null;pendingReward=null;pilotFacingLeft=false;
  catchStreak=resonanceUntil=hitstopRemaining=clearTimeLeft=0;
  twinArrow=null;shots=[];resetArrowEffects();endEffectTime=0;fx=[];es=[];m={hurt:0,fire:0,active:0,back:0,passive:0,system:0,returnActive:0,boosts:0,breaks:0,damage5:0,firstUse:{}};
 }
@@ -151,6 +156,9 @@ function startEncounter(room,spec){
  if(trialMode==='random' && trialDraft?.startedAt && trialBuildAtLeast(trialDraft.build,'2026-12-09.1'))m.recallWindows=newRecallWindows(activeRoomTitle(),layer);
  if(voyageArrow==='双生')twinArrow={...a};
  prepareRoomDeck(n);updateRoomHud();activateScene();resizeArcadeSurface();sendWave();
+  if(boss?.type===tideBoss && bossRulesVersion>=2 && m.recallWindows && trialBuildAtLeast(trialDraft.build,'2026-12-11.3')){
+   m.recallWindows.tide={offered:0,taken:0,hit:0};
+  }
  navigationHint.textContent=encounterHint();
  draw();writeVoyage();
 }
@@ -160,12 +168,18 @@ function encounterHint(){
   ?' 静默圈内会切断续跳。':'';
  if(encounter?.terrain!==undefined){
   const [name,hint]=sectorTerrains[sector][encounter.terrain];
-  const crossing=outerOpeningWave(n,encounter,silenceLevel)===crossfireWave?'向炮台一侧横移，两只蜂同时带圈时松手。':'';
+  const opening=openingWaveFor(n,encounter,silenceLevel);
+  let tactic='';
+  if(opening===crossfireWave)tactic='向炮台一侧横移，两只蜂同时带圈时松手。';
+  if(opening===oldBeaconColumn)tactic='正面的信标会截断连跳。先拆信标，或从远离炮位的一侧绕进后排。';
+  if(opening===beaconColumnWave)tactic='沿炮台一侧出箭。铁卫和炮台同时亮圈时松手，回程能穿过两者。';
+  if(opening===dockCrossGuns)tactic='两侧炮位依次锁线。横移避开第一发，可借前排切到第二门炮。';
   const rule=encounter.rule==='限时'?challengeTime+' 秒内清场':encounter.rule==='无伤'?'无伤清场':encounter.threat;
-  return name+' · '+crossing+hint+(eliteTactics[encounter.affix]??'')+(rule?'　'+rule:'')+fieldHint;
+  return name+' · '+tactic+hint+(eliteTactics[encounter.affix]??'')+(rule?'　'+rule:'')+fieldHint;
  }
  if(eliteTactics[encounter?.affix])return eliteTactics[encounter.affix]+fieldHint;
- if(sector===finaleSector)return roomVersion?'借后方中继回切核心，第三阶段让回程穿过共鸣柱。':'';
+ if(sector===finaleSector)return bossRulesVersion>=3?'击毁中继或换位后的护航蜂，下一轮扫射中央会留出缺口。末段借共鸣柱充能打穿核心。':roomVersion?'借后方中继回切核心，第三阶段让回程穿过共鸣柱。':'';
+ if(n===regentRoom && bossRulesVersion>=3)return '从盾后直射或收箭回切背核。高频能可击穿背甲，命中背核能打断重炮。';
  if(n===regentRoom && voyageArrow==='静默')return '绕过镜墙，走到执政官盾后，直射薄荷色背核。';
  let hint=n===galleryRoom && es.some(e=>e.type===catcherType && e.hp>0)
   ?'抓箭者会扣箭 1.5 秒。合钳时松手可立即拽出'+(has(18)?'。':'，造成 4 点基础伤害。'):hints[n]??(roomVersion?sectorRoomHints[n-13]:'')??'';
@@ -204,7 +218,7 @@ function finish(){
  health=Math.max(0,p.hp);
  elapsed+=t;
  if(!training)voyageStats.fights++;
- keys.clear();
+ clearControlInputs();
  const won=health>0;
  sound.play(!won?'loss':encounter.type==='boss'?'victory':'clear');
  const roomName=activeRoomTitle(),leader=encounter.type==='boss'?bossTitle(n):null;
@@ -225,6 +239,7 @@ function finish(){
   const first=Object.values(moduleEffects).filter(has).map(id=>moduleCatalog[id].name+' '+(m.firstUse[id]===undefined?'未触发':m.firstUse[id].toFixed(2)+' 秒'));
   report+=' · 前 5 秒伤害 '+m.damage5+' · 首次触发 '+first.join(' / ');
  }
+ if(!won && m.fatalHit)report+=' · 致命一击：'+m.fatalHit;
  logs.push(report);
  $('#records').innerText=logs.join('\n');
  if(comparisonMode){finishComparison(won);return;}
@@ -405,6 +420,9 @@ function recall(manual=true,only=null){
   arrow.state==='out' || arrow.state==='wait' || (manual && arrow.state==='held'));
  if(!flights.length)return;
  if(manual && m.recallWindows)observeRecallWindow(flights,true);
+  if(manual && m.recallWindows?.tide && preferences.hints){
+   for(const arrow of flights)if(visibleTideCues.has(arrow))recordTideCue(arrow,'taken');
+  }
  if(manual)answerBossBeat(flights);
  sound.play('recall');
  const firstRecall=!twinArrow || a.knots===undefined;
@@ -778,12 +796,13 @@ function breakWard(enemy,kind){
 }
 // Store damage in hundredths so repeated fractional hits reach exact kill and phase thresholds.
 const roundDamage=value=>Math.round(value*100)/100;
-function loseEnemyHealth(enemy,amount,kind){
+function loseEnemyHealth(enemy,amount,kind,arrow=a){
  if(enemy.hp<=0 || inertRigPart(enemy) || enemy.prism || enemy.pillar || enemy.shieldUntil>t || tetherProtected(enemy))return;
  if(reflectsArrow(enemy) && kind!=='return')return;
  if(roomVersion && enemy.elite==='加固' && enemy.ward){breakWard(enemy,kind);return;}
  const bossTarget=enemy.boss || enemy.type===8;
  let adjusted=enemy.tunedUntil>t?amount*(bossTarget?3:1.5):amount;
+ if(enemy.boss)adjusted=damageThroughHull(enemy,adjusted,kind,arrow);
  if(enemy.resonanceShield>0){
   const absorbed=Math.min(enemy.resonanceShield,adjusted);
   enemy.resonanceShield=roundDamage(enemy.resonanceShield-absorbed);adjusted-=absorbed;
@@ -794,10 +813,18 @@ function loseEnemyHealth(enemy,amount,kind){
  if(m.damage5!==undefined && t<=5)m.damage5=roundDamage(m.damage5+Math.min(Math.max(0,enemy.hp),dealt));
  enemy.hp=roundDamage(enemy.hp-dealt);
  enemy.flashUntil=t+2/60;
- if(threshold && enemy.hp<=threshold)enterBossPhase(enemy);
+ if(threshold && enemy.hp<=threshold && !ramChargeCommitted(enemy,t,bossRulesVersion))enterBossPhase(enemy);
  if(enemy.hp<=0){
   enemy.defeatedAt=t;
-  if(enemy.part && boss?.type===tugBoss)rewardBossMove(boss,enemy.part==='gun'?'左炮停工':'右巢停工');
+  if(bossRulesVersion>=3 && isFinalCore(boss) && ((boss.phase===1 && enemy.relaySlot) || (boss.phase===2 && enemy.type===0))){
+   if(!boss.sweepOffline)bossCue(boss,'扫射中线断电');
+   boss.sweepOffline=true;
+  }
+  if(enemy.part && boss?.type===tugBoss){
+   const message=enemy.part==='gun'?'左炮停工':'右巢停工';
+   if(bossRulesVersion>=3)boss.breach=t+2;
+   rewardBossMove(boss,message+(bossRulesVersion>=3?' · 舰桥外露':''));
+  }
   arrowImpact(enemy,'shatter');
   if(enemy.elite==='共鸣'){
    for(const ally of live())if(!ally.prism && dist(enemy,ally)<=3){
@@ -832,6 +859,9 @@ function damage(e,d,x,y,kind='hit',arrow=null){
  if(e.type===regentType && kind!=='split'){
   const returning=kind==='return',metric=returning?'coreReturns':'coreShots';
   d+=returning?5:2;m[metric]=(m[metric]??0)+1;
+  if(bossRulesVersion>=3 && e.charge && e.action==='重炮'){
+   e.charge=false;bossCue(e,'背核命中 · 重炮熄火');
+  }
   arrowImpact({...regentCore(e),type:regentType},'detonate');
  }
  if(e.ward){breakWard(e,kind);return}
@@ -845,7 +875,7 @@ function damage(e,d,x,y,kind='hit',arrow=null){
  const joined=merge && other.returnDamaged?.has(e) && !arrow.returnDamaged?.has(e);
  const before=e.hp;
  arrowImpact(e,kind,arrow??a);
- loseEnemyHealth(e,Math.max(1,d)+(paired?1:0)+(joined?3:0),kind);
+ loseEnemyHealth(e,Math.max(1,d)+(paired?1:0)+(joined?3:0),kind,arrow??a);
  if(other && e.hp<before){
   if(cross){
    if(paired){
@@ -950,18 +980,30 @@ function hit(impactFrom=a,arrow=a){
  }
  if(!gripArrow(e,arrow) && voyageArrow!=='静默')seekNextTarget(arrow);
 }
-function hurt(attacker){
+function hurt(attacker,attack='接触',sourceType=attacker?.type){
  if(training || t<inv)return;
- if(attacker)attacker.contactAt=t;
+ if(attack==='接触' && attacker && [0,1,4].includes(attacker.type))attacker.contactAt=t;
  m.hurt++;voyageStats.hurt++;sectorClean=false;
  sound.play('hurt');p.hp-=has(19)?2:1;p.hurtAt=t;inv=t+(silenceLevel>=9?.7:.85);
+ if(p.hp<=0){
+   const source=labels[sourceType===rigPartType?boss?.type:sourceType];
+   m.fatalHit=source?source+' · '+attack:attack;
+   m.dodgeTip=({接触:'横移与追兵拉开距离。',冲刺:'方向锁定后，横移离开冲刺路线。',冲锋:'哨车锁线后横移，让它撞向缓冲墩。',
+     横扫:'首领蓄力时先退出近身范围。',合钳:'在钳臂闭合前移出钳口。',配重落点:'离开配重正下方的落点。',
+     回程重放:'看到紫色预告线时横移出线。',车组撞击:'先离开机车和供电车的轨道。'})[attack]??'横向移动，离开弹道。';
+ }
 }
 
-function volley(e,count,spread,speed){
+function volley(e,count,spread,speed,centerGap=0){
  e.firedAt=t;
  speed*=silenceLevel>=13?1.2:silenceLevel>=2?1.1:1;
- for(let j=0;j<count;j++)shots.push({x:e.x,y:e.y,angle:e.angle+(j-(count-1)/2)*spread,speed});
- m.fire+=count;
+ const sourceType=e.type===rigPartType?boss?.type:e.type;
+ const attack=e.charge && ['点射','扇射','扫射','重炮','回声齐射'].includes(e.action)?e.action:'弹幕';
+ for(let j=0;j<count;j++){
+  const offset=j-(count-1)/2;
+  if(Math.abs(offset)<centerGap)continue;
+  shots.push({x:e.x,y:e.y,angle:e.angle+offset*spread,speed,sourceType,attack});m.fire++;
+ }
 }
 function adds(e,count){let side=e.turn%2?1:-1;
  for(let i=0;i<count;i++){
@@ -987,7 +1029,7 @@ function attack(e){
  case '回声齐射':volley(e,5,.3,4.5);break;
  case '点射':volley(e,1,0,5);break;
  case '冲刺':e.dash=t+.55;break;
- case '横扫':if(dist(e,p)<2.3)hurt();break;
+ case '横扫':if(dist(e,p)<2.3)hurt(e,'横扫');break;
  case '引力场':for(let other of live())if(other!==e&&other.type<6&&dist(e,other)<5)pullEnemy(other,e,1.4);break;
  case '扇射':volley(e,e.type===carrierType && e.phase===2?7:5,.19,4);break;
  case '呼援':if(e.adds<2){adds(e,2);e.adds+=2}break;
@@ -999,7 +1041,11 @@ function attack(e){
    volley(e,e.phase===2?3:1,.18,3.5);
   }else if(e.adds<6){adds(e,2);e.adds+=2}
   break;
- case '扫射':volley(e,9,.15,3.8);break;
+ case '扫射':{
+  const unguarded=bossRulesVersion>=3 && isFinalCore(e) && e.phase<3 &&
+   !es.some(f=>f.hp>0 && (e.phase===1?f.relaySlot:f.type===0));
+  volley(e,9,.15,3.8,e.sweepOffline?3:unguarded?2:0);delete e.sweepOffline;break;
+ }
  case '重炮':volley(e,3,.09,6.5);break;
  }
  e.charge=false
@@ -1015,6 +1061,7 @@ function enterBossPhase(e){
   e.turn=0;e.immune=0;e.expose=0;e.tunedUntil=0;
   if(e.phase===2){e.x=coreStationX(mirror);e.y=3.2;}
   else{
+   delete e.sweepOffline;
    for(const other of es)if(other!==e)other.hp=0;
    for(const id of [1,2]){
     const pos=pillarPosition(id,mirror),pillar=spawn(9,pos.x,pos.y,0,true);
@@ -1072,16 +1119,16 @@ function enemyStep(e,dt){
    if(e.type===8 && e.action==='重炮')reinforceCore(e);
   }
  }
- if(dist(p,e)<(e.type>=6?.85:e.elite?.8:.62))hurt(e.type===0 || e.type===1 || e.type===4?e:undefined)
+ if(dist(p,e)<(e.type>=6?.85:e.elite?.8:.62))hurt(e,e.dash>t?'冲刺':'接触');
 }
-function movePilot(dt,speed){
+function movePilot(dt,speed,pilot=p){
  const x=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
  const y=Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup'));
  const norm=Math.hypot(x,y)||1;
  const dx=x/norm*speed*dt,dy=y/norm*speed*dt,wall=!doorway && mirrorWallAt(t,wallPilotMargin);
- if(wall)slideAlongWall(p,dx,dy,wall);
- else{p.x+=dx;p.y+=dy;}
- constrainPilot(p,x);
+ if(wall)slideAlongWall(pilot,dx,dy,wall);
+ else{pilot.x+=dx;pilot.y+=dy;}
+ constrainPilot(pilot,x);
  return x!==0 || y!==0;
 }
 function constrainPilot(point,directionX=0){
@@ -1256,11 +1303,16 @@ if(!training || training.step===3)for(const e of live()){
   e.stride=((e.stride??0)+Math.hypot(e.x-footX,e.y-footY)/.92)%1;e.steppedAt=t;
  }
 }
-shots=shots.filter(b=>{
+ let reflectedHits=0;
+ shots=shots.filter(b=>{
  const next={x:b.x+(Math.cos(b.angle)*b.speed+ventVelocity())*dt,y:b.y+Math.sin(b.angle)*b.speed*dt};
  if(wall && wallEntry(b,next,wall)!==null)return false;
- b.x=next.x;b.y=next.y;if(dist(b,p)<.42){hurt();return false}return b.x>0&&b.x<16&&b.y>0&&b.y<10;
+  if(b.reflected && boss?.hp>0 && segmentDistance(boss,b,next)<.48){reflectedHits++;return false;}
+  b.x=next.x;b.y=next.y;
+  if(!b.reflected && dist(b,p)<.42){hurt(null,b.attack??'弹幕',b.sourceType);return false;}
+  return b.x>0&&b.x<16&&b.y>0&&b.y<10;
 });
+ if(reflectedHits)loseEnemyHealth(boss,(bossRulesVersion>=3?.2:2)*reflectedHits,'reflected');
 
 if(arrowsHome()){
  a.x=p.x;a.y=p.y;
@@ -1307,21 +1359,35 @@ function input(k,on,eventTime,manual=true){
   if(k===' '){if(manual)recall();else cancelCastInput();}
  }
 }
+function clearControlInputs(){keys.clear();controlHolds.clear();}
+// A held action ends when its last physical input releases it.
+function controlInput(key,on,source,time,manual=true){
+ if(key==='e'){input(key,on,time,manual);return;}
+ const held=controlHolds.get(key);
+ if(on){
+  if(held){held.add(source);return;}
+  controlHolds.set(key,new Set([source]));
+ }else if(held){
+  if(!held.delete(source) || held.size)return;
+  controlHolds.delete(key);
+ }else if(source!=='keyboard')return;
+ input(key,on,time,manual);
+}
 onkeydown=e=>{
  const k=e.key.toLowerCase();
  if((phase!=='play' && phase!=='hub') || ![' ','e','w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k))return;
  if(k==='e' && (!has(moduleEffects.swap) || phase!=='play' || e.ctrlKey || e.metaKey || e.altKey))return;
  if(k===' ' && e.target.closest?.('button:not([data-k])'))return;
  e.preventDefault();
- if(!e.repeat)input(k,true,e.timeStamp);
+ if(!e.repeat)controlInput(k,true,'keyboard',e.timeStamp);
 };
 onkeyup=e=>{
  const k=e.key.toLowerCase();
  if(k===' ' && !keys.has(k) && (a?.tetherFirst || a?.tetherOpen || a?.state==='held' || twinArrow?.state==='held'))return;
- input(k,false,e.timeStamp);
+ controlInput(k,false,'keyboard',e.timeStamp);
 };
 onblur=()=>{
- keys.clear();cancelCastInput();
+ clearControlInputs();cancelCastInput();
  if(phase==='play' || phase==='hub'){
   phase='paused';writeVoyage();showPause();
  }
@@ -1339,9 +1405,12 @@ function showPause(){
  if(document.hasFocus())instruments.panel.querySelector('button').focus({preventScroll:true});
 }
 for(const b of document.querySelectorAll('[data-k]')){
- b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);input(b.dataset.k,true,e.timeStamp);};
- b.onpointerup=e=>input(b.dataset.k,false,e.timeStamp);
- b.onpointercancel=e=>input(b.dataset.k,false,e.timeStamp,false);
+  b.onpointerdown=e=>{
+   if(e.button!==0)return;
+   e.preventDefault();b.setPointerCapture(e.pointerId);controlInput(b.dataset.k,true,e.pointerId,e.timeStamp);
+  };
+  b.onpointerup=e=>controlInput(b.dataset.k,false,e.pointerId,e.timeStamp);
+  b.onpointercancel=b.onlostpointercapture=e=>controlInput(b.dataset.k,false,e.pointerId,e.timeStamp,false);
 }
 $('#pause').onclick=()=>{if(phase==='paused'){activateScene();draw();}else onblur();};
 function advanceScene(now){

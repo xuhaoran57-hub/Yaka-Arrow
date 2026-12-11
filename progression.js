@@ -105,6 +105,20 @@ function recordBossClear(){
 function knowsArrowForm(type,index){
   return index===0 || archiveFacts.has((index===1?'memory/':'core-arrow/')+type);
 }
+function styleProgress(style){
+  if(style.milestone==='clear')return archiveFacts.has('sector/3')?style.steps:sectorStories.filter((_,i)=>archiveFacts.has('sector/'+i)).length;
+  if(style.milestone==='arrows')return Math.min(style.steps,Object.keys(arrowStories).filter(type=>archiveFacts.has('memory/'+type)).length);
+  if(archiveFacts.has('arrival/core') || archiveFacts.has('sector/2'))return 3;
+  return Number(archiveFacts.has('sector/0'))+Number(archiveFacts.has('sector/1'));
+}
+function nextStyleGoal(){
+  const pending=voyageStyles.filter(s=>!meta.styles.includes(s.name));
+  const ready=pending.filter(s=>styleProgress(s)===s.steps),next=pending.find(s=>styleProgress(s)<s.steps);
+  const lines=[];
+  if(ready.length)lines.push('中转舱衣柜可兑换'+ready.map(s=>s.name+'（'+s.cost+' 残响）').join('、')+'。');
+  if(next)lines.push('下一目标 · '+next.goal+'（'+styleProgress(next)+'/'+next.steps+'） · '+next.name+'。');
+  return lines.join(' ');
+}
 function discoverEnemy(enemy){
   if(enemy.type===rigPartType)return;
   discover('enemy/'+enemy.type);

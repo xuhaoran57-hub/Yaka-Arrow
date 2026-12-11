@@ -36,6 +36,8 @@ function createCollector({dir,maxBytes=1<<20,maxPlayers=1000,perWindow=600,windo
   const server=http.createServer((req,res)=>{
     const reply=status=>{res.writeHead(status,{'Cache-Control':'no-store'});res.end();};
     if(req.url.split('?')[0]!=='/api/playtest')return reply(404);
+    res.setHeader('X-Playtest-Collector','1');
+    if(req.method==='HEAD')return reply(204);
     if(req.method!=='POST')return reply(405);
     // Only the local reverse proxy can reach this port. It reports the real client address.
     const ip=String(req.headers['x-forwarded-for']??req.socket.remoteAddress??'').split(',')[0].trim();

@@ -54,9 +54,14 @@ test('新版按实际试玩版本和已选择的双门汇总，受击、收益�
       taken:{any:2,near:1,multi:1},hit:{any:1,near:0,multi:1}},
     after:{hp:1,crystals:4,echoes:2,gained:['宽轨']}};
   const safe={...door([battle,repair],1),after:{hp:5,crystals:-3,echoes:0,gained:[]}};
-  const bossDoor={...door([option('首领')],0),battle:{won:true,hurt:0,seconds:18,reward:'通关',bossMechanic:{name:'双钳门卫',action:'双轴卸钳',count:2}}};
-  const doors=[bossDoor,risk,safe,door([elite,event],null),door([event],0),door([event,event],1),door([battle,repair],0)];
-  const run={id:'a',seed:3,build,startedAt:start,endedAt:start+500,won:true,
+  const bossDoor={...door([option('首领')],0),room:'双钳门卫',bossBuild:['标频','返刃','返刃'],entryCrystals:17,
+    battle:{won:true,hurt:0,seconds:18,reward:'通关',bossMechanic:{name:'双钳门卫',action:'双轴卸钳',count:2}}};
+  const tideDoor={...door([option('首领')],0),recallWindows:{...risk.recallWindows,sector:'内核',room:'引潮星仪',tide:{offered:3,taken:2,hit:1}}};
+  const warp={...door([option('跃迁')],0),sector:'船坞',room:'内核前哨',entryCrystals:11};
+  const shop={...door([option('商店')],0),room:'流动商人',entryCrystals:10,shopAffordable:true,after:{hp:3,crystals:-6,echoes:0,gained:['返刃']}};
+  const empty={...shop,entryCrystals:14,after:{hp:3,crystals:0,echoes:0,gained:[]}};
+  const doors=[bossDoor,tideDoor,risk,safe,door([elite,event],null),door([event],0),door([event,event],1),door([battle,repair],0),warp,shop,empty];
+  const run={id:'a',seed:3,arrow:'标准',build,startedAt:start,endedAt:start+500,won:true,
     recalls:{active:2,passive:1,system:0},doors,doorsPartial:false};
   const legacy={playerId:'P',format:'whistle-arrow-random-v1',exportedAt:start,exportDay:day,days:[day],
     training:[],runs:[{id:'old',seed:3,startedAt:start-10,endedAt:start,won:false,recalls:run.recalls}]};
@@ -74,6 +79,8 @@ test('新版按实际试玩版本和已选择的双门汇总，受击、收益�
   const old=result.split('试玩版本 未标版本\n')[1].split('\n\n')[0];
   const recent=result.split('试玩版本 '+build+'\n')[1].split('\n\n')[0];
   assert.match(old,/航次 1 趟/);assert.match(old,/逐舱选门记录 0 趟/);
+  assert.doesNotMatch(old,/引潮星仪金线/);
+  assert.match(recent,/引潮星仪金线 · 1 舱 · 出现金线 \/ 发箭 3\/6.*提示时松手 \/ 出现金线 2\/3.*成功反潮 \/ 提示时松手 1\/2/);
   assert.match(recent,/航次 1 趟/);assert.match(recent,/逐舱选门记录 1 趟/);
   assert.match(recent,/战斗 2\/3/);assert.match(recent,/修理 1\/3/);
   assert.match(recent,/精英 0\/0/);assert.match(recent,/事件 1\/1/);
@@ -83,6 +90,8 @@ test('新版按实际试玩版本和已选择的双门汇总，受击、收益�
   assert.match(recent,/外环 · 弧翼包抄 · 1 舱\n    任一 3\/6（50.0%）、2\/3（66.7%）、1\/2（50.0%）/);
   assert.match(recent,/近身 2\/6（33.3%）、1\/2（50.0%）、0\/1（0.0%）/);
   assert.match(recent,/双钳门卫 · 双轴卸钳 · 触发 1\/1（100.0%） 场，同场至少两次 1 场，共 2 次/);
+  assert.match(recent,/双钳门卫 · 标准箭 · 标频、返刃、返刃 · 击破 1\/1.*击破用时中位 18 秒/);
+  assert.match(recent,/入区余额中位 11 · 已离店 2 次，买得起模块却零消费 1\/2.*离店至结算净增中位 10/);
   assert.doesNotMatch(old,/逐舱收箭机会/);
   fs.writeFileSync(files[0],JSON.stringify({...current,runs:[{...run,doors:[door([battle,repair],3)]}]}));
   assert.throws(()=>execFileSync(process.execPath,[cli,files[0]],{stdio:'pipe'}),/文件格式不符合/);

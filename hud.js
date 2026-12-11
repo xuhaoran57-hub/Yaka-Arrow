@@ -41,7 +41,10 @@ function setBookOpen(open) {
     if(training){
       lesson.textContent='训练舱 · 第 '+(training.step+1)+'/'+trainingTitles.length+' 步 · '+trainingTitles[training.step]+
         '\n回程命中 '+m.back+' 次 · 截频打断 '+m.breaks+' 次';
-    }else renderRouteMap();
+    }else{
+      document.getElementById('room-summary').textContent=logs.map(line=>line.split(' · 主动收箭 ',1)[0]).join('\n');
+      renderRouteMap();
+    }
     renderTrialDraft();
     close.textContent=phase==='paused'?'返回暂停菜单':'收起';
     close.setAttribute('aria-label',phase==='paused'?'返回暂停菜单':'收起战报');
@@ -150,13 +153,17 @@ function panel(message,actions=[]) {
   instruments.panel.append(group);
   if(phase==='end' && sector===finaleSector && pendingReward)updateSectorIntel();
 }
+function updateControlLabel(){
+  const movement=usingTouchInput()?'用左摇杆':'用 WASD 或方向键';
+  const action=usingTouchInput()?'按住战场':'按住空格或鼠标左键';
+  playCanvas.setAttribute('aria-label',doorway?movement+'走进舱门，也可以选中舱门前往':movement+'移动，'+action+'发箭，松开召回');
+}
 function updateRoomHud() {
   setBookOpen(false);
   const inHall=Boolean(doorway), node=training?null:currentNode();
   document.body.dataset.scene=inHall?'hub':'battle';
   doorLayer.hidden=!inHall;
-  playCanvas.setAttribute('aria-label',inHall?'舱门已开启，使用方向键或摇杆走进舱门，也可以选中舱门前往':touchControls.matches?
-    '左下角摇杆或方向键移动，手指或鼠标左键点按战场发箭，按住连跳，松开召回':'使用 WASD 或方向键移动，按住空格发箭，松开召回');
+  updateControlLabel();
   if(arenaElement)arenaElement.setAttribute('aria-label',inHall?(doorway.kind==='base'?'中转舱':'舱室出口'):'战场');
   const title=activeRoomTitle();
   pixelLabel('room',training?'训练舱':sector===2?'内核·'+title:sector===1?'船坞·'+title:sector===finaleSector && n>=0?'终局·'+title:title);
@@ -260,7 +267,7 @@ function updateBattleHud() {
   instruments.frequency.dataset.high=String(high);
   const energyText=twinArrow?'红'+energy+' / 青'+second:energy+'/'+maxEnergy;
   const cue=inCatchWindow()?'再按共鸣':high && (state==='out' || state==='wait')?'高频 · 松开召回':arrowCues[state];
-  const touchCue=touchControls.matches?' · '+(cue===arrowCues.hand?'点按战场发箭':cue):'';
+  const touchCue=usingTouchInput()?' · '+(cue===arrowCues.hand?'点按战场发箭':cue):'';
   hudText('frequency',(voyageArrow==='标准'?'':voyageArrow+' · ')+'频能 '+energyText+(resonanceUntil>t?' · 共振':'')+touchCue);
   pixelLabel('cast-tip',cue);
   if(training){updateTrainingHud();return;}

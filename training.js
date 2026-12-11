@@ -38,7 +38,7 @@ function leaveTraining(){
   const {voyageSeed}=training;
   const result=training.completedAt===null?'skipped':'completed';
   rememberTraining(result);finishTrainingSample(training.sample,result);
-  training=null;owned=[];keys.clear();
+  training=null;owned=[];clearControlInputs();
   trainingGuide.hidden=true;
   document.body.removeAttribute('data-training');
   if(voyageSeed===null)showMainMenu('menu-training');
@@ -96,7 +96,7 @@ function tickTraining(){
 
 function updateTrainingHud(){
   const {step,targets,missed,completedAt}=training;
-  const cast=touchControls.matches?'战场':'空格';
+  const cast=usingTouchInput()?'战场':'空格';
   let prompt,done=0,total=1;
   if(step===0){
     total=3;done=es.filter(enemy=>enemy.hp<=0).length;
@@ -104,7 +104,7 @@ function updateTrainingHud(){
   }else if(step===1){
     if(a.state==='back')prompt='哨箭正在回手。';
     else {
-      const action=keys.has(' ')?'松手':touchControls.matches?'轻点一下战场':'轻按再松开空格';
+      const action=keys.has(' ')?'松手':usingTouchInput()?'轻点一下战场':'轻按再松开空格';
       prompt=action+'，把悬停的哨箭召回。';
     }
   }else if(step===2){
@@ -112,7 +112,7 @@ function updateTrainingHud(){
     if(!targets.length){
       prompt=(missed===null?'':'上次穿过 '+missed+'/2 台。')+'按住'+cast+'击破引导蜂，继续按住。';
     }else if(a.state==='back')prompt='留意回程线上被击中的两台靶机。';
-    else prompt='保持按住，用'+(touchControls.matches?'左摇杆':'方向键或 WASD')+'走进绿圈，再松手穿过两台靶机。';
+    else prompt='保持按住，用'+(usingTouchInput()?'左摇杆':'方向键或 WASD')+'走进绿圈，再松手穿过两台靶机。';
   }else if(completedAt!==null){
     done=1;
     prompt=training.voyageSeed===null?'截频成功。训练完成，即将返回主菜单。':'截频成功。训练完成，即将进入中转舱。';

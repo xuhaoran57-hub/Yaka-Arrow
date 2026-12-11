@@ -54,13 +54,35 @@ function snap(value) { return Math.round(value*pixelsPerUnit)/pixelsPerUnit; }
 
 const floorMarks=document.createElement('canvas');
 floorMarks.width=16*pixelsPerUnit; floorMarks.height=10*pixelsPerUnit;
+const deckPreviewKeys=['gantry','observation','drydock','hive','reactor'];
+const deckImages=new Map();
+function deckForRoom(room){
+  return room<0?['gantry',1]:roomDecks[room]??roomDecks[sectorPlans[Math.floor((room-firstRotationRoom)/2)].bossRoom];
+}
+function loadDeck(key){
+  if(!deckImages.has(key)){
+    const img=new Image();
+    img.src=new URL(key+'.png',arcadeRoot).href;
+    deckImages.set(key,img);
+    img.onerror=()=>deckImages.delete(key);
+  }
+  return deckImages.get(key);
+}
 // Rooms below zero: -1 is the base deck with its rails; -2 is a quiet chamber given an explicit deck.
 function prepareRoomDeck(room,deck) {
-  const [key,flip]=deck||(room<0?['gantry',1]:roomDecks[room]??roomDecks[sectorPlans[Math.floor((room-firstRotationRoom)/2)].bossRoom]);
+  const [key,flip]=deck??deckForRoom(room);
   if (arenaElement) {
+    const img=loadDeck(key);
     arenaElement.style.translate='';
-    arenaElement.style.setProperty('--deck-image','url("'+new URL(key+'.png',arcadeRoot).href+'")');
     arenaElement.style.setProperty('--deck-x',flip);
+    arenaElement.style.setProperty('--deck-preview-x',deckPreviewKeys.indexOf(key)*25+'%');
+    if(arenaElement.dataset.deck!==key){
+      arenaElement.dataset.deck=key;
+      arenaElement.style.setProperty('--deck-image','none');
+    }
+    const show=()=>{if(arenaElement.dataset.deck===key)arenaElement.style.setProperty('--deck-image','url("'+img.src+'")');};
+    if(img.complete && img.naturalWidth)show();
+    else img.addEventListener('load',show,{once:true});
   }
   const g=floorMarks.getContext('2d');
   g.setTransform(pixelsPerUnit,0,0,pixelsPerUnit,0,0); g.clearRect(0,0,16,10);

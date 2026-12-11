@@ -223,7 +223,7 @@ function drawWhistleArrow(arrow=a) {
 function enemyBolt(b) {
   const dx=Math.cos(b.angle),dy=Math.sin(b.angle);
   pixelLine(b.x-.21*dx,b.y-.21*dy,b.x+.17*dx,b.y+.17*dy,'#242341',3);
-  pixelLine(b.x-.12*dx,b.y-.12*dy,b.x+.17*dx,b.y+.17*dy,'#61dcd2',2);
+  pixelLine(b.x-.12*dx,b.y-.12*dy,b.x+.17*dx,b.y+.17*dy,b.reflected?'#ffc962':'#61dcd2',2);
   pixelLine(b.x+.04*dx,b.y+.04*dy,b.x+.16*dx,b.y+.16*dy,'#e0ffe4');
 }
 function dial(x,y,r,color) {
@@ -235,8 +235,8 @@ function dial(x,y,r,color) {
   }
   ctx.restore();
 }
-function caption(text,x,y,height,fill) {
-  const px=pixelsPerUnit, font=Math.max(8,Math.round(height*px));
+function caption(text,x,y,height,fill,minCssPx=0) {
+  const px=pixelsPerUnit, font=Math.max(8,Math.round(height*px),Math.ceil(minCssPx*px/arcadeView.cssUnit));
   ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.font='bold '+font+'px SimSun,"Microsoft YaHei",sans-serif';
   ctx.textAlign='center';ctx.textBaseline='middle';
   const w=Math.ceil(ctx.measureText(text).width)+6, h=font+5;
@@ -269,7 +269,7 @@ function drawEnemyStatus(e,elite,r) {
   if(e.listenUntil>t)dial(e.x,e.y,r+.11,'#ffd78b');
   if(preferences.hints && e.knot>t){
     const y=Math.max(.36,e.y-size*.5-.27);
-    caption('◇ '+Math.ceil(e.knot-t)+'s',Math.max(.7,Math.min(15.3,e.x)),y,Math.max(.27,12/arcadeView.cssUnit),'#baffdf');
+    caption('◇ '+Math.ceil(e.knot-t)+'s',Math.max(.7,Math.min(15.3,e.x)),y,.27,'#baffdf',14);
   }
   if(e.knot>t && e.etch){
     for(let i=0;i<e.etch;i++)pixelLine(e.x-.16+i*.19,e.y-r-.20,e.x-.08+i*.19,e.y-r-.32,'#baffdf',2);
@@ -290,7 +290,7 @@ function drawEnemyStatus(e,elite,r) {
   if(e.charge){
     const carrier=e.type===carrierType;
     const cut=e.interruptible && (!carrier || (canInterrupt(e) && live().some(drone=>drone.bay)));
-    caption(e.action+(cut?' · 可断':''),carrier?e.x+2.65:e.x,carrier?e.y+1.18:e.y+r+.25,Math.max(.27,12/arcadeView.cssUnit),'#ffdc94');
+    caption(e.action+(cut?' · 可断':''),carrier?e.x+2.65:e.x,carrier?e.y+1.18:e.y+r+.25,.27,'#ffdc94',14);
   }
 }
 // Faint guides make the hidden rules readable: links the chain can take from the first target,
@@ -301,6 +301,7 @@ function segmentDistance(point,from,to) {
   return Math.hypot(point.x-from.x-u*dx,point.y-from.y-u*dy);
 }
 function drawChainGuides(target,arrow=a) {
+  if(m.recallWindows?.tide)visibleTideCues.delete(arrow);
   if(!preferences.hints)return;
   const standing=live(true),wall=mirrorWallAt(t,wallArrowMargin);
   ctx.save();ctx.setLineDash([.12,.16]);ctx.lineWidth=1/pixelsPerUnit;
@@ -331,11 +332,19 @@ function drawChainGuides(target,arrow=a) {
   }else if(arrow.state==='out'||arrow.state==='wait'||arrow.state==='held'||((wall || voyageArrow!=='标准' || has(moduleEffects.wideTrack)) && arrow.state==='back')){
     const points=wall?mirrorRecallPreview(arrow):[arrow,p];
     const sweep=arrow.state==='back'?arrow.returnRadius:recallRadius();
+    const counterflow=bossRulesVersion>=2 && tideRecallAligned(arrow,sweep);
     ctx.beginPath();ctx.moveTo(arrow.x,arrow.y);for(const point of points.slice(1))ctx.lineTo(point.x,point.y);
     if((voyageArrow==='重鸣' || has(moduleEffects.wideTrack)) && !has(18)){
       ctx.save();ctx.setLineDash([]);ctx.lineJoin='round';ctx.lineWidth=2*sweep;ctx.strokeStyle='#ffcf7c16';ctx.stroke();ctx.restore();
     }
-    ctx.strokeStyle=arrow===twinArrow?'#91efdfad':'#ffa59288';ctx.stroke();
+    if(counterflow){ctx.setLineDash([]);ctx.lineWidth=3/pixelsPerUnit;}
+    ctx.strokeStyle=counterflow?'#ffe385':arrow===twinArrow?'#91efdfad':'#ffa59288';ctx.stroke();
+    if(counterflow){
+      caption('松手反潮',rigPart('lens').x,2.95,.26,'#fff0ad',14);
+      if(phase==='play' && m.recallWindows?.tide){
+        visibleTideCues.add(arrow);recordTideCue(arrow,'offered');
+      }
+    }
     for(const e of standing){
       if(e.pillar || (has(18) && !reflectsArrow(e) && !e.part && !(boss?.type===tideBoss && e===boss)) || (e.type===carrierType && !arrow.visited?.has(e)) || !mirrorGuideHits(e,points,sweep,arrow))continue;
       const spot=e.type===regentType?regentCore(e):e;

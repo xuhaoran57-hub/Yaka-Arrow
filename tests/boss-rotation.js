@@ -2,11 +2,11 @@
 function runBossRotationRegressions(){
   let checks=0;
   const check=(ok,label)=>{if(!ok)throw Error(label);checks++;};
-  function boardBoss(room,arrow='标准',modules=[],sample){
+  function boardBoss(room,arrow='标准',modules=[],sample,rules=currentBossRules){
     const s=Math.floor((room-firstRotationRoom)/2);
     let runSeed=sample??0;
     while(drawBossRoster(runSeed)[s]!==room)runSeed++;
-    newRun(runSeed);voyageArrow=arrow;owned=[...modules];voyagePoolVersion=currentPoolVersion;
+    newRun(runSeed,undefined,0,true,rules);voyageArrow=arrow;owned=[...modules];voyagePoolVersion=currentPoolVersion;
     completedRoutes=Array.from({length:s},(_,i)=>chartRoutes(voyageChart(i))[0]);
     sector=s;chart=voyageChart(s);
     route=chartRoutes(chart)[0].slice(0,-1);nodeId=route.at(-1);n=currentNode().room??-1;
@@ -40,7 +40,8 @@ function runBossRotationRegressions(){
   }
 
   for(const arrow of Object.keys(arrowTypes))for(let room=firstRotationRoom;room<firstRotationRoom+rotationBosses.length;room++){
-    boardBoss(room,arrow);const seen=new Set(),spec=rotationRoom(room);
+    // These unmodified arrows reproduce the pre-armor voyage. New loadouts use the pacing replays.
+    boardBoss(room,arrow,[],undefined,2);const seen=new Set(),spec=rotationRoom(room);
     for(let step=0;step<240*90 && phase==='play';step++){
       let x=rigX(Math.floor(step/650)%2?3.3:12.7),y=8.1;
       if([craneBoss,tugBoss,tideBoss,conductorBoss].includes(boss.type)){x=boss.x+Math.sin(step/310)*1.3;y=boss.y+1.2;}
@@ -108,6 +109,27 @@ function runBossRotationRegressions(){
     for(let i=0;i<240*limit && phase==='play' && !done();i++){act();tick(simulationStep);}
     check(done(),label);
   }
+  boardBoss(28,'标准',[],3975435671);
+  const lureRam=()=>{
+    const buffer=fixedPoint(3,8.35),origin=boss.rig.origin;
+    if(t-boss.rig.start<ramLockTime)steer(origin.x+.55*(buffer.x-origin.x),origin.y+.55*(buffer.y-origin.y));
+    else steer(rigX(8.1),8.35);
+  };
+  until('哨车锁定第一条线路',()=>t-boss.rig.start>=ramLockTime,lureRam);
+  const lockedRam=checkpoint();
+  loseEnemyHealth(boss,boss.maxHp);
+  check(boss.phase===1 && boss.hp===boss.maxHp/2,'已锁线的首冲打到半血仍可完成');
+  const pendingRam=checkpoint();
+  const early=JSON.parse(pendingRam.raw);early.battle.enemies.find(e=>e.boss).rig.start=early.time;
+  check(!validVoyage(early),'锁线前不可保存待换相状态');
+  until('撞墩后换相',()=>boss.phase===2,lureRam);
+  check(m.bossMoves===1 && boss.breach>=boss.shieldUntil+2-1e-8,'续档后撞墩计数一次并保留两秒破绽');
+  checkpoint();
+  const legacyRam=JSON.parse(lockedRam.raw);delete legacyRam.bossRulesVersion;
+  localStorage.setItem(voyageKey,JSON.stringify(legacyRam));check(restoreVoyage(readVoyage()),'旧版轮换航次可读');
+  loseEnemyHealth(boss,boss.maxHp);
+  check(boss.phase===2 && !m.bossMoves,'旧航次仍于半血立即换相');
+
   boardBoss(30);
   until('左炮可单独拆掉',()=>rigPart('gun').hp<=0,()=>{
     const gun=rigPart('gun');steer(gun.x,gun.y+1.05);
@@ -120,6 +142,57 @@ function runBossRotationRegressions(){
   until('靠拢时两舷可接三格箭',()=>t>boss.rig.start && dist(rigPart('gun'),rigPart('hive'))<3);
   until('分开后跨舷箭路中断',()=>dist(rigPart('gun'),rigPart('hive'))>6);
 
+  // The old guide lit in all four positions. Only two returns reach the moving lens and core in time.
+  for(const [arrow,x,castAt,releaseAt,expected] of [
+    ['标准',8.8,3.15,3.7,true],['标准',8.8,4,4.62,false],
+    ['静默',8.5,2.6,3.7,false],['静默',9.3,2.6,3.7,true]
+  ]){
+    boardBoss(32,arrow,arrow==='标准'?[0]:[],3975435671);
+    let poll=0,cast=false;
+    for(let step=0;step<240*8;step++){
+      if(step*simulationStep+1e-9>=poll){
+        poll+=.035;const age=t-boss.rig.start;
+        steer(rigX(x),8.25);
+        if(!cast && age>=castAt){input(' ',true);cast=true;}
+        if(age>=releaseAt)break;
+      }
+      tick(simulationStep);
+    }
+    for(const key of ['a','d','w','s'])input(key,false);
+    check([rigPart('lens'),boss].every(e=>mirrorGuideHits(e,[a,p],recallRadius(),a)),'两目标此刻均在直线上');
+    check(tideRecallAligned(a,recallRadius())===expected,arrow+'箭预测 '+releaseAt+' 秒松手');
+    draw();draw();input(' ',false);checkpoint();
+    until('该箭实际返回手中',arrowsHome);
+    check(!!boss.rig.reversed===expected && (m.bossMoves??0)===Number(expected),'实飞、过镜与退潮一致');
+    if(trialMode==='random'){
+      const count=Number(expected),windows=m.recallWindows,metrics=windows.tide;
+      check(metrics.offered===count && metrics.taken===count && metrics.hit===count,'重绘与回程中读档均不重记金线');
+      if(arrow==='静默')check(m.passive===1 && m.active===0,'悬停后反潮保留原主动率口径');
+      storeTrialRun();
+      const sample=()=>sampleValue('run.'+voyageId).doors.at(-1);
+      check(sample().recallWindows.tide.hit===count,'进行中的 JSON 含反潮结果');
+      p.hp=0;tick(simulationStep);
+      check(sample().battle.bossMechanic.count===count && sample().recallWindows.tide.hit===count,'结算后的 JSON 同时保留机制总数与金线结果');
+    }
+  }
+  if(trialMode==='random'){
+    boardBoss(32,'静默',[],3975435671);
+    until('金线出现',()=>tideRecallAligned(a,recallRadius()),()=>{
+      steer(rigX(8.8),8.25);
+      if(t-boss.rig.start>.22 && arrowsHome())input(' ',true);
+    });
+    until('最后一帧金线结束',()=>!tideRecallAligned(a,recallRadius()),draw);
+    input(' ',false);until('最后一帧松手后箭回手',arrowsHome);
+    check(m.recallWindows.tide.taken===1 && m.recallWindows.tide.hit===0,'两帧之间按已显示的提示松手，采用和实际反潮分别计数');
+    boardBoss(32,'双生',[],3975435671);
+    until('两箭出手',()=>!arrowsHome(),()=>input(' ',true));
+    recordTideCue(a,'offered');recordTideCue(twinArrow,'offered');
+    recordTideCue(a,'taken');recordTideCue(twinArrow,'hit');
+    check(m.recallWindows.tide.hit===0,'另一支未按提示松手的箭单独反潮不计成功');
+    recordTideCue(twinArrow,'taken');recordTideCue(twinArrow,'hit');recordTideCue(a,'hit');
+    check(Object.values(m.recallWindows.tide).every(count=>count===1),'两支箭各阶段按同一次出箭计数');
+  }
+
   boardBoss(32,'静默');
   until('静默箭先穿镜再过球心可以反潮',()=>boss.rig.reversed,()=>{
     steer(rigX(8.8),8.25);
@@ -128,8 +201,17 @@ function runBossRotationRegressions(){
     if(['out','wait'].includes(a.state) && tideFlow(boss) && dist(a,lens)<dist(a,boss) &&
       [lens,boss].every(e=>mirrorGuideHits(e,[a,p],recallRadius(),a)))input(' ',false);
   });
-  check(m.back>0 && shots.length>0 && shots.every(shot=>shot.speed===7),'静默箭回扫球心并卷回慢弹');
-  checkpoint();
+  check(m.back>0 && shots.length>0 && shots.every(shot=>shot.speed===7 && shot.reflected),'静默箭回扫球心并卷回慢弹');
+  const reversed=checkpoint();
+  const badHull=JSON.parse(reversed.raw);
+  check(badHull.battle.arrow.hullStress>0 && a.hullStress===badHull.battle.arrow.hullStress,'反潮续档保留当前这发箭的穿甲进度');
+  badHull.battle.arrow.hullStress=hullArmor[tideBoss].strength+1;
+  check(!validVoyage(badHull),'拒绝超出该首领装甲强度的进度');
+  const oldRules=JSON.parse(reversed.raw);oldRules.bossRulesVersion=1;
+  delete oldRules.battle.arrow.hullStress;delete oldRules.battle.arrow.hullHitAt;delete oldRules.battle.arrow.hullPierced;
+  check(!validVoyage(oldRules),'旧规则不能意外载入反潮回送弹');
+  for(const shot of oldRules.battle.shots)delete shot.reflected;
+  check(validVoyage(oldRules),'上一版星仪存档仍然可读');
 
   boardBoss(33);
   until('机车入场',()=>t>.9);
@@ -156,5 +238,5 @@ function runBossRotationRegressions(){
   check(restoreVoyage(old) && sectorPlans.every((plan,s)=>voyageChart(s).nodes[voyageChart(s).boss].room===plan.bossRoom),'无名单的旧航次保持四位原首领');
   endVoyage(false);[...instruments.panel.querySelectorAll('button')].find(button=>button.textContent==='相同种子重开').click();
   check(seed===0 && bossRoster===null,'旧规则重试仍用原首领');
-  return checks+' 项检查通过 · 四区十二位候选、五种箭型四十场实战、十八个新阶段与机关续档';
+  return checks+' 项检查通过 · 四区十二位候选、旧航次五种箭型四十场实战、新版机关与续档';
 }

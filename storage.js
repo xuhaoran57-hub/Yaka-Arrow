@@ -18,12 +18,20 @@ document.body.dataset.hints=preferences.hints?'on':'off';
 
 const outfitKey=progressPrefix+'outfit.1';
 const outfitOptions={scarf:['信号红','极光青','星芒金'],trail:['赤焰','紫电','冰蓝'],voice:['清哨','木笛','晶铃']};
+const voyageStyles=[
+  {name:'航标青焰',slot:'trail',milestone:'arrival',goal:'首次抵达内核',steps:3,cost:90},
+  {name:'归航和声',slot:'voice',milestone:'clear',goal:'首次击破终局首领',steps:4,cost:140},
+  {name:'双星流金',slot:'trail',milestone:'arrows',goal:'用两种不同的箭各击破一位首领',steps:2,cost:180}
+];
+function availableOutfits(slot,styles){
+  return [...outfitOptions[slot],...voyageStyles.filter(s=>s.slot===slot && styles.includes(s.name)).map(s=>s.name)];
+}
 function readOutfit(fallback={}){
   let saved;
   try{saved=JSON.parse(localStorage.getItem(outfitKey));}catch{saved=fallback;}
-  return Object.fromEntries(Object.entries(outfitOptions).map(([key,options])=>[key,options.includes(saved?.[key])?saved[key]:options[0]]));
+  return Object.fromEntries(Object.entries(outfitOptions).map(([key,options])=>
+    [key,availableOutfits(key,meta.styles).includes(saved?.[key])?saved[key]:options[0]]));
 }
-const outfit=readOutfit();
 
 function changePreferences(values) {
   Object.assign(preferences,values);
@@ -53,6 +61,7 @@ function captureVoyage() {
   const stage=doorway?'hub':pendingReward?'reward':'battle';
   const data={version:2,voyageId,savedAt:Date.now(),stage,room:n,seed,rng,health,elapsed,owned,logs,voyageStats:{...voyageStats},silenceLevel,sectorClean,
     ...(bossRoster?{bossRoster:[...bossRoster]}:{}),sector,dockLayout,coreLayout,roomVersion,threatVersion,voyageTunings,voyageMirror,voyageArrow,voyageForm,voyagePerfect,standardExclusives,voyagePoolVersion,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
+  if(bossRoster && bossRulesVersion)data.bossRulesVersion=bossRulesVersion;
   if(dailyMode)data.dailyVersion=1;
   if(trialDraft)data.trialDraft=trialDraft;
   if(stage==='hub'){
@@ -123,6 +132,7 @@ function validVoyage(data) {
   const versionedRooms=data.roomVersion??0,variant=rotationRoom(data.room);
   const composed=data.room>=templateRoomStart && !variant;
   if(!validBossRoster(data.bossRoster,data.seed) || (data.bossRoster && !versionedRooms))return false;
+  if(data.bossRulesVersion!==undefined && (!between(data.bossRulesVersion,1,currentBossRules) || dailyMode))return false;
   const silence=data.silenceLevel??0;
   const form=data.voyageForm??0;
   if(!index(form,arrowForms[type].length) || !validSilence(silence) || ((silence>0 || form>0) && (!archiveEnabled || versionedRooms!==1)) ||
@@ -252,6 +262,7 @@ function validVoyage(data) {
       (e.avalancheAt===undefined||positive(e.avalancheAt)) &&
       (e.avalancheDamage===undefined||(e.avalancheAt!==undefined && e.avalancheDamage===7)) &&
       (e.tunedUntil===undefined||positive(e.tunedUntil)) &&
+      (e.sweepOffline===undefined || (e.sweepOffline===true && data.bossRulesVersion>=3 && isFinalCore(e) && e.phase<3)) &&
       (e.listenUntil===undefined||(data.owned.includes(moduleEffects.lateBeat) && positive(e.listenUntil) && e.listenUntil<=data.time+2+1e-8)) &&
       (e.defeatedAt===undefined||(e.hp<=0 && positive(e.defeatedAt) && e.defeatedAt<=data.time+1e-8)) &&
       (e.firedAt===undefined||(positive(e.firedAt) && e.firedAt<=data.time+1e-8)) &&
@@ -280,7 +291,10 @@ function validVoyage(data) {
       (e.relayPost===undefined || (composed && e.relayPost===true && e.prism===true && e.type===9 && e.spawn===0 && e.hp===1 && e.maxHp===1)) &&
       ((e.type!==regentType && (e.prism===undefined || e.relayPost)) || data.room===regentRoom) &&
       ((e.type!==carrierType && e.bay===undefined) || data.room===carrierRoom)) ||
-    !list(b.shots,256,e=>point(e)&&Number.isFinite(e.angle)&&positive(e.speed)) ||
+    !list(b.shots,256,e=>point(e)&&Number.isFinite(e.angle)&&positive(e.speed) &&
+      (e.sourceType===undefined || index(e.sourceType,labels.length)) &&
+      (e.attack===undefined || ['点射','扇射','扫射','重炮','回声齐射','弹幕'].includes(e.attack)) &&
+      (e.reflected===undefined || (e.reflected===true && data.bossRulesVersion>=2 && data.room===firstRotationRoom+tideBoss-firstRotationType && e.speed===7))) ||
     !list(b.fx,256,e=>point(e)&&typeof e.msg==='string'&&positive(e.end)) ||
     !list(b.wake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))) ||
     !list(b.bursts,24,e=>point(e)&&Number.isFinite(e.at)&&Number.isFinite(e.heading) &&
@@ -368,6 +382,7 @@ function validVoyage(data) {
       !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
       !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
     if(arrow.observedWindows!==undefined && (!b.metrics.recallWindows || arrow!==b.arrow || !between(arrow.observedWindows,0,3)))return false;
+    if(arrow.tideCue!==undefined && (!tideCueStages.includes(arrow.tideCue) || !b.metrics.recallWindows?.tide?.[arrow.tideCue]))return false;
     if(arrow.windowTargets!==undefined || arrow.windowThreats!==undefined){
       if(!arrow.observedWindows || !Array.isArray(arrow.windowTargets) || !Array.isArray(arrow.windowThreats) ||
         !arrow.windowThreats.every(id=>arrow.windowTargets.includes(id)))return false;
@@ -399,6 +414,12 @@ function validVoyage(data) {
           !point(strike) || !Number.isFinite(strike.amount) || strike.amount<1 ||
           typeof strike.boost!=='boolean' || typeof strike.secondary!=='boolean' || (strike.secondary && type!=='双生'))return false;
       }
+    }
+    if(arrow.hullStress!==undefined || arrow.hullHitAt!==undefined || arrow.hullPierced!==undefined){
+      const armor=hullArmor[b.enemies.find(enemy=>enemy.boss)?.type];
+      if(arrow!==b.arrow || !(data.bossRulesVersion>=3) || !armor ||
+        !positive(arrow.hullStress) || arrow.hullStress>armor.strength || !positive(arrow.hullHitAt) || arrow.hullHitAt>data.time+1e-8 ||
+        (arrow.hullPierced!==undefined && arrow.hullPierced!==true))return false;
     }
     if((arrow.energy!==undefined&&!between(arrow.energy,0,maxEnergy)) ||
       (arrow.archiveMarks!==undefined && (arrow!==b.arrow || !uint(arrow.archiveMarks))) ||
@@ -552,6 +573,7 @@ function restoreVoyage(slot) {
   seed=data.seed;rng=data.rng;elapsed=data.elapsed;health=data.health;owned=data.owned;logs=data.logs;
   voyageId=data.voyageId??('v2-'+data.seed+'-'+data.savedAt);
   sector=data.sector;dockLayout=savedDockLayout(data);coreLayout=savedCoreLayout(data);roomVersion=data.roomVersion??0;bossRoster=data.bossRoster??null;
+  bossRulesVersion=bossRoster?(data.bossRulesVersion??0):0;
   silenceLevel=data.silenceLevel??0;
   sectorClean=data.sectorClean??(!data.route.length || (data.route.length===1 && data.stage==='battle' && data.battle.metrics.hurt===0) ||
     (data.voyageStats?.partial===false && data.voyageStats.hurt===0 && !data.battle?.metrics.hurt));
@@ -574,6 +596,7 @@ function restoreVoyage(slot) {
   document.getElementById('records').textContent=logs.join('\n');
   const node=currentNode();
   if(node && archiveEnabled){
+    if(sector>=2)discover('arrival/core');
     const cleared=sector+Number(node.type==='boss' && data.stage!=='battle');
     recoverArchive(voyageArrow,[...owned,...(rewardHistory.seen??[])],cleared,logs,silenceLevel);
     if(cleared>sector && sectorClean)discover('achievement/clean');

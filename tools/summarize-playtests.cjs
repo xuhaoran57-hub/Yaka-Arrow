@@ -3,16 +3,40 @@ const fs=require('node:fs');
 const path=require('node:path');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
 const rate=(n,d)=>n+'/'+d+(d?'（'+(n/d*100).toFixed(1)+'%）':'（暂无样本）');
+function median(values){
+  if(!values.length)return '—';
+  const sorted=[...values].sort((a,b)=>a-b),mid=Math.floor(sorted.length/2);
+  return +(sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2).toFixed(2);
+}
 
 function doorReport(players){
   const kinds=new Map(forkKinds.map(kind=>[kind,{offered:0,picked:0}]));
   const sectors=new Map();
   const rooms=new Map(),bosses=new Map();
+  const loadouts=new Map(),coreBalances=[],afterShopping=[];
+  let shops=0,affordable=0,empty=0;
+  const tide={rooms:0,casts:0,offered:0,taken:0,hit:0};
   let detailed=0,partial=0;
   for(const player of players.values())for(const run of player.runs.values()){
     if(!run.doors)continue;
     detailed++;if(run.doorsPartial)partial++;
+    let lastPaidShop=null;
     for(const door of run.doors){
+      const picked=door.options[door.chosen]?.kind;
+      if(door.entryCrystals!==undefined && picked==='跃迁' && door.sector==='船坞')coreBalances.push(door.entryCrystals);
+      if(door.shopAffordable!==undefined && door.after && door.entryCrystals!==undefined){
+        shops++;
+        if(door.shopAffordable){affordable++;if(door.after.crystals===0)empty++;}
+        if(door.after.crystals<0)lastPaidShop=door.entryCrystals+door.after.crystals;
+      }
+      if(door.room && door.bossBuild && door.battle){
+        const setup=[run.silenceLevel==null?null:'静默 '+run.silenceLevel,(run.arrow??'未知')+'箭',run.form==null?null:'形态 '+run.form].filter(Boolean);
+        const label=[door.room,...setup,[...door.bossBuild].sort().join('、')||'无模块'].join(' · ');
+        const stats=loadouts.get(label)??{times:[],hurt:0,fights:0};
+        stats.fights++;stats.hurt+=door.battle.hurt;
+        if(door.battle.won)stats.times.push(door.battle.seconds);
+        loadouts.set(label,stats);
+      }
       const w=door.recallWindows;
       if(w){
         const name=w.sector+' · '+w.room,stats=rooms.get(name)??{casts:0,rooms:0,any:[0,0,0],near:[0,0,0],multi:[0,0,0]};
@@ -21,6 +45,10 @@ function doorReport(players){
           stats[kind][0]+=w.offered[kind];stats[kind][1]+=w.taken[kind];stats[kind][2]+=w.hit[kind];
         }
         rooms.set(name,stats);
+        if(w.tide){
+          tide.rooms++;tide.casts+=w.casts;
+          for(const kind of ['offered','taken','hit'])tide[kind]+=w.tide[kind];
+        }
       }
       const mechanic=door.battle?.bossMechanic;
       if(mechanic){
@@ -48,6 +76,9 @@ function doorReport(players){
         s.settled++;s.crystals+=door.after.crystals;s.echoes+=door.after.echoes;s.cards+=door.after.gained.length;
       }
     }
+    const last=run.doors.at(-1);
+    if(run.endedAt!==null && lastPaidShop!==null && last?.after && last.entryCrystals!==undefined)
+      afterShopping.push(last.entryCrystals+last.after.crystals-lastPaidShop);
   }
   const lines=['逐舱选门记录 '+detailed+' 趟（其中 '+partial+' 趟仅含续玩后记录）','双门被选次数 / 该类门可选次数'];
   for(const [kind,s] of kinds)lines.push('  '+kind+' '+rate(s.picked,s.offered));
@@ -69,9 +100,16 @@ function doorReport(players){
       }
     }
   }
+  if(tide.rooms)lines.push('引潮星仪金线 · '+tide.rooms+' 舱 · 出现金线 / 发箭 '+rate(tide.offered,tide.casts)+
+    ' · 提示时松手 / 出现金线 '+rate(tide.taken,tide.offered)+' · 成功反潮 / 提示时松手 '+rate(tide.hit,tide.taken));
   for(const [label,stats] of bosses){
     lines.push(label+' · 触发 '+rate(stats.triggered,stats.fights)+' 场，同场至少两次 '+stats.repeat+' 场，共 '+stats.total+' 次');
   }
+  for(const [label,stats] of loadouts)lines.push(label+' · 击破 '+rate(stats.times.length,stats.fights)+
+    ' · 击破用时中位 '+median(stats.times)+' 秒 · 场均受击 '+(stats.hurt/stats.fights).toFixed(1)+' 次');
+  if(coreBalances.length || shops)lines.push('频晶 · 抵达内核 '+coreBalances.length+' 趟，入区余额中位 '+median(coreBalances)+
+    ' · 已离店 '+shops+' 次，买得起模块却零消费 '+rate(empty,affordable)+
+    ' · 末次消费离店至结算净增中位 '+median(afterShopping)+'（'+afterShopping.length+' 趟）');
   lines.push('上一次选门的依据 · '+answers.length+' 人填写',...answers.map(s=>'  '+s.replace(/\s+/g,' ')));
   return lines;
 }
@@ -127,7 +165,7 @@ function summarize(samples){
   }
   return ['试玩者 '+players.size+' 人 · 航次 '+runs+' 趟',
     '首次引导训练完成 '+rate(trained,offered),
-    '第 3 局起主动收箭 '+rate(active,active+passive)+' · 另有系统收箭 '+system+' 次',
+    '第 3 局起主动收箭 '+rate(active,active+passive)+' · 另有系统收箭 '+system+' 次（主动指可续跳、可继续去程或被夹持时手动召回）',
     '战败后 30 秒内重开 '+rate(restarts,losses)+' · 观察未满 30 秒 '+restartPending+' 趟',
     '次日回访 '+rate(returns,eligibleDays)+' · 观察未满次日 '+dayPending+' 人',
     '抵达外环首领前见过传说 '+rate(gold,bossArrivals),
@@ -155,11 +193,18 @@ function parseSample(s){
         Math.max(current.near,current.multi)>current.any || current.any>current.near+current.multi)return false;
       previous=current;
     }
-    return true;
+    const tide=w.tide;
+    return tide===undefined || (tide && ['offered','taken','hit'].every(k=>count(tide[k])) &&
+      tide.hit<=tide.taken && tide.taken<=tide.offered && tide.offered<=w.casts);
   }
   const door=d=>d && typeof d.sector==='string' && count(d.layer) && count(d.hp) && Array.isArray(d.options) &&
     d.options.length>=1 && d.options.length<=2 && d.options.every(o=>o && typeof o.kind==='string' && (o.threat===null || typeof o.threat==='string')) &&
     (d.chosen===null || (count(d.chosen) && d.chosen<d.options.length)) &&
+    (d.entryCrystals===undefined || count(d.entryCrystals)) &&
+    (d.room===undefined || (d.chosen!==null && typeof d.room==='string' && d.room.length>0 && d.room.length<=64)) &&
+    (d.bossBuild===undefined || (d.options[d.chosen]?.kind==='首领' && Array.isArray(d.bossBuild) && d.bossBuild.length<=60 &&
+      d.bossBuild.every(name=>typeof name==='string' && name.length>0 && name.length<=64))) &&
+    (d.shopAffordable===undefined || (d.chosen!==null && typeof d.shopAffordable==='boolean')) &&
     (d.battle?.bossMechanic===undefined || (d.battle.bossMechanic && [d.battle.bossMechanic.name,d.battle.bossMechanic.action].every(s=>typeof s==='string' && s.length>0 && s.length<=32) && count(d.battle.bossMechanic.count))) &&
     (d.recallWindows===undefined || validRecallWindows(d.recallWindows)) &&
     (d.battle===null || (d.battle && typeof d.battle.won==='boolean' && count(d.battle.hurt) && Number.isFinite(d.battle.seconds) && d.battle.seconds>=0 && typeof d.battle.reward==='string')) &&

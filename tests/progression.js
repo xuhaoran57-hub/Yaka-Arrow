@@ -61,6 +61,9 @@ function runProgressionRegressions(){
     return checks+' 项隔离检查通过';
   }
   equal(unlockedSilence(),0,'新档从常规航次起步');
+  instruments['wardrobe-open'].click();
+  check(voyageStyles.every(style=>byName(style.name).disabled),'新档三种航程奖励显示门槛');
+  byName('返回中转舱').click();
   openForms();check(byName('长翎').disabled && byName('回环').disabled,'新档的两种标准箭形态有明确门槛');
   byName('返回箭匠').click();byName('返回中转舱').click();
   document.getElementById('archive-open').click();
@@ -85,6 +88,7 @@ function runProgressionRegressions(){
   instruments.panel.querySelector('[data-module]').click();enter(hallDoors[0]);check(sectorClean,'跃迁后重算本区无伤');
   visit(1,map=>map.boss);finishFight();check(archiveFacts.has('achievement/clean'),'本区无伤击破首领');
   byName('返航结算').click();check(!archiveFacts.has('ending') && unlockedSilence()===0,'船坞提前返航不解锁阶梯或结局');
+  check(instruments.panel.textContent.includes('首次抵达内核（2/3）') && !archiveFacts.has('arrival/core'),'船坞返航记录进度，实际跃迁才达成');
   showMainMenu();document.getElementById('menu-journal').click();
   const credit=readMeta().echoes,claim=document.querySelector('[data-claim="marks"]');
   claim.click();claim.click();claimAchievement('marks');
@@ -92,8 +96,27 @@ function runProgressionRegressions(){
   equal(readMeta().journal[0].earned,credit,'成就残响独立于本次航次结算');
   const select=document.getElementById('codex-kind');select.value='phase';select.onchange();
   check(document.getElementById('archive-codex').textContent.includes('裂刃守卫') && !document.getElementById('archive-codex').textContent.includes('静默核心'),'图鉴只展示已出现的阶段');
+  newRun(22);enter(hallDoors[0]);visit(1,map=>map.boss);finishFight();
+  byName('前往内核').click();enter(hallDoors[0]);
+  equal([sector,styleProgress(voyageStyles[0])],[2,3],'穿过跃迁门即达成内核目标');
+  save();setHealth(0);finish();
+  check(instruments.panel.textContent.includes('航标青焰（90 残响）') && instruments.panel.textContent.includes('下一目标'),'战败结算展示开放兑换与下一项进度');
+  newRun(22);instruments['wardrobe-open'].click();
+  const wallet=readMeta(),locked={...wallet,echoes:89};delete locked.styles;
+  localStorage.setItem(metaKey,JSON.stringify(locked));showWardrobe();
+  check(!readMeta().styles.length && byName('航标青焰').disabled,'旧钱包兼容，达成后仍须足额支付');
+  localStorage.setItem(metaKey,JSON.stringify(wallet));showWardrobe();
+  const redeem=byName('航标青焰');redeem.click();redeem.click();
+  equal([readMeta().styles,readMeta().echoes],[['航标青焰'],wallet.echoes-90],'重复点击只兑换一次');
+  const oldWallet=readMeta();delete oldWallet.styles;
+  localStorage.setItem(metaKey,JSON.stringify(oldWallet));
+  check(readMeta().styles.includes('航标青焰'),'旧版页面再次写入余额仍保留已兑外观');
+  for(let i=0;i<3;i++)byName('主箭拖尾').click();
+  equal(readOutfit().trail,'航标青焰','新拖尾加入轮换并保存在本机');
+  byName('返回中转舱').click();
   for(let level=0;level<=20;level++){
     coreAt(level);
+    if(level===0)check(instruments.panel.textContent.includes('归航和声') && styleProgress(voyageStyles[2])===1,'首通开放哨音，单一箭型累计一次');
     equal(archiveFacts.has('ending'),level>=10,'真结局门槛 '+level);
     equal(archiveFacts.has('achievement/summit'),level===20,'满级成就门槛 '+level);
     if(level===10)check(instruments.panel.textContent.includes(trueEnding[1]),'终局显示真结局正文');
@@ -106,6 +129,13 @@ function runProgressionRegressions(){
     check(archiveFacts.has('arrow/'+type) && !archiveFacts.has('memory/'+type),'出航时先收录箭型 '+type);
     visit(0,map=>map.boss);finishFight();check(archiveFacts.has('memory/'+type),'首次用该箭型击破首领 '+type);
   }
+  newRun(5);instruments['wardrobe-open'].click();
+  const echoBalance=readMeta().echoes;
+  byName('归航和声').click();byName('双星流金').click();
+  for(let i=0;i<3;i++)byName('哨音').click();
+  byName('主箭拖尾').click();
+  equal([readMeta().echoes,readOutfit().voice,readOutfit().trail,nextStyleGoal()],[echoBalance-320,'归航和声','双星流金',''],'不同箭型的首领战开放第三档，两类效果都可装备');
+  byName('返回中转舱').click();
   for(const type of Object.keys(arrowTypes))for(const i of [1,2]){
     newRun(5);equipType(type);openForms();
     const form=arrowForms[type][i];

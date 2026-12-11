@@ -63,7 +63,7 @@ function drawRigHull(e,pose,u){
       break;}
     case ramBoss:{
       if(s.aim)ctx.rotate(Math.atan2(s.aim.y-s.origin.y,s.aim.x-s.origin.x)+Math.PI/2);
-      const prep=s.stall?0:beforeRigBeat(u,1.62),drive=u>=1.62 && !s.stall;
+      const prep=s.stall?0:beforeRigBeat(u,ramDashTime),drive=u>=ramDashTime && !s.stall;
       const tread=drive?Math.sin(u*30):0;
       panel(1,-3,1,.08*prep,-prep,tread+.7*kick);
       panel(2,3,1,-.08*prep,prep,-tread+.7*kick);
@@ -161,9 +161,10 @@ function drawRigActor(e,pose,now){
   if(hull){
     drawRigHull(e,pose,u);
     drawFiringPorts(e,pose,now);
-    if(e.breach>now){
+    if(e.breach>now && !(e.shieldUntil>now)){
       arenaBox(e.x,e.y+.30,.52,.24,'#fff0af','#e37467');
       for(const dx of [-.13,0,.13])line(e.x+dx,e.y+.23,e.x+dx,e.y+.37,'#fff4b2',.045);
+      if(bossRulesVersion && e.type===ramBoss)dial(e.x,e.y+.30,.43,'#fff0af');
     }
   }else drawRigPart(e,pose,u);
   ctx.restore();
@@ -198,9 +199,16 @@ function drawBossArena(e){
       }
       if(s.aim && !s.stall){
         const dx=s.aim.x-s.origin.x,dy=s.aim.y-s.origin.y,len=Math.hypot(dx,dy)||1;
-        const range=e.phase===2 && s.round%2===0?4:18;
-        ctx.setLineDash(u<.95?[.23,.15]:[]);
-        line(s.origin.x,s.origin.y,s.origin.x+dx/len*range,s.origin.y+dy/len*range,u<.95?warm:hazard,.07);
+        const probe=e.phase===2 && s.round%2===0,range=probe?4:9*ramDashDuration;
+        const end={x:s.origin.x+dx/len*range,y:s.origin.y+dy/len*range};
+        ctx.setLineDash(u<ramLockTime?[.23,.15]:[]);
+        line(s.origin.x,s.origin.y,end.x,end.y,u<ramLockTime?warm:hazard,.07);
+        if(bossRulesVersion && !probe && u>=ramLockTime){
+          for(const [x,y] of trackBuffers){
+            const buffer=fixedPoint(x,y);
+            if(segmentDistance(buffer,s.origin,end)<.67)dial(buffer.x,buffer.y,.76,'#aeffd1');
+          }
+        }
       }break;}
     case craneBoss:{
       const head=rigPart('hoist'),hook=rigPart('hook'),x=s.drop?.x??head.x;

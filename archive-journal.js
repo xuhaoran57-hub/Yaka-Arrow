@@ -79,6 +79,7 @@ function recoverJournalArchive(entries){
   for(const entry of entries){
     if(entry.comparison || !entry.trails.length)continue;
     const s=entry.trails.length-1,map=generateChart(entry.seed,s,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster);
+    if(entry.trails[2]?.length)discover('arrival/core');
     const cleared=s+Number(entry.won && map.boss!=null && entry.trails[s].at(-1)===map.boss);
     recoverArchive(entry.arrow,entry.owned,cleared,entry.logs,entry.silenceLevel??0);
     if(entry.stats?.longest>=12)discover('achievement/chain');

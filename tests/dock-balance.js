@@ -3,7 +3,7 @@
 // arrow's visible state. Changes in flight time therefore don't eat a later press.
 // These benchmarks compare the same authored enemies and builds across versions.
 function authoredBossRun(battleSeed){
-  newRun(battleSeed);bossRoster=null;chart=voyageChart(0);writeVoyage();
+  newRun(battleSeed,undefined,0,false);
 }
 function enterCarrierTrial(battleSeed,modules){
   authoredBossRun(battleSeed);

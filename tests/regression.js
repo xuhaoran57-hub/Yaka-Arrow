@@ -166,25 +166,27 @@ function runCombatRegressions() {
       }
     });
 
-    check('触屏电脑用鼠标左键发箭、松键召回',()=>{
+    check('键鼠与触屏切换时，以最后一个仍按住的输入为准',()=>{
       firstTraining();
-      const mouse=(type,button=0)=>playCanvas.dispatchEvent(new PointerEvent(type,{
-        pointerType:'mouse',pointerId:8,button,bubbles:true,cancelable:true
+      const point=(type,device='mouse',button=0)=>playCanvas.dispatchEvent(new PointerEvent(type,{
+        pointerType:device,pointerId:device==='mouse'?8:9,button,bubbles:true,cancelable:true
       }));
       playCanvas.setPointerCapture=()=>{};
       try{
-        Object.defineProperty(touchControls,'matches',{configurable:true,value:false});
-        mouse('pointerdown');mouse('pointerup');
-        equal([a.state,keys.has(' ')],['hand',false],'纯鼠标桌面的战场仍用原操作');
-        Object.defineProperty(touchControls,'matches',{configurable:true,value:true});
-        for(const button of [1,2]){mouse('pointerdown',button);mouse('pointerup',button);}
+        for(const button of [1,2]){point('pointerdown','mouse',button);point('pointerup','mouse',button);}
         equal([a.state,keys.has(' ')],['hand',false],'鼠标中键和右键不发箭');
-        mouse('pointerdown');
-        equal([a.state,keys.has(' ')],['out',true],'左键按下即发箭');
-        waitFor(()=>a.state==='wait','按住左键完成三连跳');
-        mouse('pointerup');
-        equal([a.state,keys.has(' ')],['back',false],'抬起左键召回');
-      }finally{delete touchControls.matches;delete playCanvas.setPointerCapture;}
+        point('pointerdown');
+        equal([usingTouchInput(),a.state,keys.has(' ')],[false,'out',true],'普通桌面左键直接发箭');
+        point('pointerdown','touch');
+        equal([usingTouchInput(),trainingPrompt.textContent.includes('战场')],[true,true],'手指切换摇杆和训练提示');
+        point('pointerup');keyboard(' ',true);
+        equal([usingTouchInput(),trainingPrompt.textContent.includes('空格'),playCanvas.getAttribute('aria-label').includes('WASD')],[false,true,true],'键盘即时切回键鼠提示');
+        point('pointercancel','touch');point('lostpointercapture','touch');
+        waitFor(()=>a.state==='wait','另一来源取消时仍可按住空格完成连跳');
+        equal([keys.has(' '),m.system,m.passive],[true,0,0],'仍按住时不重复召回');
+        keyboard(' ',false);
+        equal([a.state,keys.has(' '),m.passive],['back',false,1],'最后一个输入松开只召回一次');
+      }finally{delete playCanvas.setPointerCapture;}
     });
 
     check('训练失误重试、失焦暂停和分次穿靶',()=>{
@@ -252,6 +254,18 @@ function runCombatRegressions() {
       document.getElementById('slot-back').click();
       document.getElementById('menu-load').click();document.getElementById('slot-accept').click();
       equal([phase,seed,doorway.kind],['hub',77,'base'],'取消覆盖后仍能继续另一页的航次');
+    });
+
+    check('主菜单优先继续有效航次并保留存档详情与新开入口',()=>{
+      launchVoyage();const saved=readVoyage();showMainMenu();
+      equal([$('#menu-continue').hidden,$('#menu-start').classList.contains('primary'),$('#menu-load').hidden],
+        [false,false,false],'可读存档突出继续航次');
+      $('#menu-continue').click();
+      equal([phase,seed,route,t],['play',saved.data.seed,saved.data.route,saved.data.time],'直接恢复原战斗');
+      showMainMenu();$('#menu-start').click();
+      equal([slotAction,readVoyage().raw],['replace',saved.raw],'新航次仍有覆盖确认');
+      localStorage.removeItem(voyageKey);showMainMenu();
+      equal([$('#menu-continue').hidden,$('#menu-start').classList.contains('primary')],[true,true],'空槽恢复开始游戏');
     });
 
     check('飞行中松手计主动，暂停、失焦和触控取消只计系统一次',()=>{
@@ -447,7 +461,7 @@ function runCombatRegressions() {
       equal(hits,[[2,1],[2,2],[2,3],[2,4],[1,5],[1,6],[1,7],[1,8],[1,8],[1,8]],'去程伤害和每次命中的频能');
       draw();
       equal([a.hops,document.getElementById('frequency').textContent,instruments['cast-tip'].textContent],
-        [10,touchControls.matches?'频能 8/8 · 高频 · 松开召回':'频能 8/8','高频 · 松开召回'],'长连锁在封顶后继续计数');
+        [10,usingTouchInput()?'频能 8/8 · 高频 · 松开召回':'频能 8/8','高频 · 松开召回'],'长连锁在封顶后继续计数');
       const healthBefore=[near.hp,far.hp];
       input(' ',false);seconds(.75);
       equal([near.hp,far.hp,m.back,a.state,a.energy,a.hops],[healthBefore[0]-6,healthBefore[1],1,'hand',0,0],'满频回程伤害为六，回手清零');
@@ -846,14 +860,48 @@ function runCombatRegressions() {
     check('战败揭示航图并结算一半残响', () => {
       launchVoyage();
       const before=meta.echoes;runEchoes=11;
-      p.hp=0;frames();
+      const fixture=document.querySelector('#results + div');
+      fixture.hidden=false;
+      let focusedRetry;
+      try{
+        p.hp=0;frames();
+        focusedRetry=document.activeElement===panelButtons()[0];
+      }finally{fixture.hidden=true;}
       equal([phase,revealed,readVoyage().state,meta.echoes-before,logs.length],['end',true,'empty',5,1],'战败：揭图、清档、残响减半');
-      equal(panelButtons().map(b=>b.textContent),['查看航迹图','相同种子重开','新航次'],'结算操作');
-      panelButtons()[0].click();
+      equal(panelButtons().map(b=>b.textContent),['相同种子重开','查看航迹图','新航次'],'结算操作');
+      equal(focusedRetry,true,'战败后聚焦同种重开');
+      panelButtons()[1].click();
       equal([instruments.logbook.hidden,document.querySelectorAll('#route-map g').length],[false,chart.nodes.length],'航迹图揭示全部舱室');
       setBookOpen(false);
-      panelButtons()[1].click();syncClock();seconds(.4);
+      panelButtons()[0].click();syncClock();seconds(.4);
       equal([phase,doorway.kind,route.length,health,logs.length,crystals],['hub','base',0,6,0,0],'同种子重开回到中转舱');
+    });
+
+    check('商店和维修门显示当前收益，预览不推进抽货随机数',()=>{
+      newRun(runSeed);const before=rng,target={id:1,layer:2,type:'shop',exits:[]};
+      crystals=7;
+      equal(exitSpec(target,false).status,'持有 7 频晶 · 特价 2','二层特价');
+      silenceLevel=5;target.layer=4;
+      equal(exitSpec(target,false).status,'持有 7 频晶 · 普通模块 5','静默价位');
+      target.type='repair';setHealth(capacity());
+      equal(exitSpec(target,false).status,'满血 · 可强化模块','满血可进门强化');
+      setHealth(capacity()-1);
+      equal(exitSpec(target,false).status,'回复 1 体力 / 强化','回复量按实际缺血量');
+      equal(rng,before,'预览不会改变货架');
+    });
+
+    check('致命弹幕在旧档和新档中均可正确结算',()=>{
+      for(const legacy of [false,true]){
+        launchVoyage();setHealth(1);
+        volley({type:2,x:p.x,y:p.y,angle:0,charge:true,action:'点射'},1,0,5);
+        if(legacy){delete shots[0].sourceType;delete shots[0].attack;}
+        writeVoyage();const slot=readVoyage();equal(slot.state,'ready','带飞行中子弹的航次能保存');
+        restoreVoyage(slot);tick(simulationStep);
+        equal(phase,'end','子弹命中结算');
+        const cause=legacy?'弹幕':'脉冲炮台 · 点射';
+        equal(m.fatalHit,cause,'致命攻击按可用来源显示');
+        equal(instruments.panel.textContent.includes('致命一击：'+cause),true,'结算有死因');
+      }
     });
 
     check('自动保存出口门与未领奖励',()=>{
@@ -2373,7 +2421,7 @@ function runCombatRegressions() {
       const hp=catcher.hp;
       equal([a.last===catcher,hp,m.grabs,instruments['cast-tip'].dataset.value],
         [true,10,1,'松手硬拽'],'普通首击和硬拽提示');
-      if(touchControls.matches)equal(instruments.frequency.textContent.endsWith('松手硬拽'),true,'触屏频能条提示松手硬拽');
+      if(usingTouchInput())equal(instruments.frequency.textContent.endsWith('松手硬拽'),true,'触屏频能条提示松手硬拽');
       keyboard(' ',false);input(' ',false);
       equal([a.state,catcher.hp,m.pullouts,m.active,m.passive,a.hit.has(catcher)],['back',hp-4,1,1,0,true],'主动硬拽造成四伤并开始回程');
       waitFor(()=>arrowsHome(),'回到手中可再次发射');
@@ -3200,7 +3248,15 @@ function runCombatRegressions() {
       updateBattleHud();equal(instruments['target-meter'].getAttribute('aria-valuetext'),'核心 3/3 0/100','待结算读档仍显示核心已击破');
       panelButtons()[0].click();
       equal([meta.echoes-bank,readVoyage().state,completedRoutes.map(trail=>trail.length),route.length],[cashOut+45,'empty',[7,8,8],2],'整备五点、核心四十点全额入账');
-      panelButtons()[0].click();equal(document.querySelectorAll('#route-map svg').length,4,'四段航迹含终局两舱');
+      panelButtons().find(button=>button.textContent==='查看航迹图').click();equal(document.querySelectorAll('#route-map svg').length,4,'四段航迹含终局两舱');
+      if(archiveEnabled){
+        setBookOpen(false);
+        panelButtons().find(button=>button.textContent==='挑战静默 1').click();
+        equal([phase,silenceLevel,readVoyage().data.silenceLevel],['hub',1,1],'一键挑战静默');
+        localStorage.setItem(voyageKey,last.raw);restoreVoyage(readVoyage());panelButtons()[0].click();
+        panelButtons().find(button=>button.textContent==='试用静默箭').click();
+        equal([phase,voyageArrow,readVoyage().data.voyageArrow],['hub','静默','静默'],'一键试用解锁箭型');
+      }
       for(const old of [last,receipt]){
         localStorage.setItem(voyageKey,old.raw);restoreVoyage(readVoyage());equal(panelButtons().length,1,'已兑付回执只允许结算');
         panelButtons()[0].click();equal(meta.echoes-bank,cashOut+45,'不能重复兑付或重开终局');

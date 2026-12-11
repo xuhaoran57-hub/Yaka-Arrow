@@ -1,6 +1,6 @@
 const doorLayer=document.getElementById('room-doors');
 const navigationHint=document.getElementById('navigation-hint');
-const touchControls=window.matchMedia('(any-pointer: coarse)');
+const usingTouchInput=()=>document.body.dataset.input==='touch';
 const doorArt=new Image();
 // The sheet paints plain, elite and core doors. Other kinds reuse the plain door with a tint.
 const doorTints=[null,null,null,'#9b6cff','#ffc23d','#3fe0d4','#f2f4ff','#58b4ff','#87c6ff'];
@@ -100,7 +100,7 @@ function tickHall(dt) {
   // Doors sit in the top wall: walk up into one, or let the guide take you there.
   const towardsDoor=hall.target || manualY<0;
   if(towardsDoor && Math.abs(p.x-door.x)<.52 && Math.abs(p.y-door.y)<.40){
-    hall.entering=door;hall.target=null;hall.entryTime=0;keys.clear();
+    hall.entering=door;hall.target=null;hall.entryTime=0;clearControlInputs();
     if(door.kind==='launch')sound.doors(['launch']);else sound.play('hatch');
   }
 }
@@ -110,7 +110,7 @@ function updateHallGuide() {
   if(hall.marked!==active){
     hall.marked?.button.classList.remove('chosen');active?.button.classList.add('chosen');hall.marked=active;
   }
-  let text=doorway?.prompt || (touchControls.matches?'用摇杆走进舱门，或点门自动前往。':'用 WASD 或方向键走进舱门，也可点击舱门自动前往。');
+  let text=doorway?.prompt || (usingTouchInput()?'用摇杆走进舱门，或点门自动前往。':'用 WASD 或方向键走进舱门，也可点击舱门自动前往。');
   if(route)text=(hall.entering?'正在进入':'前往')+' · '+route.badge+' '+route.title;
   else if(pointed)text=pointed.badge+' · '+pointed.title+'　'+pointed.hint;
   if(navigationHint.textContent!==text)navigationHint.textContent=text;

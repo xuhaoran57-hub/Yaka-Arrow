@@ -19,6 +19,10 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   const run={id:'r1',build,startedAt:1,endedAt:2,won:false,recalls:{active:1,passive:0,system:0}};
   const saved=id=>JSON.parse(fs.readFileSync(path.join(dir,id+'.json'),'utf8'));
 
+  const discovery=await fetch(url,{method:'HEAD'});
+  assert.equal(discovery.status,204);
+  assert.equal(discovery.headers.get('X-Playtest-Collector'),'1');
+  assert.deepEqual(fs.readdirSync(dir),[],'确认收集服务不产生试玩记录');
   assert.equal(await post(sample('1-2-3-4',10)),204);
   assert.equal(await post(sample('1-2-3-4',30,[run])),204);
   assert.equal(await post(sample('1-2-3-4',20)),200,'迟到的旧副本不覆盖较新的累计记录');

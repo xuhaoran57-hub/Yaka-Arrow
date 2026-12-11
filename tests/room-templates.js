@@ -2,6 +2,7 @@ function runRoomTemplateRegressions(){
   function check(value,message){if(!value)throw Error(message);}
   function near(actual,expected,message){check(Math.abs(actual-expected)<1e-6,message+' ('+actual+' / '+expected+')');}
   const samples=[new Map(),new Map(),new Map()],elites=new Map(),events=new Map(),plates=new Map(),flanks=new Map(),crossfires=new Map();
+  const staged=new Map();
   for(let i=0;i<400;i++){
     const sampleSeed=Math.imul(i,0x9e3779b1)>>>0;
     for(let s=0;s<3;s++){
@@ -13,6 +14,11 @@ function runRoomTemplateRegressions(){
         if(node.event?.formation!==undefined)events.set(node.event.kind,sample);
         if(node.formation===undefined)continue;
         samples[s].set(node.formation+','+node.terrain,sample);
+        if(node.type==='battle' && !threatFor(node,sampleSeed,s,1) &&
+          ((s===1 && node.formation===9) || (s===2 && node.formation===0))){
+          const side=s+','+roomMirrored(sampleSeed,node.room);
+          if(!staged.has(side))staged.set(side,sample);
+        }
         const opening=outerOpeningWave(node.room,{...node,threat:threatFor(node,sampleSeed,s,1)},0,trialBuild);
         if(opening===outerFlankWave)flanks.set(roomMirrored(sampleSeed,node.room),sample);
         if(opening===crossfireWave)crossfires.set(roomMirrored(sampleSeed,node.room)+','+node.terrain,sample);
@@ -24,8 +30,8 @@ function runRoomTemplateRegressions(){
       }
     }
   }
-  function board(sample,build){
-    newRun(sample.seed);
+  function board(sample,build,rules=currentBossRules){
+    newRun(sample.seed,undefined,0,true,rules);
     if(build && trialMode==='random')trialDraft.build=build;
     completedRoutes=Array.from({length:sample.sector},(_,s)=>chartRoutes(voyageChart(s))[0]);
     sector=sample.sector;chart=voyageChart(sector);
@@ -49,7 +55,7 @@ function runRoomTemplateRegressions(){
     for(const sample of cases.values()){
       const node=board(sample),title=nodeTitle(node);
       check(n===templateRoomStart+s && title===activeRoomTitle() && encounterHint().includes(sectorTerrains[s][node.terrain][0]),'编队名称和战术提示');
-      const spawnPlan=planWave(n,0,encounter.density,mirror,false,node.formation,outerOpeningWave(n,encounter,silenceLevel));
+      const spawnPlan=planWave(n,0,encounter.density,mirror,false,node.formation,openingWaveFor(n,encounter,silenceLevel));
       const fighters=es.filter(e=>!e.relayPost),posts=es.filter(e=>e.relayPost);
       check(spawnPlan.opening.every(([type,x,y],i)=>fighters[i].type===type && fighters[i].x===(mirror?16-x:x) && fighters[i].y===y),'首波站位与门后编队一致');
       check(posts.length===roomTerrain.filter(e=>e.kind==='relay').length,'中继桩数量');
@@ -65,6 +71,32 @@ function runRoomTemplateRegressions(){
   }
   check(elites.size===5 && events.size===2 && plates.size===2,'五词缀、伏击、救援、双向弹射均可生成');
   check(flanks.size===2,'左右侧舷均可经普通舱门进入');
+  check(staged.size===4,'夹道炮组与信标纵深都有左右镜像');
+  for(const sample of staged.values()){
+    board(sample,undefined,2);
+    const oldCount=es.filter(e=>!e.relayPost).length+waveReserve.length;
+    const oldGun=es.filter(e=>e.type===2).at(-1).next;
+    board(sample);const guns=es.filter(e=>e.type===2);
+    check(es.filter(e=>!e.relayPost).length+waveReserve.length===oldCount,'错峰沿用原有编制');
+    near(guns.at(-1).next-oldGun,.9,'侧炮晚 0.9 秒开始锁线');
+    if(sample.sector===1){
+      check((guns[0].x-8)*(guns[1].x-8)<0,'两侧炮位分开');
+      while(!guns[0].charge)tick(simulationStep);
+      check(!guns[1].charge,'第一门已预警，第二门尚未锁线');
+    }else{
+      while(t<1)tick(simulationStep);
+      const guard=es.find(e=>e.type===0),side=rigX(4);
+      check(inSilenceField(guard) && [7,6,5,4].every(y=>!inSilenceField({x:side,y})),'信标护住侦察蜂，另一翼可绕行');
+      check(!inSilenceField(guns[0]) && !inSilenceField(es.find(e=>e.type===1)),'铁卫与炮台留在静默圈外供回扫');
+      board(sample,undefined,3);checkpoint();
+      check(openingWaveFor(n,encounter,0)===oldBeaconColumn && es.find(e=>e.type===beaconType).x===rigX(8.2),'旧航次读档保留原信标阵位');
+    }
+    checkpoint();
+    for(const build of [[0,3,12,13,15],[0,25,30,33,12,13]]){
+      board(sample);owned=[...build];flySweepBattle(2);
+      check(phase==='end' && p.hp>0,'两档构筑能从新编队清场 '+sample.seed);
+    }
+  }
   for(const sample of flanks.values()){
     board(sample);
     check(pendingOuterOpening()===outerFlankWave && es.filter(e=>!e.relayPost).length===4,'一只开场蜂延后');

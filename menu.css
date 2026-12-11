@@ -71,6 +71,7 @@ body:not([data-phase="end"]) #to-menu { display: none; }
 .slot-status { margin: 14px 0 0; color: #d4c9e2; font: 500 13px/1.6 var(--body-type); }
 .slot-status:empty { display: none; }
 .trial-link { display: inline-flex; align-items: center; min-height: 32px; color: #afe6da; font-size: 14px; text-underline-offset: .22em; }
+button.trial-link { padding: 0; border: 0; background: transparent; font-family: inherit; text-decoration: underline; cursor: pointer; }
 .mode-links { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 5px; }
 .front-content:has(#daily-view:not([hidden])) { width: min(660px,88cqw); }
 .front-content:has(#daily-view:not([hidden])) .game-title { display: none; }

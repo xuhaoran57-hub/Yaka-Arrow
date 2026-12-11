@@ -59,6 +59,7 @@ const sound = (() => {
   const flute=outfit.voice==='木笛';
   tone(at,pitch*.97,pitch,flute?.14:.10,.30,flute?'triangle':'sine');
   if(outfit.voice==='晶铃')tone(at,pitch*2.5,pitch*2.5,.18,.075,'sine');
+  if(outfit.voice==='归航和声')tone(at+.035,pitch*1.5,pitch*1.5,.16,.10,'triangle');
   if(energy>=6)tone(at,pitch*2,pitch*2,.075,.10,'triangle');
  }
  function strike(kind){
