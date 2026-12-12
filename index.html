@@ -9,12 +9,16 @@
   <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="stylesheet" href="atelier.css">
   <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="station.css">
   <link rel="stylesheet" href="menu.css">
+  <link rel="stylesheet" href="debrief.css">
   <link rel="preload" as="image" href="art/arcade/title-orbit.webp">
   <link rel="preload" as="image" href="art/arcade/deck-preview.webp">
   <link rel="preload" as="image" href="art/arcade/observation.png" fetchpriority="low">
   <link rel="preload" as="image" href="art/arcade/doors.png">
   <link rel="preload" as="image" href="art/arcade/actors.png">
+  <link rel="preload" as="image" href="art/arcade/boss-hulls.png" fetchpriority="low">
+  <link rel="preload" as="image" href="art/arcade/boss-parts.png" fetchpriority="low">
 </head>
 <body data-phase="menu">
 <div id="game-screen">
@@ -29,13 +33,23 @@
         <button class="menu-button" id="menu-journal" type="button"><i class="icon-journal" aria-hidden="true"></i>航海日志</button>
         <button class="menu-button" id="menu-settings" type="button"><i class="icon-gear" aria-hidden="true"></i>设置</button>
       </nav>
-      <div class="mode-links"><button id="menu-load" class="trial-link" type="button" hidden aria-describedby="slot-status">存档详情</button><a id="menu-daily" class="trial-link" href="?daily">每日挑战</a><a id="menu-compare" class="trial-link" href="?trial=compare" hidden>箭型对照试玩</a></div>
+      <div class="mode-links"><button id="menu-load" class="trial-link" type="button" hidden aria-describedby="slot-status">存档详情</button><button id="menu-practice" class="trial-link" type="button" hidden>首领挑战</button><a id="menu-daily" class="trial-link" href="?daily">每日挑战</a><a id="menu-compare" class="trial-link" href="?trial=compare" hidden>箭型对照试玩</a></div>
       <p class="slot-status" id="slot-status" aria-live="polite"></p>
+    </section>
+    <section class="front-panel" id="practice-view" aria-labelledby="practice-title" hidden>
+      <div class="journal-heading"><h2 id="practice-title">首领挑战</h2><button class="trial-link" type="button" id="practice-back">返回主菜单</button></div>
+      <p>练习已击破的首领。装备标频、扩幅、截频、穿甲尖和返刃，可试用五种箭型。退出即结束练习，当前航次不受影响。</p>
+      <div class="compare-fields">
+        <label>练习首领<select id="practice-boss"></select></label>
+        <label>出战箭型<select id="practice-arrow"></select></label>
+      </div>
+      <p id="practice-goals" aria-live="polite"></p>
+      <button id="practice-start" type="button" class="menu-button primary">开始挑战</button>
     </section>
     <section class="front-panel" id="daily-view" aria-labelledby="daily-title" hidden>
       <div class="journal-heading"><h2 id="daily-title">每日挑战</h2><a class="trial-link" href="index.html">返回正式游戏</a></div>
       <p id="daily-date"></p>
-      <p>标准箭原型，6 点体力，0 频晶，基础牌池。挑战单独存档，可跨日续玩。</p>
+      <p>标准箭原型，6 点体力，0 晶币，基础牌池。挑战单独存档，可跨日续玩。</p>
       <div class="compare-actions"><button class="menu-back" id="daily-start" type="button">开始今日挑战</button><button class="menu-back" id="daily-resume" type="button" hidden>继续挑战</button></div>
       <details id="daily-history" hidden><summary>已结算航迹</summary>
         <label for="daily-record">本机最近 12 趟</label><select id="daily-record"></select>
@@ -64,7 +78,7 @@
       <section id="journal-archive" aria-label="跨航次记录" hidden>
         <details><summary id="story-count">航站拾遗</summary><p>轨道站失去了通讯。击破星区首领、换一支箭再出航，或听一位乘客讲完往事，都可能找回一段记录。</p><div id="archive-stories"></div></details>
         <details><summary>遭遇图鉴</summary><label>类别 <select id="codex-kind"><option value="enemy">敌人与装置</option><option value="module">调音模块</option><option value="arrow">出航箭型</option><option value="phase">首领阶段</option></select></label> <small id="codex-count" aria-live="polite"></small><div id="archive-codex"></div></details>
-        <details><summary id="achievement-count">成就</summary><div id="archive-achievements"></div><p id="archive-status" role="status"></p></details>
+        <details><summary id="achievement-count">成就</summary><button type="button" class="menu-back" id="claim-all" hidden>全部领取</button><p id="archive-status" role="status"></p><div id="archive-achievements"></div></details>
       </section>
       <label for="journal-select">最近结算的航次</label>
       <select id="journal-select"></select>
@@ -99,7 +113,30 @@
         <input type="range" id="option-volume" min="0" max="100" step="5">
       </div>
       <label class="option-row" for="option-hints">舱门、战斗提示与连锁辅助线<input id="option-hints" type="checkbox" role="switch"></label>
-      <label class="option-row" for="option-shake">受击震屏<input id="option-shake" type="checkbox" role="switch"></label>
+      <div class="volume-row">
+        <label for="option-shake">受击震屏</label><output id="shake-value" for="option-shake"></output>
+        <input id="option-shake" type="range" min="0" max="2" step="1">
+      </div>
+      <div class="volume-row">
+        <label for="option-effects">战斗特效</label><output id="effects-value" for="option-effects"></output>
+        <input id="option-effects" type="range" min="0" max="2" step="1">
+      </div>
+      <p id="motion-note" hidden>系统已开启减少动态效果，震屏暂停，战斗特效最多显示精简档。</p>
+      <label class="option-row" for="option-skipSeen">略过已见首领登场与已读录音<input id="option-skipSeen" type="checkbox" role="switch"></label>
+      <label class="option-row" for="option-replay">战败复盘 · 保留最近 3 秒画面<input id="option-replay" type="checkbox" role="switch"></label>
+      <details id="stick-settings">
+        <summary>触屏摇杆 <small id="stick-summary"></small></summary>
+        <label class="option-row" for="option-stickRight">放在右侧<input id="option-stickRight" type="checkbox" role="switch"></label>
+        <div class="volume-row">
+          <label for="option-stickSize">摇杆大小</label><output id="stickSize-value" for="option-stickSize"></output>
+          <input id="option-stickSize" type="range" min="80" max="125" step="5">
+        </div>
+        <div class="volume-row">
+          <label for="option-stickOpacity">摇杆不透明度</label><output id="stickOpacity-value" for="option-stickOpacity"></output>
+          <input id="option-stickOpacity" type="range" min="35" max="100" step="5">
+        </div>
+        <button id="stick-reset" class="menu-back" type="button">恢复默认摇杆</button>
+      </details>
       <label class="option-row" for="option-trial-json" hidden><span>自动保存试玩 JSON<br><small>随存档更新，结算时下载一次</small></span><input id="option-trial-json" type="checkbox" role="switch"></label>
       <label class="option-row" for="option-trial-upload" hidden><span>自动提交试玩数据<br><small>提交给组织者，不含姓名和设备信息</small></span><input id="option-trial-upload" data-collector="api/playtest" type="checkbox" role="switch"></label>
       <p id="options-status" class="slot-status" role="status"></p>
@@ -133,6 +170,7 @@
         <small id="crystals" class="crystal-chip" aria-live="polite"></small>
         <small id="frequency" class="crystal-chip" hidden></small>
         <small id="threat-chip" class="crystal-chip" hidden></small>
+        <button id="facility-toggle" type="button" aria-expanded="false" aria-controls="tuning-open smith-open mirror-open wardrobe-open" hidden>整备设施</button>
         <button id="tuning-open" type="button" hidden>调音台</button>
         <button id="smith-open" type="button" hidden>箭匠</button>
         <button id="mirror-open" type="button" hidden>镜舱</button>
@@ -171,7 +209,7 @@
       <p id="build"></p><p id="room-summary"></p>
       <details><summary>详细战斗数据</summary><p id="records"></p></details>
     </div>
-    <details><summary>操作说明</summary><p>用 WASD、方向键或左下角摇杆走进门，也可以点门自动前往。每完成一舱，门牌会标出下一舱的类型，进去就不能回头。</p><p>按空格、在战场按鼠标左键或用手指按住战场均可发箭。按住可连跳攒频，松开可召回哨箭，穿过沿途敌人。每 2 点频能增加 1 点回程伤害。箭回手亮起金环时再按可触发共鸣，连续三次共鸣可扩大跳跃半径。</p><p>无伤返航评 S。返航时平均每场战斗受击不超过一次评 A，其余返航评 B，战败评 C。</p></details>
+    <details><summary>操作说明</summary><p>用 WASD、方向键或触屏摇杆（可在设置中换边）走进门，也可以点门自动前往。每完成一舱，门牌会标出下一舱的类型，进去就不能回头。</p><p>按空格、在战场按鼠标左键或用手指按住战场均可发箭。按住可连跳攒频，松开可召回哨箭，穿过沿途敌人。每 2 点频能增加 1 点回程伤害。箭回手亮起金环时再按可触发共鸣，三连共鸣会在 3 秒内扩大续跳半径。</p><p>无伤返航评 S。返航时平均每场战斗受击不超过一次评 A，其余返航评 B，战败评 C。</p></details>
   </section>
   <div id="stick" role="group" aria-label="移动摇杆"><span id="knob"></span></div>
 </main>
@@ -187,23 +225,33 @@
 <script src="enemy-motion.js"></script>
 <script src="atelier.js"></script>
 <script src="arrow-flight.js"></script>
+<script src="flight-feedback.js"></script>
 <script src="hud.js"></script>
 <script src="reward-preview.js"></script>
 <script src="doors.js"></script>
 <script src="room-templates.js"></script>
 <script src="room-terrain.js"></script>
+<script src="deck-features.js"></script>
 <script src="bosses.js"></script>
+<script src="pixel-art.js"></script>
+<script src="boss-sprites.js"></script>
 <script src="boss-art.js"></script>
 <script src="encounters.js"></script>
 <script src="voyage-map.js"></script>
 <script src="reward-actions.js"></script>
 <script src="progression.js"></script>
 <script src="daily.js"></script>
+<script src="station.js"></script>
+<script src="refits.js"></script>
+<script src="loadout.js"></script>
 <script src="voyage.js"></script>
+<script src="debrief.js"></script>
+<script src="replay.js"></script>
 <script src="training.js"></script>
 <script src="game.js"></script>
 <script src="mobile.js"></script>
 <script src="archive-journal.js"></script>
+<script src="practice.js"></script>
 <script src="menu.js"></script>
 </body>
 </html>

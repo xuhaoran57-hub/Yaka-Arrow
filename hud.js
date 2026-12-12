@@ -40,9 +40,11 @@ function setBookOpen(open) {
     document.getElementById('log-title').textContent=training?'训练战报':comparisonMode?'箭型对照战报':'航次战报';
     if(training){
       lesson.textContent='训练舱 · 第 '+(training.step+1)+'/'+trainingTitles.length+' 步 · '+trainingTitles[training.step]+
-        '\n回程命中 '+m.back+' 次 · 截频打断 '+m.breaks+' 次';
+        '\n回程命中 '+m.back+' 次 · 躲弹 '+(training.dodged??0)+'/3';
     }else{
-      document.getElementById('room-summary').textContent=logs.map(line=>line.split(' · 主动收箭 ',1)[0]).join('\n');
+      document.getElementById('room-summary').textContent=readableReport(logs);
+      const details=document.getElementById('records').closest('details');
+      if(details)details.hidden=!trialMode && !new URLSearchParams(location.search).has('dev');
       renderRouteMap();
     }
     renderTrialDraft();
@@ -81,10 +83,7 @@ const legendGlyphs={
   47:['0000010','0000111','0101010','1110000','0100010','0010111','0001010'],
   51:['0011000','0001100','0011000','0110000','0011100','0000110','0001100']
 };
-function renderModuleCard(button,card,options){
-  const label=document.createElement('small');
-  const bandNames=card.roots.map(id=>moduleCatalog[id].name);
-  label.textContent=qualityNames[card.quality]+' · '+(card.arrow?card.arrow+'箭专属':bandNames.join('＋')||(card.kind==='distortion'?'失真':'通用'));
+function moduleIcon(card){
   const icon=document.createElement('canvas');
   const symbols=legendGlyphs[card.id]?[card.roots[0]]:card.roots.length?card.roots:['other'];
   icon.width=symbols.length*9-2;icon.height=7;icon.setAttribute('aria-hidden','true');
@@ -95,6 +94,12 @@ function renderModuleCard(button,card,options){
       for(let x=0;x<row.length;x++)if(row[x]==='1')g.fillRect(index*9+x,y,1,1);
     });
   });
+  return icon;
+}
+function renderModuleCard(button,card,options){
+  const label=document.createElement('small'),icon=moduleIcon(card);
+  const bandNames=card.roots.map(id=>moduleCatalog[id].name);
+  label.textContent=qualityNames[card.quality]+' · '+(card.arrow?card.arrow+'箭专属':bandNames.join('＋')||(card.kind==='distortion'?'失真':'通用'));
   const title=document.createElement('strong'),description=document.createElement('span');
   title.textContent=card.name+(card.kind==='basic' && has(card.id)?' · '+(level(card.id)+1)+' 级':'');
   description.textContent=moduleDescription(card);
@@ -122,8 +127,24 @@ function renderModuleCard(button,card,options){
     const combo=document.createElement('small');combo.className='combo';combo.textContent=comboText;button.append(combo);
   }
 }
+// Historical journals store human-readable rows, including the older debug
+// suffix. Keep the original for export and derive the short view on display.
+function readableReport(rows){
+  return rows.map(row=>{
+    const [headline,metrics]=row.split(' · 主动收箭 ');
+    if(!metrics)return row.replaceAll('频晶','晶币');
+    const first=metrics.split(' · 首次触发 ')[1]?.split(' · ')[0];
+    const names=first?.split(' / ').filter(s=>s.endsWith(' 秒')).map(s=>s.replace(/ [\d.]+ 秒$/,''));
+    const fatal=metrics.split(' · 致命一击：')[1];
+    return headline.replace(" · 受伤 "," · 受击 ")+(names?.length?' · 触发 '+names.join('、'):'')+(fatal?'\n  致命一击 · '+fatal:'');
+  }).join('\n');
+}
 function panel(message,actions=[]) {
   stopCardDemo?.();
+  instruments.panel.classList.remove('voyage-result','boss-prize','station-shop','station-scene','commission-board','station-service','station-prep','loadout');
+  if(['menu','paused','play'].includes(phase))clearLinkNotice();
+  instruments.panel.removeAttribute('data-outcome');
+  instruments.panel.setAttribute('aria-label','舱段操作');
   document.body.dataset.phase=phase;
   doorLayer.inert=phase!=='hub';
   const pause=instruments.pause;
@@ -147,16 +168,19 @@ function panel(message,actions=[]) {
       const detail=document.createElement('small');detail.className='tuning-price';detail.textContent=options.detail;button.append(detail);
     }
     if(options.controls)button.setAttribute('aria-controls',options.controls);
+    if(options.tip){button.title=options.tip;button.setAttribute('aria-description',options.tip);}
     button.disabled=Boolean(options.disabled);
     button.onclick=()=>{if(instruments.panel.contains(button))action();}; group.append(button);
   }
   instruments.panel.append(group);
   if(phase==='end' && sector===finaleSector && pendingReward)updateSectorIntel();
 }
+function stickLabel(){return preferences.stickRight?'右摇杆':'左摇杆';}
 function updateControlLabel(){
-  const movement=usingTouchInput()?'用左摇杆':'用 WASD 或方向键';
+  const movement=usingTouchInput()?'用'+stickLabel():'用 WASD 或方向键';
   const action=usingTouchInput()?'按住战场':'按住空格或鼠标左键';
-  playCanvas.setAttribute('aria-label',doorway?movement+'走进舱门，也可以选中舱门前往':movement+'移动，'+action+'发箭，松开召回');
+  playCanvas.setAttribute('aria-label',doorway?movement+'走进舱门，也可以选中舱门前往':
+    training?.step===3?movement+'横移，躲开三发点射':movement+'移动，'+action+'发箭，松开召回');
 }
 function updateRoomHud() {
   setBookOpen(false);
@@ -168,7 +192,7 @@ function updateRoomHud() {
   const title=activeRoomTitle();
   pixelLabel('room',training?'训练舱':sector===2?'内核·'+title:sector===1?'船坞·'+title:sector===finaleSector && n>=0?'终局·'+title:title);
   const progress=node && chartProgress(chart,node);
-  pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:comparisonMode?'对照':progress?progress.step+'/'+progress.total:'');
+  pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:sparring?'练习':comparisonMode?'对照':progress?progress.step+'/'+progress.total:'');
   pixelLabel('life-caption','体力');
   const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
   hudText('build',equippedArrowName()+' · 调音模块　'+(modules.join(' / ')||'无'));
@@ -176,10 +200,18 @@ function updateRoomHud() {
 const arrowCues={hand:'按住发箭',out:'松开召回',wait:'悬停收箭',held:'松手硬拽',back:'哨箭返航'};
 const sectorIntel=document.getElementById('sector-intel'),intelHome=sectorIntel.parentNode;
 const threatChip=document.getElementById('threat-chip');
+const terrainChip=document.createElement('small');
+terrainChip.className='crystal-chip terrain-chip';terrainChip.hidden=true;
+terrainChip.textContent='▧';threatChip.after(terrainChip);
 const bossSilhouettes=[
   [[7,16,-1,48]],[[8,0,10,31],[8,49,10,31],[9,18,0,44]],
   [[5,9,12,27],[5,44,12,27],[9,23,2,34]],[[9,17,0,46]]
 ];
+function paintBossPortrait(g,room,s){
+  const cell=actors.naturalWidth/4;
+  if(rotationRoom(room))paintBossGlyph(g,room-firstRotationRoom,40,22,3);
+  else for(const [tile,x,y,size] of bossSilhouettes[s])g.drawImage(actors,tile%4*cell,Math.floor(tile/4)*cell,cell,cell,x,y,size,size);
+}
 function updateSectorIntel(){
   const arrival=!training && !comparisonMode && nodeId===chart?.start && !doorway;
   const prep=arrival && sector===finaleSector && phase==='end' && !!pendingReward;
@@ -191,11 +223,11 @@ function updateSectorIntel(){
   const room=chart.nodes[chart.boss].room;
   const name=sectorPlans[sector].name+'首领 · '+bossTitle(room)+'　'+bossHint(room);
   if(sectorIntel.lastElementChild.textContent!==name)sectorIntel.lastElementChild.textContent=name;
-  if(sectorIntel.dataset.room===String(room) || !actors.naturalWidth)return;
-  const canvas=sectorIntel.firstElementChild,g=canvas.getContext('2d'),cell=actors.naturalWidth/4;
+  if(sectorIntel.dataset.room===String(room))return;
+  if(!(rotationRoom(room)?hullArt:actors).naturalWidth)return;
+  const canvas=sectorIntel.firstElementChild,g=canvas.getContext('2d');
   g.clearRect(0,0,canvas.width,canvas.height);g.imageSmoothingEnabled=false;
-  if(rotationRoom(room))paintBossGlyph(g,room-firstRotationRoom,40,22,3);
-  else for(const [tile,x,y,size] of bossSilhouettes[sector])g.drawImage(actors,tile%4*cell,Math.floor(tile/4)*cell,cell,cell,x,y,size,size);
+  paintBossPortrait(g,room,sector);
   g.globalCompositeOperation='source-in';g.fillStyle='#a3a1b7';g.fillRect(0,0,80,44);g.globalCompositeOperation='source-over';
   sectorIntel.dataset.room=String(room);
 }
@@ -212,7 +244,7 @@ function positionSwapTarget(button){
     const dy=Math.max(0,Math.abs(y*playCanvas.clientHeight-centerY)-half);
     besideStick=Math.hypot(dx,dy)<radius+gap;
     if(besideStick){
-      left=centerX+radius+gap+half+'px';
+      left=centerX+(centerX>playCanvas.clientWidth/2?-1:1)*(radius+gap+half)+'px';
       top=centerY+'px';
     }
   }
@@ -233,9 +265,19 @@ function updateBattleHud() {
   updateSwapTarget();
   updateSectorIntel();
   const threat=!training && !doorway && n>=0 && encounter?.threat;
+  const terrain=phase==='play' && !training && !doorway && encounter?.terrain!==undefined?
+    sectorTerrains[sector][encounter.terrain]:null;
+  const cover=phase==='play' && !training && !doorway && deckPlan;
+  terrainChip.hidden=!terrain && !cover;
+  const name=(terrain?.[0]??'')+(cover?.name??'');
+  if(!terrainChip.hidden && terrainChip.dataset.name!==name){
+    terrainChip.dataset.name=name;
+    terrainChip.title=(terrain?terrain[0]+' · '+terrain[1]:'')+(cover?cover.name+' · '+cover.hint:'');
+    terrainChip.setAttribute('aria-label',terrainChip.title);
+  }
   threatChip.hidden=!threat || phase!=='play';
   if(!threatChip.hidden){
-    const label=threat==='限时'?'限时 · '+(t>threatTime?'已超时':Math.ceil(threatTime-t)+' 秒'):threat;
+    const label=threat==='限时'?'限时 · '+(t>threatTime?'已超时':Math.ceil(threatTime-t)+' 秒'):threatLabel(threat);
     if(threatChip.textContent!==label)threatChip.textContent=label;
   }
   const max=capacity(), hp=Math.max(0,p.hp), pips=instruments['life-pips'];
@@ -250,12 +292,22 @@ function updateBattleHud() {
     }));
   }
   const atBase=doorway?.kind==='base';
-  hudText('crystals',atBase?'残响 '+meta.echoes:'频晶 '+crystals);
-  for(const facility of Object.keys(baseFacilities))instruments[facility+'-open'].hidden=dailyMode || !atBase || phase!=='hub';
+  hudText('crystals',atBase?'残响 '+meta.echoes:'晶币 '+crystals);
+  const showBase=atBase && phase==='hub' && !dailyMode;
+  facilityToggle.hidden=!showBase || facilityToggle.getAttribute('aria-expanded')==='true';
+  for(const facility of Object.keys(baseFacilities)){
+    const button=instruments[facility+'-open'];
+    button.hidden=!showBase || !facilityToggle.hidden;
+    if(showBase){
+      const relevant=facility==='smith'?archiveFacts.has('sector/0'):facility==='wardrobe'?archiveFacts.has('arrival/core'):meta.echoes>=30;
+      button.classList.toggle('facility-new',expandedGrowth() && relevant && !archiveFacts.has('facility/'+facility));
+    }
+  }
   document.getElementById('archive-open').hidden=!archiveEnabled || !atBase || phase!=='hub';
-  if(atBase)hudText('mirror-open',silenceLevel?'镜舱 · 静默 '+silenceLevel:'镜舱');
+  if(atBase)hudText('mirror-open',silenceLevel?'镜舱 · 静默 '+silenceLevel:stationMarket()?'镜舱 · 委托':'镜舱');
   if(atBase)hudText('smith-open',voyageArrow==='标准'?'箭匠':'箭匠 · '+voyageArrow+'箭');
-  instruments.crystals.hidden=!!training || Object.hasOwn(baseFacilities,phase);
+  instruments.crystals.hidden=!!training || Object.hasOwn(baseFacilities,phase) ||
+    (phase==='end' && pendingReward?.kind==='shop');
   instruments.frequency.hidden=!!doorway || n<0 || phase==='end';
   if(doorway || n<0){
     instruments.encounter.dataset.phases='';
@@ -266,9 +318,9 @@ function updateBattleHud() {
   const energy=a.energy??0,second=twinArrow?.energy??0,high=Math.max(energy,second)>=6,state=volleyState();
   instruments.frequency.dataset.high=String(high);
   const energyText=twinArrow?'红'+energy+' / 青'+second:energy+'/'+maxEnergy;
-  const cue=inCatchWindow()?'再按共鸣':high && (state==='out' || state==='wait')?'高频 · 松开召回':arrowCues[state];
+  const cue=training?.step===3?'横移躲弹':inCatchWindow()?'再按共鸣':high && (state==='out' || state==='wait')?'高频 · 松开召回':arrowCues[state];
   const touchCue=usingTouchInput()?' · '+(cue===arrowCues.hand?'点按战场发箭':cue):'';
-  hudText('frequency',(voyageArrow==='标准'?'':voyageArrow+' · ')+'频能 '+energyText+(resonanceUntil>t?' · 共振':'')+touchCue);
+  hudText('frequency',(voyageArrow==='标准'?'':voyageArrow+' · ')+'频能 '+energyText+(resonanceUntil>t?' · 三连共鸣':'')+touchCue);
   pixelLabel('cast-tip',cue);
   if(training){updateTrainingHud();return;}
   if(rotationRoom(n) && encounter?.type==='boss'){
@@ -286,7 +338,7 @@ function updateBattleHud() {
   const chargingFurnace=n===18 && es.find(e=>e.type===7 && e.hp>0 && e.charge);
   const lead=chargingFurnace || es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8))) ||
     es.find(e=>e.hp>0 && e.spawn<=t && (e.type===beaconType || e.type===hiveType || e.type===catcherType || e.type===jammerType || e.type===tetherType || e.type===reflectorType || e.type===mirrorMachineType));
-  let label=lead?(lead.elite?lead.elite+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+roomWaves(n,encounter?.formation).length;
+  let label=lead?(lead.elite?displayAffix(lead.elite)+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+roomWaves(n,encounter?.formation).length;
   if(n===18 && lead?.type===7)label=(lead.x<8?'左炉':'右炉')+(lead.charge?' · '+lead.action:'装配台');
   if(lead?.type===mirrorMachineType && lead.replay)label+=t<lead.replay.start?' · 即将重放':' · 重放中';
   const value=lead?Math.max(0,lead.hp):es.reduce((count,e)=>count+Number(e.hp>0 && !e.relayPost),waiting);

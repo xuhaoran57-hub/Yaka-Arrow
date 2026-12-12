@@ -1,0 +1,118 @@
+// Permanent stats at zero energy, before temporary buffs and enemy mitigation.
+// These values also drive the before/after comparison on the shop shelf.
+function buildValues(build){
+  const profile=arrowProfile(),hasId=id=>build.includes(id);
+  return {
+    '去程伤害':roundDamage(baseOutboundDamage(level(12,build))+(hasId(19)?2:0)),
+    '回程伤害':hasId(18)?0:(profile.recallDamage+level(15,build))*(hasId(20)?2:1),
+    '回程宽度':roundDamage(2*recallRadius(build,voyageArrow,0)),
+    '续跳半径':profile.jumpRadius+(hasId(18)?2:0),
+    '去程速度':roundDamage(10*profile.speedScale*(1+.2*level(13,build))),
+    '回程速度':roundDamage(12*profile.speedScale*(profile.returnScale??1)*(1+.25*level(14,build))*(hasId(moduleEffects.ballast)?1.25:1)),
+    '移动速度':roundDamage(4*(1+.12*level(16,build))),
+    '体力上限':capacity(build)
+  };
+}
+function buildDelta(id){
+  const old=buildValues(owned),next=buildValues([...owned,id]);
+  return Object.keys(old).filter(name=>next[name]!==old[name])
+    .map(name=>name+' '+old[name]+' → '+next[name]).join(' · ');
+}
+function pairName([left,right]){
+  return moduleCatalog[left].name+' ＋ '+moduleCatalog[right].name;
+}
+function buildLinks(){
+  const ready=[],near=[],pool=voyagePool();
+  for(const pair of cardCombos){
+    const [left,right]=pair;
+    if(has(left) && has(right))ready.push(pair);
+    else if(has(left) || has(right)){
+      const missing=has(left)?right:left;
+      if(pool.includes(moduleCatalog[missing]) && eligible(missing))near.push({pair,missing});
+    }
+  }
+  return {ready,near};
+}
+function showLoadout(){
+  const {ready,near}=buildLinks(),host=instruments.panel;
+  panel(equippedArrowName()+'　·　'+owned.length+' 件模块　·　'+ready.length+' 组联动',[
+    ['返回暂停菜单',()=>{showPause();host.querySelector('[aria-controls="loadout"]')?.focus();}],
+    ['继续游戏',()=>{activateScene();draw();}]
+  ]);
+  host.classList.add('loadout');host.setAttribute('aria-label','本局配装');
+  const area=reportNode('section','loadout-body');area.id='loadout';
+  const stats=reportNode('div','loadout-values');
+  for(const [key,value] of Object.entries(buildValues(owned))){
+    const row=reportNode('div','');
+    row.append(reportNode('small','',key),reportNode('strong','',String(value)));stats.append(row);
+  }
+  area.append(stats,reportNode('p','loadout-note','单箭 · 零频能 · 主动回程。距离按格，速度按格/秒，未计临时增益和敌方防御。'));
+  if(rewardHistory.refit){
+    const [name,effect]=refits[rewardHistory.refit];
+    area.append(reportNode('p','loadout-note','航程改装 · '+name+'（每舱一次）　'+effect));
+  }
+  if(rewardHistory.reserved!==undefined)area.append(reportNode('p','loadout-note','下家流动商店留货 · '+moduleCatalog[rewardHistory.reserved].name));
+  const rack=reportNode('div','loadout-rack');
+  for(const id of new Set(owned)){
+    const card=moduleCatalog[id],item=reportNode('details',''),label=reportNode('summary','');
+    label.append(moduleIcon(card),card.name+(level(id)>1?' ×'+level(id):''));
+    item.append(label,reportNode('p','',moduleDescription(card)));rack.append(item);
+  }
+  if(owned.length)area.append(reportNode('h3','','已装配 · 点击查看效果'),rack);
+  else area.append(reportNode('p','loadout-note','尚未装配模块。清场后挑选第一件。'));
+  const addPair=(pair,missing)=>{
+    const row=reportNode('div','loadout-pair');
+    if(missing!==undefined)row.append(reportNode('small','','还差「'+moduleCatalog[missing].name+'」'));
+    row.append(reportNode('b','',pairName(pair)),reportNode('p','',pair[2]));area.append(row);
+  };
+  if(ready.length)area.append(reportNode('h3','','已成型'));
+  for(const pair of ready)addPair(pair);
+  if(near.length)area.append(reportNode('h3','','本区可补齐'));
+  for(const {pair,missing} of near)addPair(pair,missing);
+  area.append(reportNode('p','loadout-note','回程夹角　金色表示当前直伤预计可击破，红色表示首领破绽。移动会改变命中结果。'));
+  host.append(area);host.scrollTop=0;
+  host.querySelector('button').focus({preventScroll:true});
+}
+let linkTimer;
+function clearLinkNotice(){
+  clearTimeout(linkTimer);document.getElementById('link-earned')?.remove();
+}
+function announceLinks(pairs,id){
+  clearLinkNotice();
+  const box=reportNode('aside','link-earned');
+  box.id='link-earned';box.setAttribute('role','status');
+  const card=moduleCatalog[id],legend=card.quality==='legendary';
+  if(legend){
+    box.classList.add('legend-earned');
+    box.append(moduleIcon(card),reportNode('small','','传说入舱'),reportNode('b','',card.name));
+    if(!pairs.length)box.append(reportNode('span','',moduleDescription(card)));
+    else box.append(document.createElement('br'));
+  }
+  if(pairs.length)box.append(reportNode('small','','构筑成型'));
+  for(const pair of pairs)box.append(reportNode('b','',pairName(pair)),reportNode('span','',pair[2]));
+  instruments.panel.parentNode.append(box);
+  sound.play(legend?'award':'link');
+  linkTimer=setTimeout(clearLinkNotice,3200);
+}
+// The next action dismisses a toast without eating the click or key.
+document.addEventListener('pointerdown',clearLinkNotice,true);
+document.addEventListener('keydown',event=>{if(!event.repeat)clearLinkNotice();},true);
+function shelfSuggestion(item){
+  if(item.sold || !eligible(item.id) || shopPrice(item.price)>crystals)return null;
+  const card=moduleCatalog[item.id],links=combosWith(item.id,owned);
+  if(links.length)return {score:10+links.length,reason:'补齐 '+links.map(pairName).join('、')};
+  if(item.id===17 && health<=2)return {score:8,reason:'体力偏低，立即回复 2 点'};
+  if(card.arrow===voyageArrow)return {score:6,reason:voyageArrow+'箭专属'};
+  if(card.kind==='dual')return {score:5,reason:'同时利用两种已装频段'};
+  if(card.kind==='basic' && has(item.id) && buildDelta(item.id))return {score:4,reason:'强化已有的'+card.name};
+  if(card.kind==='branch' && card.roots.every(has))return {score:3,reason:'配合已装的'+moduleCatalog[card.roots[0]].name};
+  return null;
+}
+function recommendShelf(shelf){
+  let best;
+  for(const item of shelf){
+    const suggestion=shelfSuggestion(item);
+    if(suggestion && (!best || suggestion.score>best.score))best={item,...suggestion};
+  }
+  return best;
+}

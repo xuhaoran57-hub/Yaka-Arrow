@@ -162,7 +162,7 @@ function recordArrowWake(x,y,dt,arrived,arrow=a){
   }
   // Sample travel, not frames. The tail has the same lifetime on a phone and a fast display.
   if(arrived||dist(arrow,last)>=.09||t-last.at>=.02){
-    wake.push({x:arrow.x,y:arrow.y,at:t,power,energy:arrow.energy??0,returning:arrow.state==='back'})
+    wake.push({x:arrow.x,y:arrow.y,at:t,power,energy:arrow.energy??0,returning:arrow.state==='back',accent:wakeAccent(arrow)})
   }
 }
 
@@ -173,10 +173,19 @@ const wakeColors=[
   ['#b05b55','#ed875d','#ffb66d','#ffde86']
 ];
 const outfitWakes={
+  赤霞:[['#79274c','#b64542','#fc7861','#ffcfac'],['#92406d','#d16556','#ff8c6c','#fff0b0']],
+  双曜:[['#2d466a','#378e99','#64eddd','#cbfff3'],['#424887','#5779d2','#73dcec','#d0ffd8']],
+  熔金:[['#723638','#ae5621','#ec9a32','#ffdc85'],['#815136','#d4742f','#fcbe5d','#fff5ae']],
+  虹音:[['#682d72','#ce4f9f','#f591c7','#ffdaf7'],['#784697','#a76adb','#ff9af2','#fff3ff']],
+  夜航:[['#303455','#435395','#8d94f9','#ddd8ff'],['#2a3e85','#6867dc','#bdb2ff','#fff8fa']],
   紫电:[['#543871','#8051a5','#bc75d7','#e49cfc'],['#725689','#aa71bc','#e097dc','#ffb2ef']],
   冰蓝:[['#354e84','#4d7fae','#67aeda','#95dcfa'],['#547092','#76a1c4','#9fd6e2','#c1f1f3']],
   航标青焰:[['#255747','#39936b','#65d698','#b1ffd1'],['#42745c','#66b379','#a3e99c','#e0ffd1']],
-  双星流金:[['#705128','#a97a32','#edbd59','#ffe9a0'],['#9b6336','#d68b47','#ffbc73','#fff0b8']]
+  双星流金:[['#705128','#a97a32','#edbd59','#ffe9a0'],['#9b6336','#d68b47','#ffbc73','#fff0b8']],
+  星云玫瑰:[['#532d75','#a54597','#ff81b6','#ffcae8'],['#803165','#d95896','#ff98b8','#fff0dc']],
+  流星蜜金:[['#932846','#f16d39','#ffd153','#ffffdf'],['#893a71','#ee706b','#ffe38d','#fff4c9']],
+  月海微光:[['#2c3a88','#3f8cc9','#52e6cd','#eefff5'],['#443f93','#7391f3','#80e0ff','#fff8f6']],
+  暮色极光:[['#442760','#ab5ac7','#ff9f94','#fff1a0'],['#26457b','#5c86df','#e79eff','#fff8ff']]
 };
 function drawWakeStrip(begin,end,now,wake){
   const palette=outfitWakes[outfit.trail];
@@ -188,7 +197,14 @@ function drawWakeStrip(begin,end,now,wake){
     const color=wake===twinWake?twinWakeColors[tone]:(heat<2 && palette?palette[heat]:wakeColors[heat])[tone];
     const width=point.power?4:heat===2&&life>.44?3:2;
     pixelLine(last.x,last.y,point.x,point.y,color,width);
-    if(point.power || (point.returning && life>.63 && i%4<2)){
+    if(point.accent && life>.55 && !reducedMotion.matches && preferences.effects!==0){
+      const bright=point.accent>=3;
+      if(bright || i%(4-point.accent)===0)pixelLine(last.x,last.y,point.x,point.y,point.accent===4?'#c2fff4':'#fff1ba',bright?2:1);
+      if(bright && i%5===0 && preferences.effects!==1){
+        const dx=point.x-last.x,dy=point.y-last.y;
+        for(const s of [-1,1])pixelLine(last.x+s*dy,last.y-s*dx,point.x+s*dy,point.y-s*dx,'#ffbc64');
+      }
+    }else if(point.power || (point.returning && life>.63 && i%4<2)){
       pixelLine(last.x,last.y,point.x,point.y,point.power?'#ffd366':wake===twinWake?'#bcfbeb':palette?palette[1][3]:'#ffa592');
     }
   }
@@ -209,18 +225,44 @@ function arrowImpact(enemy,kind,arrow=a){
   const rx=size*.41,ry=size*(enemy.type===6?.21:.33);
   const contact=kind==='hit'||kind==='boost'||kind==='return';
   const edge=contact?1/Math.hypot(dx/rx,dy/ry):0;
-  arrowBursts.push({x:enemy.x-dx*edge,y:enemy.y-dy*edge,heading,at:t,kind});
+  const mastery=kind==='shatter' && archiveEnabled && !training?arrowMastery(voyageArrow):null;
+  const star=mastery?.count>=6?mastery.award.ink:null;
+  arrowBursts.push({x:enemy.x-dx*edge,y:enemy.y-dy*edge,heading,at:t,kind,star});
   if(contact)sound.strike(kind);
 }
 const sparkRays=[[.08,1.12],[-.64,.76],[.85,.84],[-1.42,1],[1.76,.64],[-2.38,.85],[2.88,.68]];
+function shieldBreak(enemy){
+  arrowImpact(enemy,'shield');
+  sound.play('shield');
+}
 function recordArrowRay(fromX,fromY,enemy,kind){
   if(arrowBursts.length>=24)arrowBursts.shift();
   arrowBursts.push({x:enemy.x,y:enemy.y,fromX,fromY,heading:Math.atan2(enemy.y-fromY,enemy.x-fromX),at:t,kind});
 }
 function drawArrowImpacts(now){
   while(arrowBursts.length&&now-arrowBursts[0].at>=burstLifetime)arrowBursts.shift();
+  const intensity=reducedMotion.matches?Math.min(preferences.effects,1):preferences.effects;
   for(const burst of arrowBursts){
     const u=(now-burst.at)/burstLifetime,fade=1-u;
+    if(burst.kind==='shield'){
+      // A cyan hexagon breaks outwards. Keep the centre clear for damage sparks.
+      const spread=intensity===2?.48*(1-fade*fade):0;
+      if(intensity || u<.34)for(let i=0;i<6;i++){
+        const angle=Math.PI*i/3,dx=Math.cos(angle),dy=Math.sin(angle);
+        const x=burst.x+dx*(.45+spread),y=burst.y+dy*(.45+spread);
+        const half=.19*(intensity===2?fade:1);
+        pixelLine(x-dy*half,y+dx*half,x+dy*half,y-dx*half,u<.36?'#eeffff':'#75cfff',u<.36?3:2);
+      }
+      continue;
+    }
+    if(intensity<2 && ['shatter','boost','hit','return','echo','armor'].includes(burst.kind)){
+      if(intensity && u<.48){
+        const color=burst.kind==='armor'?'#ff9679':burst.kind==='return'?'#abffe6':'#ffdf9c';
+        pixelLine(burst.x-.14,burst.y,burst.x+.14,burst.y,color,2);
+        pixelLine(burst.x,burst.y-.14,burst.x,burst.y+.14,color,2);
+      }
+      continue;
+    }
     if(burst.kind==='starRay'){
       pixelLine(burst.fromX,burst.fromY,burst.x,burst.y,u<.5?'#ffce5a':'#bd893d',u<.5?3:1);
       const arm=.09+.28*fade;
@@ -248,14 +290,33 @@ function drawArrowImpacts(now){
       dial(burst.x,burst.y,.12+1.3*u,'#acd0ff');continue;
     }
     if(burst.kind==='detonate'){
-      dial(burst.x,burst.y,.18+u*1.2,u<.55?'#b4fff2':'#56bdb5');
+      if(intensity===2 || u<.52)dial(burst.x,burst.y,intensity===2?.18+u*1.2:.52,u<.55?'#b4fff2':'#56bdb5');
+      if(intensity===2 && u<.54){
+        const size=.41*fade;
+        for(const side of [-1,1]){
+          pixelLine(burst.x+size*side,burst.y,burst.x,burst.y-size,'#aeffda',2);
+          pixelLine(burst.x+size*side,burst.y,burst.x,burst.y+size,'#62dbbd',2);
+        }
+      }
+      continue;
+    }
+    if(burst.kind==='armor'){
+      for(const sign of [-1,1]){
+        const x=burst.x+sign*(.3+u*.65);
+        pixelLine(x,burst.y-.46*fade,x+sign*.16,burst.y,'#ffe8b1',3);
+        pixelLine(x+sign*.16,burst.y,x,burst.y+.46*fade,'#ff796c',3);
+      }
       continue;
     }
     if(burst.kind==='shatter'){
       for(let i=0;i<8;i++){
         const direction=burst.heading+i*Math.PI/4, reach=(.12+.85*u)*(i%2?.7:1);
         const x=burst.x+Math.cos(direction)*reach,y=burst.y+Math.sin(direction)*reach+u*u*.24;
-        pixelLine(x,y,x+.06*fade,y-.05*fade,i%3?'#a697c3':'#ffdb78',u<.48?3:2);
+        if(burst.star && i%2===0){
+          const r=.10*fade;
+          pixelLine(x-r,y,x+r,y,burst.star,2);
+          pixelLine(x,y-r,x,y+r,'#fff6be',2);
+        }else pixelLine(x,y,x+.06*fade,y-.05*fade,i%3?'#a697c3':'#ffdb78',u<.48?3:2);
       }
       continue;
     }

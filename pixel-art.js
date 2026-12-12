@@ -1,0 +1,124 @@
+// Integer primitives for the little illustrated station windows.
+function pixelWorkshop(context,accent){
+  const ink='#15142d',shadow='#363258',metal='#65608a',edge='#a6a4c8',light='#fff0bc',glass='#a2fff3';
+  const rect=(x,y,w,h,c)=>{
+    context.fillStyle=c;
+    context.fillRect(Math.round(x),Math.round(y),w,h);
+  };
+  function line(x,y,u,v,c,size=1){
+    const steps=Math.max(1,Math.abs(u-x),Math.abs(v-y));
+    for(let k=0;k<=steps;k++)rect(x+(u-x)*k/steps,y+(v-y)*k/steps,size,size,c);
+  }
+  function box(x,y,w,h,c=metal){
+    rect(x+1,y,w-2,h,ink);rect(x,y+1,w,h-2,ink);
+    rect(x+1,y+1,w-2,h-2,shadow);rect(x+1,y+1,w-3,h-4,c);
+    rect(x+2,y+1,w-4,1,c===accent?light:edge);
+    if(w>10 && h>7)rect(x+2,y+h-3,2,1,edge);
+  }
+  function disc(x,y,r,c){
+    for(let i=-r;i<=r;i++){
+      const w=Math.round(Math.sqrt(r*r-i*i));rect(x-w,y+i,2*w+1,1,c);
+    }
+  }
+  function wheel(x,y,r,c=accent){
+    disc(x,y,r,ink);disc(x,y,r-1,c);disc(x,y,r-3,shadow);disc(x,y,r-4,ink);
+    rect(x-1,y-1,3,3,light);rect(x-2,y-r+1,5,1,light);
+  }
+  function vents(x,y,n,c=ink){
+    for(let i=0;i<n;i++)line(x+i*4,y+3,x+i*4+2,y,c,2);
+  }
+  function beam(x,y,u,v,c=metal){
+    line(x-2,y-2,u-2,v-2,ink,5);line(x-1,y-1,u-1,v-1,c,3);line(x-1,y-1,u-1,v-1,edge);
+  }
+  function eye(x,y,w=10){
+    rect(x-w/2-1,y-1,w+2,5,ink);rect(x-w/2,y,w,2,glass);rect(x-1,y,2,3,'#ffffff');
+  }
+  return {rect,line,box,disc,wheel,vents,beam,eye,ink,shadow,metal,edge,light,glass};
+}
+
+// Window illustrations use the same metal, glass and light ramps as the rigs.
+const sceneColors={shop:'#ffbd68',repair:'#76ecd9',prep:'#94cdff',crate:'#ffc263',ambush:'#ff665f',
+  story0:'#eb92ff',story1:'#ff916f',story2:'#94e5db',story3:'#a8bcff'};
+function paintStationWindow(canvas,kind){
+  const color=sceneColors[kind],g=canvas.getContext('2d');
+  const {rect,line,box,disc,wheel,vents,beam,eye,ink,shadow,metal,edge,light,glass}=pixelWorkshop(g,color);
+  rect(0,0,200,48,'#191b39');
+  for(let i=0;i<9;i++)rect(0,8+i*5,200,5,['#222047','#2d2754','#392e60','#48365f','#533c6f','#734775','#965a7a','#f0a173','#251f42'][i]);
+  for(let k=0;k<83;k++)rect(k*83%199,(k*71+k*k)%31,1,1,k%4?edge:light);
+  disc(148,21,17,color);disc(153,18,16,'#513969');disc(151,17,14,'#443764');
+  line(119,30,173,10,edge);line(118,31,152,19,light);
+  for(let i=0;i<24;i++){
+    const y=31-(i*i+3*i)%11;
+    rect(i*9,y,7,16,shadow);rect(i*9+1,y+1,2,1,color);rect(i*9+2,y-3,1,4,shadow);
+  }
+  for(const x of [0,184]){
+    box(x,0,16,48);rect(x+4,3,8,41,ink);rect(x+6,9,4,14,color);vents(x+2,37,3);
+  }
+  for(const x of [23,173]){
+    beam(x,0,x,39);beam(x,15,x+(x===23?13:-13),0);
+  }
+  rect(0,37,200,11,ink);rect(0,39,200,2,metal);rect(0,41,200,1,edge);
+  for(let x=5;x<200;x+=19)rect(x,45,12,1,shadow);
+  function chest(x,y,c){
+    box(x,y,24,18);box(x-1,y,26,8,c);rect(x+3,y+3,3,13,ink);rect(x+18,y+3,3,13,ink);
+    box(x+8,y+6,8,7,shadow);rect(x+10,y+8,4,2,light);
+  }
+  function pilot(x,y,scarf){
+    box(x-12,y+14,25,17,shadow);box(x-16,y+15,9,12);box(x+8,y+15,10,13);
+    rect(x-7,y+23,7,2,glass);rect(x+3,y+22,3,4,color);
+    disc(x,y+5,12,ink);disc(x,y+5,10,edge);disc(x,y+6,9,metal);
+    box(x-7,y-1,18,12,ink);rect(x-5,y+2,14,6,'#295574');rect(x-4,y+2,12,2,glass);
+    line(x-3,y+6,x,y+3,light);box(x-12,y+2,6,9,color);rect(x-3,y-4,6,2,color);
+    rect(x-9,y+14,19,5,scarf);rect(x-7,y+14,15,1,light);line(x-8,y+16,x-19,y+20,scarf,3);
+  }
+  switch(kind){
+    case 'shop':
+      chest(41,21,metal);chest(60,26,color);chest(129,22,color);
+      pilot(100,13,'#f86a53');box(77,34,51,13);vents(82,38,4);eye(115,38,12);
+      for(let x=44;x<145;x+=9)box(x,0,10,8,x%2?color:'#d36156');
+      break;
+    case 'story2':
+      box(48,30,49,12);pilot(89,14,'#bf6b9c');box(111,27,21,16);disc(121,34,6,ink);disc(121,34,4,color);
+      rect(113,24,17,3,light);break;
+    case 'repair':case 'prep':
+      chest(36,26,color);chest(147,26,metal);
+      beam(62,35,76,15);beam(76,15,98,20,color);wheel(76,15,7);
+      box(83,30,48,13);vents(88,34,3);eye(119,34,10);
+      line(94,26,135,15,ink,4);line(95,27,136,16,glass,2);
+      for(let j=0;j<8;j++)line(101,24,99+j*3,18-j%3*3,j%2?light:color);
+      if(kind==='prep'){pilot(53,13,'#ee8054');rect(42,42,25,3,ink);}
+      break;
+    case 'story3':case 'story1':
+      box(80,31,39,12);beam(100,13,100,38);wheel(100,16,6,color);
+      for(const d of [-1,1])for(const r of [11,17,23]){
+        const u=100+r*d;line(u,16,u-5*d,7,color);line(u,16,u-5*d,25,color);
+      }
+      if(kind==='story1'){chest(55,23,metal);rect(95,35,10,2,light);rect(99,32,2,8,light);}
+      else vents(93,34,4);
+      break;
+    case 'story0':
+      for(const r of [20,15,10])wheel(100,23,r,color);
+      for(let i=0;i<15;i++)rect(62+i*11%52,6+i*7%36,9+i%5*4,1,i%2?glass:color);
+      break;
+    case 'ambush':
+      for(const x of [46,99,152]){box(x-13,11,26,22,shadow);eye(x,19,18);vents(x-6,26,3,color);line(x,24,100,46,color);}
+      break;
+    case 'crate':chest(63,24,metal);chest(110,23,metal);chest(86,14,color);chest(88,27,color);break;
+  }
+}
+function decorateStation(choice){
+  const kind=choice.kind==='story'?'story'+choice.story:choice.kind;
+  if(!Object.hasOwn(sceneColors,kind))return;
+  const host=instruments.panel,windowArt=document.createElement('canvas');
+  windowArt.className='station-window';windowArt.width=200;windowArt.height=48;
+  windowArt.setAttribute('aria-hidden','true');
+  paintStationWindow(windowArt,kind);
+  host.classList.add('station-scene');host.prepend(windowArt);
+}
+// Entry only. Redrawing the stock, buying a card and restoring the panel are silent.
+function announceEvent(node){
+  const art=instruments.panel.querySelector('.station-window');
+  const danger=node.event.kind==='ambush' || node.event.story===1;
+  sound.play(danger?'eventAlarm':'event');
+  if(art)art.classList.add(danger?'event-alarm':'event-arrival');
+}

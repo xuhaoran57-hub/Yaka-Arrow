@@ -24,8 +24,14 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   assert.equal(discovery.headers.get('X-Playtest-Collector'),'1');
   assert.deepEqual(fs.readdirSync(dir),[],'确认收集服务不产生试玩记录');
   assert.equal(await post(sample('1-2-3-4',10)),204);
+  const before=Date.now();
+  assert.equal(await post({...sample('1-2-3-4',30,[run]),collectedAt:1}),204);
+  const received=saved('1-2-3-4').collectedAt;
+  assert.ok(received>=before && received<=Date.now(),'收集时间由服务端生成');
   assert.equal(await post(sample('1-2-3-4',30,[run])),204);
+  assert.equal(saved('1-2-3-4').collectedAt,received,'同一导出重复提交也保留首次接收时间');
   assert.equal(await post(sample('1-2-3-4',20)),200,'迟到的旧副本不覆盖较新的累计记录');
+  assert.equal(saved('1-2-3-4').collectedAt,received,'迟到的导出不会重新计算等待期');
   assert.deepEqual([saved('1-2-3-4').exportedAt,saved('1-2-3-4').runs],[30,[run]]);
   assert.equal(await post(sample('../1-2-3',10)),400,'试玩编号不能指向其他路径');
   assert.equal(await post({...sample('5-6-7-8',10),runs:[{id:'bad'}]}),400,'汇总工具不认的记录拒收');

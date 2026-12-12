@@ -4,6 +4,78 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {execFileSync}=require('node:child_process');
+const {parseSample}=require('../tools/summarize-playtests.cjs');
+
+function sampleReport(t,samples){
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'yaka-metrics-'));
+  const files=samples.map((data,i)=>{
+    const file=path.join(folder,i+'.json');fs.writeFileSync(file,JSON.stringify(data));return file;
+  });
+  t.after(()=>{files.forEach(f=>fs.unlinkSync(f));fs.rmdirSync(folder);});
+  return (...args)=>execFileSync(process.execPath,[path.join(__dirname,'../tools/summarize-playtests.cjs'),folder,...args],{encoding:'utf8',stdio:'pipe'});
+}
+const instant=Date.parse('2020-12-10T23:59:50+08:00');
+const example={format:'whistle-arrow-random-v2',playerId:'A',build:'2026-12-12.4',exportedAt:instant,
+  exportDay:'2020-12-10',visits:[{build:'2026-12-11.5',day:'2020-12-10'}],training:[],doorAnswers:[],
+  runs:[{id:'a',build:'2026-12-11.5',bossRulesVersion:4,startedAt:instant-1000,endedAt:instant,won:false,
+    recalls:{active:1,passive:1,system:0}}]};
+
+test('三门按实际选择计一次，待选不计，拒绝非法第四扇门',t=>{
+  const door={sector:'船坞',layer:3,hp:4,options:['战斗','事件','商店'].map(kind=>({kind,threat:null})),chosen:1,battle:null,after:null};
+  const sample={...example,runs:[{...example.runs[0],doors:[door,{...door,chosen:null}],doorsPartial:false}]};
+  const result=sampleReport(t,[sample])();
+  assert.match(result,/已选择三门 1 次/);
+  assert.match(result,/事件 1\/1/);assert.match(result,/商店 0\/1/);
+  for(const name of ['连跳分裂','标记连爆','回程留痕','打断反击','双生交汇','连贯接箭']){
+    door.purchases=[{source:'商店',kind:'改装·'+name,amount:4,balance:0}];
+    assert.doesNotThrow(()=>parseSample(sample));
+  }
+  door.options.push({kind:'挑战',threat:null});
+  assert.throws(()=>parseSample(sample),/文件格式/);
+});
+
+test('旧规则重开只进旧版本，晶币逐笔去重，区分毛消费、净变化与缺失记录',t=>{
+  const door={sector:'船坞',layer:5,hp:4,options:[{kind:'商店',threat:null}],chosen:0,entryCrystals:30,shopAffordable:true,
+    battle:null,after:{hp:4,crystals:0,echoes:5,gained:[]}};
+  const forge={source:'商店',kind:'精炼',module:'穿甲尖',amount:9,balance:21};
+  const shop={...door,purchases:[forge,{...forge,kind:'拆卸',module:'速返',amount:5,balance:16}]};
+  const prep={...door,shopAffordable:undefined,options:[{kind:'整备',threat:null}],after:null,purchasesPartial:true,
+    purchases:[{source:'整备',kind:'预购航标',amount:4,balance:12}]};
+  const sample={...example,runs:[{...example.runs[0],doors:[shop,prep,door],doorsPartial:false}]};
+  const report=sampleReport(t,[sample,sample])();
+  assert.match(report,/试玩版本 2026-12-11.5\n试玩者 1 人 · 航次 1 趟/);
+  assert.doesNotMatch(report,/试玩版本 2026-12-12.4/);
+  assert.match(report,/零消费 1\/2/);
+  assert.match(report,/已记录 3 笔，合计 18 晶币 · 完整 1 舱，仅续玩后 1 舱，缺明细 1 舱/);
+  for(const value of ['商店 · 精炼 1 笔 · 9 晶币','商店 · 拆卸 1 笔 · 5 晶币','整备 · 预购航标 1 笔 · 4 晶币'])assert.ok(report.includes(value));
+  for(const bad of [{amount:0},{amount:-1},{balance:-1},{kind:'未知'},{module:3},{source:'错误'}]){
+    shop.purchases=[{...forge,...bad}];assert.throws(()=>parseSample(sample),/文件格式/);
+  }
+});
+
+test('更新版本后回访和重开仍计入原玩家，局内统计只归开局版本',t=>{
+  const second={...example.runs[0],id:'retry',build:example.build,startedAt:instant+30000,endedAt:null,won:null};
+  const newer={...example,exportedAt:instant+31000,exportDay:'2020-12-11',
+    runs:[...example.runs,second],visits:[...example.visits,{build:example.build,day:'2020-12-11'}]};
+  const result=sampleReport(t,[example,newer,newer])('--as-of','2020-12-12T01:00:00+08:00');
+  const [old,current]=result.split('\n\n');
+  assert.match(old,/航次 1 趟/);assert.match(current,/航次 1 趟/);
+  assert.match(old,/重开 1\/1/);assert.match(old,/次日回访 1\/1/);
+  assert.match(current,/重开 0\/0/);assert.match(current,/次日回访 0\/0/);
+});
+
+test('静默离开的在线玩家按收集截止补足观察，手工快照默认保留未知，支持指定历史截止',t=>{
+  const report=sampleReport(t,[{...example,collectedAt:instant,utcOffsetMinutes:480},{...example,playerId:'B'}]);
+  const live=report();
+  assert.match(live,/重开 0\/1.*未满 30 秒 1 趟/);
+  assert.match(live,/次日回访 0\/1.*未满次日 1 人/);
+  assert.match(report('--as-of','2020-12-11T00:00:19+08:00'),/重开 0\/0.*未满 30 秒 2 趟/);
+  assert.match(report('--as-of','2020-12-11T00:00:20+08:00'),/重开 0\/2.*未满 30 秒 0 趟/);
+  assert.match(report('--as-of','2020-12-11T23:59:59+08:00'),/次日回访 0\/0.*未满次日 2 人/);
+  assert.match(report('--as-of','2020-12-12T00:00:00+08:00'),/次日回访 0\/2.*未满次日 0 人/);
+  assert.throws(()=>report('--as-of','2020-12-10T00:00:00+08:00'),/早于样本/);
+  assert.throws(()=>report('--as-of','oops'),/带时区/);
+});
 
 test('随机试玩导出按人次、航次去重，保留 30 秒边界和完整的次日观察窗口',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'yaka-cohort-'));
@@ -84,8 +156,8 @@ test('新版按实际试玩版本和已选择的双门汇总，受击、收益�
   assert.match(recent,/航次 1 趟/);assert.match(recent,/逐舱选门记录 1 趟/);
   assert.match(recent,/战斗 2\/3/);assert.match(recent,/修理 1\/3/);
   assert.match(recent,/精英 0\/0/);assert.match(recent,/事件 1\/1/);
-  assert.match(recent,/进入威胁 2 次 · 战斗清场 1\/1.*场均受击 2.0 次，耗时 8.0 秒 · 已结算 1 舱，舱均净频晶 4.0、残响 2.0、取得模块 1.0 张/);
-  assert.match(recent,/避开威胁 1 次 · 战斗清场 0\/0.*已结算 1 舱，舱均净频晶 -3.0/);
+  assert.match(recent,/进入威胁 2 次 · 战斗清场 1\/1.*场均受击 2.0 次，耗时 8.0 秒 · 已结算 1 舱，舱均净晶币 4.0、残响 2.0、取得模块 1.0 张/);
+  assert.match(recent,/避开威胁 1 次 · 战斗清场 0\/0.*已结算 1 舱，舱均净晶币 -3.0/);
   assert.match(recent,/上一次选门的依据 · 1 人填写\n  体力低，选修理。/);
   assert.match(recent,/外环 · 弧翼包抄 · 1 舱\n    任一 3\/6（50.0%）、2\/3（66.7%）、1\/2（50.0%）/);
   assert.match(recent,/近身 2\/6（33.3%）、1\/2（50.0%）、0\/1（0.0%）/);

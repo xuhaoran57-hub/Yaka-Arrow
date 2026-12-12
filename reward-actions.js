@@ -47,7 +47,8 @@ function previewRewardReroll(choice,locked=choice.locked){
 }
 function changeReward(choice,action,id,offer){
   if(pendingReward!==choice || choice.tier==='roots' || !choice.tier || rewardHistory.version!==1)return;
-  const cost=rewardPrices[action]??0,index=choice.options.indexOf(id),locked=choice.locked;
+  const free=action==='reroll' && mirrorAvailable('redraw');
+  const cost=free?0:rewardPrices[action]??0,index=choice.options.indexOf(id),locked=choice.locked;
   if(crystals<cost || (action!=='reroll' && index===-1))return;
   if(action==='lock'){
     if(locked!==undefined || choice.options.length<2 || !previewRewardReroll(choice,id))return;
@@ -75,15 +76,17 @@ function changeReward(choice,action,id,offer){
       retained=old.filter(cardId=>cardId!==id);
       options=[...old];options.splice(index,1,...(card?[card.id]:[]));
       rewardHistory.banished.push(id);
+      if(rewardHistory.reserved===id)delete rewardHistory.reserved;
     }else return;
-    if(offer){offer.edit=action;if(action==='banish')offer.banished=id;}
+    if(offer){offer.edit=action;if(free)offer.free=true;if(action==='banish')offer.banished=id;}
     closeTrialOffer(offer);
     choice.options=options;
     markOfferSeen(choice,options,retained);
     if(options.some(card=>moduleCatalog[card].quality==='legendary'))rewardHistory.seenLegendary=true;
   }
   const keyboard=instruments.panel.contains(document.activeElement) && document.activeElement.matches(':focus-visible');
-  crystals-=cost;
+  if(free)rewardHistory.redrawAt=sector;
+  if(cost)spendCrystals(cost,({lock:'锁定',reroll:'重抽',banish:'放逐'})[action],id);
   sound.play('coin');showReward();updateBattleHud();writeVoyage();
   if(keyboard){
     const next=instruments.panel.querySelector('[data-reward-action="reroll"]:enabled')??instruments.panel.querySelector('button:enabled');
@@ -93,7 +96,7 @@ function changeReward(choice,action,id,offer){
 function rewardToolbar(choice,mode,offer){
   const bar=document.createElement('div');
   bar.className='reward-tools';bar.setAttribute('role','group');bar.setAttribute('aria-label','构筑操作');
-  const wallet=document.createElement('strong');wallet.textContent='频晶 '+crystals;bar.append(wallet);
+  const wallet=document.createElement('strong');wallet.textContent='晶币 '+crystals;bar.append(wallet);
   function button(key,text,action,disabled=false){
     const b=document.createElement('button');b.type='button';b.dataset.rewardAction=key;b.textContent=text;b.disabled=disabled;
     b.onclick=()=>{if(bar.isConnected && pendingReward===choice)action();};bar.append(b);
@@ -106,7 +109,8 @@ function rewardToolbar(choice,mode,offer){
     const prompt=document.createElement('span');prompt.textContent=mode==='lock'?'选择一张重抽时保留的牌':'选择一张牌，本航次将停止提供';
     bar.append(prompt);button('cancel','返回选卡',()=>showModules(choice));
   }else{
-    button('reroll','重抽 · '+rewardPrices.reroll,()=>changeReward(choice,'reroll',null,offer),crystals<rewardPrices.reroll || !previewRewardReroll(choice));
+    const cost=mirrorAvailable('redraw')?0:rewardPrices.reroll;
+    button('reroll','重抽 · '+(cost || '免费'),()=>changeReward(choice,'reroll',null,offer),crystals<cost || !previewRewardReroll(choice));
     if(choice.locked!==undefined)button('unlock','解除锁定',()=>changeReward(choice,'unlock',choice.locked,offer));
     else button('lock','锁定 · '+rewardPrices.lock,()=>selectMode('lock'),crystals<rewardPrices.lock || choice.options.length<2 || !choice.options.some(id=>previewRewardReroll(choice,id)));
     button('banish','放逐 · '+rewardPrices.banish,()=>selectMode('banish'),crystals<rewardPrices.banish || !choice.options.some(id=>id!==choice.locked));

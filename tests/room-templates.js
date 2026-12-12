@@ -54,7 +54,9 @@ function runRoomTemplateRegressions(){
     check(new Set(signatures).size===12 && new Set(sectorTerrains[s].map(row=>JSON.stringify(row.slice(2)))).size===6,'各模板实际配置不同');
     for(const sample of cases.values()){
       const node=board(sample),title=nodeTitle(node);
-      check(n===templateRoomStart+s && title===activeRoomTitle() && encounterHint().includes(sectorTerrains[s][node.terrain][0]),'编队名称和战术提示');
+      const [terrainName,tacticalTip]=sectorTerrains[s][node.terrain];
+      check(n===templateRoomStart+s && title===activeRoomTitle() && encounterHint().includes(tacticalTip) &&
+        !encounterHint().startsWith(terrainName+' · ') && doorHint(node).includes(terrainName),'编队名在抬头，地形名在门牌，实战显示战术提示');
       const spawnPlan=planWave(n,0,encounter.density,mirror,false,node.formation,openingWaveFor(n,encounter,silenceLevel));
       const fighters=es.filter(e=>!e.relayPost),posts=es.filter(e=>e.relayPost);
       check(spawnPlan.opening.every(([type,x,y],i)=>fighters[i].type===type && fighters[i].x===(mirror?16-x:x) && fighters[i].y===y),'首波站位与门后编队一致');
@@ -87,7 +89,7 @@ function runRoomTemplateRegressions(){
       while(t<1)tick(simulationStep);
       const guard=es.find(e=>e.type===0),side=rigX(4);
       check(inSilenceField(guard) && [7,6,5,4].every(y=>!inSilenceField({x:side,y})),'信标护住侦察蜂，另一翼可绕行');
-      check(!inSilenceField(guns[0]) && !inSilenceField(es.find(e=>e.type===1)),'铁卫与炮台留在静默圈外供回扫');
+      check(!inSilenceField(guns[0]) && !inSilenceField(es.find(e=>e.type===1)),'铁卫与炮台留在断链圈外供回扫');
       board(sample,undefined,3);checkpoint();
       check(openingWaveFor(n,encounter,0)===oldBeaconColumn && es.find(e=>e.type===beaconType).x===rigX(8.2),'旧航次读档保留原信标阵位');
     }
@@ -213,7 +215,7 @@ function runRoomTemplateRegressions(){
       input(' ',true);check(a.goal===source,'圈内可以首发');
       Object.assign(a,{x:8,y:4,last:source});check(!next(a),'圈内停跳');
       const prior=source.x;p.x=3;p.y=4;t=4;enemyStep(source,.2);
-      check(source.x<prior && !inSilenceField({x:9.5,y:4}),'静默圈跟随实体移动');
+      check(source.x<prior && !inSilenceField({x:9.5,y:4}),'断链圈跟随实体移动');
       input(' ',false);check(a.state==='back','圈内可以主动收箭');
       loseEnemyHealth(source,1000);check(!inSilenceField(source),'死亡后立即解除静默');
     }

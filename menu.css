@@ -56,6 +56,9 @@ body:not([data-phase="end"]) #to-menu { display: none; }
 .archive-row { border-top: 1px solid #4c435e; padding: 7px 0; }
 .archive-row strong { color: #a5e3d1; }
 .archive-row small { color: #c7bed4; }
+#codex-filters:not([hidden]) { display:flex; flex-wrap:wrap; gap:5px; margin-block:8px; }
+#codex-filters select, #codex-filters button { font-size:14px; min-height:36px; flex:auto; }
+#motion-note { font-size:14px; line-height:1.5; color:#ebd7ac; }
 #archive-status:empty { display: none; }
 #journal-view label { font-size: 13px; color: #cbc0d8; }
 #journal-summary { white-space: pre-line; }
@@ -95,6 +98,9 @@ button.trial-link { padding: 0; border: 0; background: transparent; font-family:
 .compare-fields select { display: block; width: 100%; min-height: 33px; margin-top: 3px; background: #262038; border: 1px solid #827799; color: #fff0ce; font: inherit; }
 #comparison-view #compare-hint { margin: 10px 0; }
 .compare-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#practice-view .compare-fields { margin-bottom:14px; }
+#practice-view #practice-goals { white-space:pre-line; color:#ffdea1; }
+#practice-start { width:100%; }
 #compare-start { background: #e7d1a8; color: #261e33; }
 #compare-history { margin-top: 12px; }
 #compare-export { margin-top: 6px; }
@@ -123,6 +129,10 @@ button.trial-link { padding: 0; border: 0; background: transparent; font-family:
 .volume-row output { color: #c8f6dc; font: bold 14px var(--mono); }
 .volume-row input { grid-column: 1/-1; width: 100%; height: 22px; margin: 0; accent-color: #96e4c0; cursor: pointer; }
 #options-back { width: 100%; margin-top: 12px; }
+#stick-settings { border-top:1px solid #4c425f; padding-block:4px; }
+#stick-settings summary { padding:10px 0; font-weight:650; }
+#stick-summary { margin-left:.65em; color:#c8f6dc; font-size:14px; }
+#stick-reset { width:100%; margin:0 0 8px; }
 #front:has(.front-panel:not([hidden])) .game-title { margin-bottom: 20px; }
 
 @container (max-height: 530px) {

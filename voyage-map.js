@@ -1,5 +1,5 @@
 // Sector charts are layered routes in the spirit of Slay the Spire, but the player never
-// sees them: each finished chamber only opens the one or two doors that lead onwards.
+// sees them: only the immediate exits are shown on the combat deck.
 const nodeKinds={
   noise:{label:'杂波',short:'？',door:6,signal:'#c2bcca'},
   warp:{label:'跃迁',short:'跃',door:8,signal:'#b3e1ff'},
@@ -45,7 +45,10 @@ const sectorPlans=[{
 },{name:'终局',width:1,bossRoom:9,bossName:'静默核心'}];
 const originalAffixes=['加固','迅捷','召集'];
 const eliteAffixes=[...originalAffixes,'共鸣','静默'];
-const eliteTactics={共鸣:'共鸣精英被击破时，3 格内的敌人各得 2 点护盾。',静默:'在精英的 1.5 格静默圈外续跳，圈内可直接发箭或收箭。'};
+// Stored encounter IDs also appear in old runs and exported samples.
+const displayAffix=id=>({共鸣:'护盾',静默:'断链'})[id]??id;
+const threatLabel=id=>id==='静默场'?'断链场':id;
+const eliteTactics={共鸣:'护盾精英被击破时，3 格内的敌人各得 2 点护盾。',静默:'在精英的 1.5 格断链圈外续跳，圈内可直接发箭或收箭。'};
 const eventStories=['失真回波','求救信号','沉默的乘客','截获航标'];
 const challengeRules=['限时','无伤'];
 const challengeTime=45;
@@ -87,7 +90,7 @@ function shuffledBy(rand,items){
   for(let i=items.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[items[i],items[j]]=[items[j],items[i]]}
   return items;
 }
-function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence=0,roster=null){
+function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence=0,roster=null,rules=0){
   const map=baseChart(seed,sector,dockLayout,coreLayout,silence);
   if(roster && version){map.rotationRoom=roster[sector];map.nodes[map.boss].room=roster[sector];}
   if(!version || sector===finaleSector || (sector===1 && dockLayout===1) || (sector===2 && coreLayout===1))return map;
@@ -113,7 +116,65 @@ function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence
       fight.terrain=Math.floor(roll()*sectorTerrains[sector].length);
     }else authored.add(signature);
   }
+  if(rules>=6)expandJunctions(map);
+  if(rules>=7)addThreeWayFork(map,seed);
   return map;
+}
+// Slip an optional room between two existing exits. Its connection must fit
+// between the neighbouring paths, without rerolling a single existing room.
+function addThreeWayFork(map,seed){
+  const {nodes,sector}=map,rand=chartRandom(Math.imul(seed^0x5b2781,0x9e3779b1),sector,0);
+  if(rand()>=.65)return;
+  const forks=nodes.filter(n=>n.layer>1 && n.layer<map.steps-2 && n.exits.length===2);
+  for(const from of shuffledBy(rand,forks)){
+    const [left,right]=from.exits.map(id=>nodes[id]);
+    if(left.type===right.type || left.scrambled || right.scrambled)continue;
+    const col=(left.col+right.col)/2;
+    if(nodes.some(node=>node.layer===left.layer && node.col===col))continue;
+    const exits=[...new Set([left.exits.at(-1),right.exits[0]])];
+    const special={id:nodes.length,col,layer:left.layer,parents:[from.id],exits};
+    const kinds=shuffledBy(rand,['传说试炼','藏宝舱','失真交易','隐藏航线']);
+    for(const title of kinds){
+      const type=title==='传说试炼'?'challenge':'event';
+      if(left.type===type || right.type===type)continue;
+      if(title==='隐藏航线' && (left.layer>=map.steps-2 ||
+        !exits.some(id=>!nodes[id].scrambled && nodes[id].exits.some(next=>!nodes[next].scrambled))))continue;
+      const node={...special,type,title};
+      if(type==='challenge'){
+        node.rule=challengeRules[Math.floor(rand()*challengeRules.length)];
+        node.room=templateRoomStart+sector;
+        node.formation=Math.floor(rand()*sectorFormations[sector].length);
+        node.terrain=Math.floor(rand()*sectorTerrains[sector].length);
+      }else node.event=title==='失真交易'?{kind:'story',story:0}:{kind:title==='藏宝舱'?'crate':'merchant'};
+      map.threeWay=from.id;nodes.push(node);from.exits.splice(1,0,node.id);
+      for(const id of exits)nodes[id].parents.push(node.id);
+      if(!chartProblems(map).length)return;
+      for(const id of exits)nodes[id].parents.pop();
+      from.exits.splice(1,1);nodes.pop();delete map.threeWay;
+      // Every alternative has the same structural constraints.
+      break;
+    }
+  }
+}
+// Preserve room identities, fixed encounters and every existing route. Test
+// each new link against the same constraints used by the original generator.
+function expandJunctions(map){
+  const nodes=map.nodes;
+  for(const from of nodes){
+    if(from.exits.length!==1 || from.layer>=map.steps-2)continue;
+    const first=nodes[from.exits[0]];
+    if(map.singleElite && first.type==='elite')continue;
+    const options=nodes.filter(to=>to.layer===from.layer+1 && to!==first && Math.abs(to.col-from.col)<=1);
+    options.sort((a,b)=>Number(supplyKinds.has(b.type))-Number(supplyKinds.has(a.type)) || a.col-b.col);
+    for(const to of options){
+      from.exits.push(to.id);to.parents.push(from.id);
+      if(!chartProblems(map).length){
+        from.exits.sort((a,b)=>nodes[a].col-nodes[b].col);
+        break;
+      }
+      from.exits.pop();to.parents.pop();
+    }
+  }
 }
 function baseChart(seed,sector,dockLayout,coreLayout,silence){
   const plan=silence>=14?{...sectorPlans[sector],singleElite:true}:sectorPlans[sector];
@@ -321,11 +382,15 @@ function chartProblems(chart){
      byId(chart.boss)?.room!==bossRoom)problems.push('整备或首领位置无效');
   for(let depth=2;depth<=lastRandom;depth++){
     const width=nodes.filter(node=>node.layer===depth).length;
-    if(width<2||width>plan.width)problems.push('L'+depth+' 宽度 '+width);
+    const extra=chart.threeWay!==undefined && byId(chart.threeWay).layer+1===depth;
+    if(width<2||width>plan.width+Number(extra))problems.push('L'+depth+' 宽度 '+width);
   }
   for(const node of nodes){
     const parents=node.parents.map(byId);
-    if(node.exits.length>2)problems.push('节点 '+node.id+' 超过两扇门');
+    if(node.id===chart.threeWay){
+      if(node.exits.length!==3 || new Set(node.exits.map(id=>byId(id).type)).size!==3 ||
+        node.layer===1 || node.exits.some(id=>byId(id).scrambled))problems.push('三门分岔无效 '+node.id);
+    }else if(node.exits.length>2)problems.push('节点 '+node.id+' 超过两扇门');
     if(node.layer<lastRandom&&node.exits.some(id=>Math.abs(byId(id).col-node.col)>1))problems.push('节点 '+node.id+' 跨列连线');
     if(node.layer===lastRandom&&(node.exits.length!==1||node.exits[0]!==chart.prep))problems.push('节点 '+node.id+' 应只通往整备');
     if((node.type==='elite'||node.type==='challenge')&&node.layer<plan.eliteFrom)problems.push('节点 '+node.id+' 过早');
@@ -347,7 +412,7 @@ function chartProblems(chart){
     if(stops.filter(node=>node.type==='elite').length>2)problems.push('路线精英过多');
     if(stops.some((node,i)=>i&&node.type==='elite'&&stops[i-1].type==='elite'))problems.push('精英相邻');
     if(!stops.some(node=>supplyKinds.has(node.type)))problems.push('路线缺少补给 '+route.join('-'));
-    if(stops.filter(node=>node.exits.length===2).length<plan.minChoices)problems.push('路线选择过少 '+route.join('-'));
+    if(stops.filter(node=>node.exits.length>=2).length<plan.minChoices)problems.push('路线选择过少 '+route.join('-'));
   }
   return problems;
 }
@@ -389,11 +454,12 @@ function exampleChart(sector=0,seed=0){
   return finishChart(nodes,sector);
 }
 function nodeTitle(node){
+  if(node.title)return node.title;
   if(node.formation!==undefined)return sectorFormations[node.room-templateRoomStart][node.formation].name;
   switch(node.type){
     case 'event':return '信号异常';
     case 'shop':return '流动商人';
-    case 'repair':return '维修站';
+    case 'repair':return '维修与改装';
     case 'prep':return node.title??'整备舱';
     default:return names[node.room];
   }
@@ -404,12 +470,15 @@ function roomTitle(room,node){
   return room>=0?names[room]:node?nodeTitle(node):'中转舱';
 }
 function doorDetails(node){
+  if(node.title==='藏宝舱')return '3 晶币 / 回复 2 体力';
+  if(node.title==='失真交易')return '付 2 体力换失真模块';
+  if(node.title==='隐藏航线')return '隐藏商人 · 免费探路';
   switch(node.type){
     case 'battle':return bands[node.band].name+'倾向';
-    case 'elite':return (node.affix?node.affix+' · ':'')+'稀有模块 + 频晶';
+    case 'elite':return (node.affix?displayAffix(node.affix)+' · ':'')+'稀有模块 + 晶币';
     case 'boss':return bossTitle(node.room);
     case 'event':return '结果未知';
-    case 'shop':return '用频晶购买';
+    case 'shop':return '用晶币购买';
     case 'repair':return '回复或强化';
     case 'challenge':return (node.rule==='限时'?'限时 '+challengeTime+' 秒':'无伤通过')+(rewardHistory.version===1?' · 传说优先':' · 稀有奖励');
     case 'prep':return '首领前最后一站';
@@ -417,6 +486,10 @@ function doorDetails(node){
   return '';
 }
 function doorHint(node){
+  if(node.title==='藏宝舱')return '可取 3 晶币或回复 2 体力，只能取一样。';
+  if(node.title==='失真交易')return '可放弃交易。消耗 2 体力，取得一件同时带有效果与代价的模块。';
+  if(node.title==='隐藏航线')return '会见隐藏商人，离店时免费显示门后出口，不扣航标。';
+  if(node.title==='传说试炼')return doorDetails(node)+'，挑战失败没有奖励。';
   if(node.type==='boss' && rotationRoom(node.room))return bossHint(node.room);
   if(node.terrain!==undefined){
     const terrain=sectorTerrains[node.room-templateRoomStart][node.terrain];
@@ -425,10 +498,10 @@ function doorHint(node){
   if(eliteTactics[node.affix])return eliteTactics[node.affix];
   switch(node.type){
     case 'battle':return '普通舱室，奖励偏向'+bands[node.band].name+'。';
-    case 'elite':return '精英'+(node.affix?'（'+node.affix+'）':'')+'带护卫，击破后得稀有模块和频晶。';
+    case 'elite':return '精英'+(node.affix?'（'+displayAffix(node.affix)+'）':'')+'带护卫，击破后得稀有模块和晶币。';
     case 'boss':return '星区首领 · '+doorDetails(node)+'。';
     case 'event':return '信号来源不明，可能是机会，也可能是伏击。';
-    case 'shop':return '可以用频晶购买模块或回复体力。';
+    case 'shop':return '可以用晶币购买模块或回复体力。';
     case 'repair':return '回复 3 体力，或强化一个基础属性。';
     case 'challenge':return node.rule==='限时'?challengeTime+' 秒内清场才有奖励。':'不受伤清场才有奖励。';
     case 'prep':return '首领战前的整备：回复、重调或强化。';

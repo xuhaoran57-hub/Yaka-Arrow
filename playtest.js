@@ -2,6 +2,8 @@
 let trialDraft=null;
 const trialSources=['舱室奖励','商店','隐藏商人','失真回波'];
 const trialNote=document.getElementById('trial-note');
+const trialPurchaseKinds=['购买模块','传说专柜','修理包','重新进货','精炼','拆卸','预购航标','截获航标','乘客日志','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'];
+const purchaseSources=['商店','隐藏商人','整备','事件','舱室奖励'];
 
 function validTrialDoor(row){
   const count=n=>Number.isSafeInteger(n) && n>=0;
@@ -9,13 +11,17 @@ function validTrialDoor(row){
   const key=id=>count(id) || id==='launch' || id==='warp';
   return row && count(row.sector) && !!sectorPlans[row.sector] && (row.from===null || count(row.from)) &&
     count(row.layer) && count(row.hp) && count(row.crystals) && count(row.echoes) && build(row.build) && Array.isArray(row.options) &&
-    row.options.length>=1 && row.options.length<=2 && row.options.every(o=>o && key(o.key) && Object.hasOwn(nodeKinds,o.kind) &&
+    row.options.length>=1 && row.options.length<=3 && row.options.every(o=>o && key(o.key) && Object.hasOwn(nodeKinds,o.kind) &&
       (o.band===null || (count(o.band) && o.band<bands.length)) && (o.affix===null || eliteAffixes.includes(o.affix)) &&
       (o.rule===null || challengeRules.includes(o.rule)) &&
       typeof o.label==='string' && (o.threat===null || Object.hasOwn(doorThreats,o.threat))) &&
     (row.chosen===null || row.options.some(o=>o.key===row.chosen)) &&
     (row.room===undefined || (row.chosen!==null && typeof row.room==='string' && row.room.length>0 && row.room.length<=64)) &&
     (row.shopAffordable===undefined || typeof row.shopAffordable==='boolean') &&
+    (row.purchases===undefined || (Array.isArray(row.purchases) && (!row.purchases.length || row.chosen!==null) &&
+      row.purchases.every(p=>p && trialPurchaseKinds.includes(p.kind) && purchaseSources.includes(p.source) &&
+        count(p.amount) && p.amount>0 && count(p.balance) && (p.module===undefined || playableModuleIds.has(p.module))))) &&
+    (row.purchasesPartial===undefined || (row.purchasesPartial===true && Array.isArray(row.purchases))) &&
     (row.battle===null || (row.battle && Number.isFinite(row.battle.seconds) && row.battle.seconds>=0 &&
       count(row.battle.hurt) && typeof row.battle.won==='boolean' && typeof row.battle.reward==='string' &&
       (row.battle.recalls===undefined || ['active','passive','system'].every(k=>count(row.battle.recalls?.[k]))))) &&
@@ -26,17 +32,18 @@ function validTrialDoor(row){
 }
 function loadTrialDraft(saved,partial=false){
   if(!trialMode)return null;
-  const cardList=ids=>Array.isArray(ids) && ids.length<=3 && ids.every(id=>playableModuleIds.has(id));
+  const cardList=ids=>Array.isArray(ids) && ids.length<=4 && ids.every(id=>playableModuleIds.has(id));
   const validOffer=row=>row && trialSources.includes(row.source) && Number.isInteger(row.sector) && sectorPlans[row.sector] &&
     Number.isInteger(row.layer) && row.layer>0 && typeof row.closed==='boolean' &&
-    cardList(row.offered) && cardList(row.available) && row.available.every(id=>row.offered.includes(id)) &&
+    cardList(row.offered) && (row.offered.length<=3 || (['商店','隐藏商人'].includes(row.source) && moduleCatalog[row.offered[3]].quality==='legendary')) &&
+    cardList(row.available) && row.available.every(id=>row.offered.includes(id)) &&
     cardList(row.picked) && row.picked.every(id=>row.available.includes(id)) &&
     (row.edit===undefined || (row.closed && ['reroll','banish'].includes(row.edit) && !row.picked.length &&
       (row.edit!=='banish' || row.offered.includes(row.banished))));
   const hasOffers=typeof saved?.partial==='boolean' && Array.isArray(saved.offers) && saved.offers.every(validOffer);
   const hasDoors=Array.isArray(saved?.doors) && saved.doors.length<=25 && saved.doors.every(validTrialDoor);
   return {partial:hasOffers?saved.partial:partial,offers:hasOffers?saved.offers:[],
-    ...(typeof saved?.build==='string'?{build:saved.build}:{}),
+    ...(typeof saved?.build==='string' || saved?.build===null?{build:saved.build}:{}),
     ...(Number.isSafeInteger(saved?.startedAt) && saved.startedAt>0 && saved.startedAt<=8.64e15?{startedAt:saved.startedAt}:{}),
     note:typeof saved?.note==='string'?saved.note.slice(0,trialNote.maxLength):'',
     doors:hasDoors?saved.doors:[],doorsPartial:hasDoors?Boolean(saved.doorsPartial):partial};
@@ -52,7 +59,7 @@ function recordTrialDoors(specs){
       threat:s.threat??null,label:[s.badge,s.title,s.status].filter(Boolean).join(' · ')};
   });
   trialDraft.doors.push({sector,from:nodeId,layer:currentNode()?.layer??0,hp:health,crystals,echoes:runEchoes,build:[...owned],
-    options,chosen:null,battle:null,after:null});
+    options,chosen:null,battle:null,after:null,purchases:[]});
 }
 function chooseTrialDoor(key){
   const row=trialDraft?.doors.at(-1);
@@ -64,10 +71,21 @@ function trialArrival(){
   const target=Number.isInteger(row.chosen)?row.chosen:chart.start;
   return target===nodeId?row:null;
 }
+function recordTrialPurchase(kind,amount,moduleId){
+  const row=trialArrival();
+  if(!row)return;
+  // A shelf saved before the ledger existed can only report subsequent purchases.
+  if(!row.purchases){row.purchases=[];row.purchasesPartial=true;}
+  const stop=pendingReward;
+  const source=stop.kind==='shop'?(stop.merchant?'隐藏商人':'商店'):
+    stop.kind==='prep'?'整备':stop.kind==='story'?'事件':'舱室奖励';
+  row.purchases.push({kind,source,amount,balance:crystals,...(moduleId!=null?{module:moduleId}:{})});
+}
 function recordTrialRoom(node){
   const row=trialArrival();
   if(!row)return;
   if(node.type==='boss')row.room=bossTitle(node.room);
+  else if(node.title)row.room=node.title;
   else if(node.type==='event'){
     const {kind,story}=node.event;
     row.room=kind==='story'?eventStories[story]:({merchant:'隐藏商人',crate:'补给箱',ambush:'伏击'}[kind]??nodeTitle(node));
@@ -94,7 +112,7 @@ function finishTrialDoor(){
   row.after={hp:health,crystals,echoes:runEchoes,gained,removed};
 }
 function trialForkCounts(doors){
-  const forks=doors.filter(d=>d.options.length===2 && d.chosen!==null);
+  const forks=doors.filter(d=>d.options.length>=2 && d.chosen!==null);
   const optional=forks.filter(d=>d.options.some(o=>o.threat) && d.options.some(o=>!o.threat));
   const taken=optional.filter(d=>d.options.find(o=>o.key===d.chosen).threat);
   return {forks:forks.length,optional:optional.length,taken:taken.length};
@@ -102,16 +120,22 @@ function trialForkCounts(doors){
 function trialDoorText(){
   const {doors,doorsPartial}=trialDraft;
   const {forks,optional,taken}=trialForkCounts(doors);
-  const lines=['选门明细','已选择双门 '+forks+' 次，其中威胁可避开 '+optional+' 次，主动进入威胁 '+taken+' 次。'];
+  const lines=['选门明细','已选择分岔 '+forks+' 次，其中威胁可避开 '+optional+' 次，主动进入威胁 '+taken+' 次。'];
   if(doorsPartial)lines.push('选门记录从本次续玩开始。');
   for(const d of doors){
     const place=d.from===null?'中转舱':sectorPlans[d.sector].name+' L'+d.layer;
-    const list=d.options.map((o,i)=>(d.options.length===2?['左','右'][i]+'门 · ':'')+o.label);
+    const sides=d.options.length===3?['左','中','右']:['左','右'];
+    const list=d.options.map((o,i)=>(d.options.length>=2?sides[i]+'门 · ':'')+o.label);
     const picked=d.options.findIndex(o=>o.key===d.chosen);
-    lines.push(place+' · '+(list.length===1?'单门':'双门')+' · 体力 '+d.hp+' · 频晶 '+d.crystals,
-      list.join(' ｜ ')+' → '+(picked===-1?'待选':list.length===1?'已进入':'进入'+['左','右'][picked]+'门'));
+    lines.push(place+' · '+['','单门','双门','三门'][list.length]+' · 体力 '+d.hp+' · 晶币 '+d.crystals,
+      list.join(' ｜ ')+' → '+(picked===-1?'待选':list.length===1?'已进入':'进入'+sides[picked]+'门'));
     if(picked===-1)continue;
     const outcome=[];
+    if(d.purchasesPartial)outcome.push('消费从续玩后记录');
+    for(const item of d.purchases??[]){
+      const module=item.module===undefined?'':'「'+moduleCatalog[item.module].name+'」';
+      outcome.push(item.kind+module+' −'+item.amount+' 晶币');
+    }
     if(d.battle){
       outcome.push(d.battle.won?'清场':'战败',d.battle.seconds+' 秒','受击 '+d.battle.hurt+' 次');
       if(d.battle.reward)outcome.push(d.battle.reward);
@@ -120,7 +144,7 @@ function trialDoorText(){
       const {gained,removed}=d.after;
       if(gained.length)outcome.push('取得 '+gained.map(id=>moduleCatalog[id].name).join('、'));
       if(removed.length)outcome.push('换出 '+removed.map(id=>moduleCatalog[id].name).join('、'));
-      outcome.push('结算体力 '+d.after.hp,'频晶 '+d.after.crystals,'本舱残响 +'+(d.after.echoes-d.echoes));
+      outcome.push('结算体力 '+d.after.hp,'晶币 '+d.after.crystals,'本舱残响 +'+(d.after.echoes-d.echoes));
     }
     lines.push('进门后 · '+(outcome.join(' · ')||'进行中'));
   }
@@ -167,7 +191,7 @@ function trialDraftText(){
   const label=id=>moduleCatalog[id].name;
   const inactive=owned.filter(id=>moduleCatalog[id].quality==='legendary' && !rewardHistory.activated.includes(id));
   const lines=[
-    (trialMode==='recall'?'固定种子试玩':'随机种子试玩')+' · 种子 '+seed+' · '+voyageArrow+'箭',
+    (trialMode==='recall'?'固定种子试玩':'随机种子试玩 · '+(trialDraft.build??'未标版本'))+' · 种子 '+seed+' · '+voyageArrow+'箭',
     '航次 '+voyageId+' · '+(revealed?(health>0?'返航':'战败'):'进行中')+' · '+(node?sectorPlans[sector].name+' L'+node.layer:'中转舱'),
     currentReportSummary(),
     '已抵达外环首领　'+(outerLayer>=outerBoss?'是':'否'),
@@ -179,7 +203,7 @@ function trialDraftText(){
   lines.push('',trialDoorText(),'','选牌明细');
   for(const row of offers){
     const names=row.offered.map(id=>label(id)+'（'+qualityNames[moduleCatalog[id].quality]+(row.available.includes(id)?'':'，当时不可选')+'）');
-    const picked=row.picked.map(label).join('、') || (row.edit==='reroll'?'重抽（2 频晶）':row.edit==='banish'?'放逐 '+label(row.banished)+'（4 频晶）':row.closed?'未选取':'待选');
+    const picked=row.picked.map(label).join('、') || (row.edit==='reroll'?(row.free?'重抽（免费）':'重抽（2 晶币）'):row.edit==='banish'?'放逐 '+label(row.banished)+'（4 晶币）':row.closed?'未选取':'待选');
     lines.push(sectorPlans[row.sector].name+' L'+row.layer+' · '+row.source+'　'+(names.join('、')||'无可展示模块')+' → '+picked);
   }
   if(!offers.length)lines.push('尚无牌面。');

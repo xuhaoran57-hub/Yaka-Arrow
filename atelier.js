@@ -37,10 +37,11 @@ function drawMirrorWall(wall){
   ctx.restore();
 }
 const deviceFeet=[[.92,1.85],[.59,.95],[.53,.47],[.53,.47],[.47,.55],[.47,.5],[.40,.46],[.43,.53],[.43,.48]];
-function drawEnemy(e,now=t) {
+function drawEnemy(e,now=t,piece=null) {
   const pose=enemyPose(e,now),{x,y}=e,flash=e.flashUntil>now,sheet=flash?spriteFlash:actors;
-  if(e.type===rigPartType || rotationActor(e)){drawRigActor(e,pose,now);return;}
+  if(e.type===rigPartType || rotationActor(e)){drawRigActor(e,pose,now,piece);return;}
   ctx.save();screenAxes();
+  if(piece)positionHullPiece(e,piece);
   const size=enemySize(e),hover=e.type===0 || e.type===5;
   if(e.pillar)groundShadow(x,y+.48,.44,.05);
   else if(e.prism)groundShadow(x,y+.22,.3,.05);
@@ -51,6 +52,8 @@ function drawEnemy(e,now=t) {
     sprite(e.type+1,0,0,size,0,false,spriteShadow);ctx.restore();
   }else groundShadow(x,y+size*shadowOffsets[e.type],size*(hover?.23:.35),size*.038);
   paintBodyResponse(e,pose,now);
+  if(e.elite)drawEliteMount(e,pose,size);
+  if(e.type<6)drawDrive(e,pose,size);
   if(e.pillar){
     const age=now-(e.rangAt??-Infinity),ring=motionPulse(age,.4);
     for(const side of [-1,1]){
@@ -168,6 +171,7 @@ function drawEnemy(e,now=t) {
     const angle=e.type===3?Math.round(e.angle*16/Math.PI)*Math.PI/16:0;
     drawJointedEnemy(e,pose,x,y+(hover?-.065+.055*pose.idle:0),size,angle,facing,now);
   }
+  if(e.type<6 || e.elite)drawHullWear(e,pose,size,now);
   drawFiringPorts(e,pose,now);
   if(e.elite)drawEliteMotion(e,pose,now);
   ctx.restore();
@@ -256,7 +260,7 @@ function drawWarnings(e,r) {
     const aim=rotationActor(e)?Math.atan2(p.y-e.y,p.x-e.x):e.angle;
     for(const offset of offsets){
       const direction=aim+offset;
-      line(e.x,e.y,e.x+20*Math.cos(direction),e.y+20*Math.sin(direction),color,1/pixelsPerUnit);
+      line(e.x,e.y,e.x+20*Math.cos(direction),e.y+20*Math.sin(direction),color,(training?.step===3?3:1)/pixelsPerUnit);
     }
     ctx.restore();
   }
@@ -299,6 +303,27 @@ function segmentDistance(point,from,to) {
   const dx=to.x-from.x,dy=to.y-from.y,length=dx*dx+dy*dy;
   const u=length?Math.max(0,Math.min(1,((point.x-from.x)*dx+(point.y-from.y)*dy)/length)):0;
   return Math.hypot(point.x-from.x-u*dx,point.y-from.y-u*dy);
+}
+const signalledVolleys=new WeakSet();
+let cutLesson=null;
+function drawCombatCoaching(target){
+  if(!preferences.hints || training || phase!=='play' || bossRulesVersion<5)return;
+  if(cutLesson && (!canInterrupt(cutLesson) || cutLesson.hp<=0 || !es.includes(cutLesson)))cutLesson=null;
+  const cut=target && has(6) && target.type!==regentType && interruptTarget(target);
+  if(cut && !archiveFacts.has('guide/cut')){
+    cutLesson=cut;
+    discover('guide/cut');
+  }
+  if(cutLesson && cut===cutLesson){
+    caption('截频已就绪 · 现在发箭打断',8,1.35,.36,'#ffe28b',15);
+  }
+  if(!sweepBonusEnabled() || !keys.has(' '))return;
+  const flights=[a,twinArrow].filter(f=>f?.state==='out' && f.hops>0 && (f.goal || f.silentEnd || f.plateEnd));
+  const option=flights.length && recallOpportunity(flights);
+  if(!option || option.targets.size<2)return;
+  if(!signalledVolleys.has(a)){signalledVolleys.add(a);sound.play('align');}
+  for(const enemy of option.targets)dial(enemy.x,enemy.y,enemySize(enemy)*.48+.24,'#83ffdc');
+  caption('松手双穿  +1',Math.min(13.8,Math.max(2.2,p.x)),p.y>2?p.y-1.1:p.y+1.1,.34,'#99ffde',14);
 }
 function drawChainGuides(target,arrow=a) {
   if(m.recallWindows?.tide)visibleTideCues.delete(arrow);
@@ -348,7 +373,9 @@ function drawChainGuides(target,arrow=a) {
     for(const e of standing){
       if(e.pillar || (has(18) && !reflectsArrow(e) && !e.part && !(boss?.type===tideBoss && e===boss)) || (e.type===carrierType && !arrow.visited?.has(e)) || !mirrorGuideHits(e,points,sweep,arrow))continue;
       const spot=e.type===regentType?regentCore(e):e;
-      dial(spot.x,spot.y,e.type===regentType?.41:enemySize(e)*.48+(arrow===twinArrow?.21:.14),arrow===twinArrow?'#91efdf':'#ffa592');
+      const radius=e.type===regentType?.41:enemySize(e)*.48+(arrow===twinArrow?.21:.14);
+      dial(spot.x,spot.y,radius,arrow===twinArrow?'#91efdf':'#ffa592');
+      drawReturnCue(spot,radius,returnCue(e,arrow));
     }
   }
   ctx.restore();
@@ -388,7 +415,9 @@ function drawMirrorReplay(echo){
 }
 function paintCombat(effectTime) {
   beginArcadeFrame();
+  if(deckPlan)drawDeckCover();
   if(roomTerrain.length)drawRoomTerrain();
+  if(m.trace?.until>t)dial(m.trace.x,m.trace.y,.85,'#8aeccc');
   if(rotationActor(boss))drawBossArena(boss);
   const wall=mirrorWallAt(t);
   if(wall)drawMirrorWall(wall);
@@ -430,7 +459,7 @@ function paintCombat(effectTime) {
     ctx.restore();
   }
   if(training)drawTrainingPosition();
-  const target=arrowsHome()?firstTarget():null;
+  const target=arrowsHome() && training?.step!==3?firstTarget():null;
   const twinTarget=twinArrow && target?firstTarget(target):null;
   drawChainGuides(target);
   if(twinArrow)drawChainGuides(twinTarget,twinArrow);
@@ -446,7 +475,10 @@ function paintCombat(effectTime) {
   }
   for(const e of es){
     if(e.hp<=0){
-      if(Number.isFinite(e.defeatedAt) && effectTime-e.defeatedAt<.22)drawEnemy(e,effectTime);
+      if(e===boss && phase==='end' && p.hp>0 && bossRulesVersion>=7 && preferences.effects===2 && !reducedMotion.matches){
+        if(clearTimeLeft>0)drawHullBreakup(e,1-clearTimeLeft/bossClearTime);
+      }
+      else if(Number.isFinite(e.defeatedAt) && effectTime-e.defeatedAt<.22)drawEnemy(e,effectTime);
       continue;
     }
     const elite=e.boss || e.elite || (e.type>=6&&e.type<=8), r=enemySize(e)*(e.type===6?.37:elite?.41:.48);
@@ -475,22 +507,27 @@ function paintCombat(effectTime) {
     }
     drawEnemyStatus(e,elite,r);
   }
+  if(boss?.type===craneBoss)drawCraneDrop(boss);
+  const banner=encounter?.type==='boss' && boss && bossRulesVersion>=5;
+  if(banner && phase==='play')drawBossBanner();
   drawPilot();drawArrowWake(effectTime);
   if(twinArrow)drawArrowWake(effectTime,twinWake);
   drawWhistleArrow();if(twinArrow)drawWhistleArrow(twinArrow);
   drawArrowImpacts(effectTime);
   for(const b of shots)enemyBolt(b);
+  drawCombatCoaching(target);
   for(const f of fx){
     caption(f.msg,f.x,f.y-.62,Math.max(.27,12/arcadeView.cssUnit),'#ffdb8a');
   }
   drawCombatEdges(effectTime);
+  if(banner && phase==='end')drawBossBanner();
 }
 
 function drawCombatEdges(now){
   const hurtAge=now-(p.hurtAt??-1), hurt=hurtAge>=0 && hurtAge<.18;
   if(arenaElement){
-    const shake=hurt && preferences.shake && phase==='play';
-    const offset=shake?Math.round(3*(1-hurtAge/.18)*Math.cos(hurtAge*110)):0;
+    const shake=hurt && preferences.shake && phase==='play' && !reducedMotion.matches;
+    const offset=shake?Math.round((preferences.shake===1?1:3)*(1-hurtAge/.18)*Math.cos(hurtAge*110)):0;
     const translation=offset?offset+'px '+Math.round(-offset/2)+'px':'';
     if(arenaElement.style.translate!==translation)arenaElement.style.translate=translation;
   }

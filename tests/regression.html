@@ -6,10 +6,13 @@
 <h1>哨箭战斗回归</h1>
 <p><a href="../index.html?trial=recall">试玩宽轨与群星归线（种子 29）</a> · <a href="../index.html?trial=random">随机种子试玩</a> · <a href="arrow-comparison.html">箭型对照试玩</a> · <a href="?trial=compare">箭型试玩回归</a> · <a href="?voyage">25 舱实跑</a> · <a href="?balance">船坞、内核与终局战斗对照</a> · <a href="?rooms">精英、地形与编队</a> · <a href="?rewards">奖励与构筑</a> · <a href="regression.html">全部回归</a></p>
 <p><a href="?pacing">十二位首领构筑与时长</a> · <a href="?timing">收箭、首领与侧翼增援对照</a> · <a href="?economy">商店与精英路线对照</a> · <a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a> · <a href="?motion">敌人动作</a></p>
+<p><a href="boss-gallery.html">八位轮换首领 · 动作预览</a> · <a href="?trial=random&amp;metrics">航标、消费明细和跨版本重开</a> · <a href="?experience">战斗反馈与构筑体验</a> · <a href="?controls">摇杆与门牌布局</a> · <a href="?trial=random&amp;refits">改装、留货与特卖</a> · <a href="?trial=random&amp;decks">甲板与机关</a></p>
 <pre id="results">正在运行…</pre>
 <div hidden>
   <div id="menu-home"><button id="menu-continue"></button><button id="menu-start"><span id="menu-start-label"></span></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
   <a id="menu-daily" href="?daily">每日挑战</a>
+  <button id="menu-practice" hidden></button>
+  <section id="practice-view" hidden><button id="practice-back"></button><select id="practice-boss"></select><select id="practice-arrow"></select><p id="practice-goals"></p><button id="practice-start"></button></section>
   <a id="menu-compare" href="?trial=compare" hidden>箭型对照试玩</a>
   <section id="daily-view" hidden><p id="daily-date"></p><button id="daily-start"></button><button id="daily-resume" hidden></button>
     <details id="daily-history" hidden><summary>已结算航迹</summary><select id="daily-record"></select><input id="daily-code"><button id="daily-copy"></button>
@@ -17,8 +20,8 @@
   </section>
   <div id="menu-slot"><b id="slot-title"></b><p id="slot-message"></p><dl id="save-summary"></dl><button id="slot-accept"></button><button id="slot-back"></button></div>
   <button id="menu-journal"></button><div id="journal-view" hidden><select id="journal-select"></select><p id="journal-summary"></p><div id="journal-map"></div><p id="journal-build"></p><details id="journal-details"><p id="journal-records"></p></details><button id="journal-back"></button></div>
-  <section id="journal-archive"><summary id="story-count"></summary><div id="archive-stories"></div><select id="codex-kind"><option value="enemy">敌人</option><option value="module">模块</option><option value="arrow">箭型</option><option value="phase">阶段</option></select><small id="codex-count"></small><div id="archive-codex"></div><summary id="achievement-count"></summary><div id="archive-achievements"></div><p id="archive-status"></p></section>
-  <button id="archive-open" hidden>航海日志</button>
+  <section id="journal-archive"><summary id="story-count"></summary><div id="archive-stories"></div><select id="codex-kind"><option value="enemy">敌人</option><option value="module">模块</option><option value="arrow">箭型</option><option value="phase">阶段</option></select><small id="codex-count"></small><div id="archive-codex"></div><summary id="achievement-count"></summary><button id="claim-all"></button><div id="archive-achievements"></div><p id="archive-status"></p></section>
+  <button id="facility-toggle" hidden>整备设施</button><button id="archive-open" hidden>航海日志</button>
   <details id="journal-trial" hidden><button id="journal-export"></button><p id="journal-trial-text"></p></details>
   <button id="journal-sample" hidden></button>
   <button id="journal-saved-sample" hidden></button><p id="trial-json-status"></p><p id="trial-upload-note" hidden></p>
@@ -30,7 +33,7 @@
     <button id="compare-start"></button><button id="compare-resume"></button>
     <details id="compare-history"><summary id="compare-history-title"></summary><button id="compare-export"></button><ol id="compare-rows"></ol></details>
   </section>
-  <div id="menu-options"><input id="option-sound"><input id="option-volume"><output id="volume-value"></output><input id="option-hints"><input id="option-shake"><label for="option-trial-json" hidden><input type="checkbox" id="option-trial-json"></label><label for="option-trial-upload" hidden><input type="checkbox" id="option-trial-upload"></label><p id="options-status"></p><button id="options-back"></button></div>
+  <div id="menu-options"><input id="option-sound"><input id="option-volume"><output id="volume-value"></output><input id="option-hints"><input id="option-shake"><input id="option-effects"><output id="effects-value"></output><output id="shake-value"></output><p id="motion-note"></p><label for="option-trial-json" hidden><input type="checkbox" id="option-trial-json"></label><label for="option-trial-upload" hidden><input type="checkbox" id="option-trial-upload"></label><p id="options-status"></p><button id="options-back"></button></div>
   <button id="to-menu"></button><button id="tuning-open" hidden>调音台</button><button id="smith-open" hidden>箭匠</button>
   <button id="mirror-open" hidden>镜舱</button><button id="wardrobe-open" hidden>衣柜</button>
   <section id="training-guide" hidden><p id="training-prompt"></p><button id="training-skip"></button></section>
@@ -49,7 +52,18 @@
   <div id="panel"></div>
   <details id="trial-report" hidden><summary>试玩选门与选牌记录</summary><textarea id="trial-note" maxlength="300"></textarea><button id="trial-export">导出试玩战报</button><p id="trial-offers"></p></details>
   <div id="stick"><span id="knob"></span></div>
+  <input type="checkbox" id="option-stickRight"><small id="stick-summary"></small><button id="stick-reset"></button>
+  <input type="checkbox" id="option-skipSeen">
+  <label for="option-replay"><input type="checkbox" id="option-replay"></label>
+  <input type="range" min="80" max="125" id="option-stickSize"><output id="stickSize-value"></output>
+  <input type="range" min="35" max="100" id="option-stickOpacity"><output id="stickOpacity-value"></output>
 </div>
+<template id="controls-layout">
+  <link rel="stylesheet" href="../atelier.css"><link rel="stylesheet" href="../mobile.css"><link rel="stylesheet" href="../station.css">
+  <div id="game-screen"><main class="console"><header class="battle-hud"><i></i><i></i><i></i><button id="pause">Ⅱ</button></header>
+    <section class="arena"></section><p id="navigation-hint">三门分岔 · 中门通往隐藏航线。点门即可前往，长按预览。</p>
+  </main></div>
+</template>
 <script>
   window.requestAnimationFrame = () => 0;
   // Keep the player's real saves and preferences outside the regression fixture.
@@ -75,23 +89,33 @@
 <script src="../enemy-motion.js"></script>
 <script src="../atelier.js"></script>
 <script src="../arrow-flight.js"></script>
+<script src="../flight-feedback.js"></script>
 <script src="../hud.js"></script>
 <script src="../reward-preview.js"></script>
 <script src="../doors.js"></script>
 <script src="../room-templates.js"></script>
 <script src="../room-terrain.js"></script>
+<script src="../deck-features.js"></script>
 <script src="../bosses.js"></script>
+<script src="../pixel-art.js"></script>
+<script src="../boss-sprites.js"></script>
 <script src="../boss-art.js"></script>
 <script src="../encounters.js"></script>
 <script src="../voyage-map.js"></script>
 <script src="../reward-actions.js"></script>
 <script src="../progression.js"></script>
 <script src="../daily.js"></script>
+<script src="../station.js"></script>
+<script src="../refits.js"></script>
+<script src="../loadout.js"></script>
 <script src="../voyage.js"></script>
+<script src="../debrief.js"></script>
+<script src="../replay.js"></script>
 <script src="../training.js"></script>
 <script src="../game.js"></script>
 <script src="../mobile.js"></script>
 <script src="../archive-journal.js"></script>
+<script src="../practice.js"></script>
 <script src="../menu.js"></script>
 <script>
   // Keep the regression runs out of the player's backup database, Downloads folder and the online collector.
@@ -114,10 +138,32 @@
 <script src="boss-rotation.js"></script>
 <script src="enemy-motion.js"></script>
 <script src="daily-challenge.js"></script>
+<script src="trial-metrics.js"></script>
+<script src="experience.js"></script>
+<script src="refits.js"></script>
+<script src="decks.js"></script>
 <script>
   try {
     if(dailyMode){
       document.querySelector('#results').textContent=runDailyRegressions();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('decks')){
+      document.querySelector('#results').textContent=runDeckChecks();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('refits')){
+      document.querySelector('#results').textContent=runRefitChecks();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('controls')){
+      runControlLayoutChecks().then(text=>{
+        document.querySelector('#results').textContent=text;document.documentElement.dataset.status='passed';
+      }).catch(error=>{
+        document.querySelector('#results').textContent=error.stack;document.documentElement.dataset.status='failed';
+      });
+    }else if(new URLSearchParams(location.search).has('experience')){
+      document.querySelector('#results').textContent=runExperienceChecks();
+      document.documentElement.dataset.status='passed';
+    }else if(trialMode==='random' && new URLSearchParams(location.search).has('metrics')){
+      document.querySelector('#results').textContent=runTrialMetricChecks();
       document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('pacing')){
       document.querySelector('#results').textContent=runBossPacing();

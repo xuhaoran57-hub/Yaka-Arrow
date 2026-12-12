@@ -91,6 +91,13 @@ function runRewardActionRegressions(){
   action('banish').click();card(12).click();checkpoint();
   equal([pendingReward.options.slice(1),level(12),crystals,rewardHistory.banished],[untouched,1,wallet-4,[12]],'放逐只替换本位且保留已装配等级');
   if(trialDraft)check(trialDraft.offers.some(o=>o.edit==='banish' && o.banished===12 && o.closed) && trialDraftText().includes('放逐 穿甲尖'),'试玩记录保存放逐对象');
+  if(trialMode==='random'){
+    const paid=sampleValue('run.'+voyageId).doors.at(-1).purchases;
+    equal(paid.map(p=>[p.kind,p.amount,p.module??null]),[
+      ['锁定',3,moduleCatalog[pinned].name],['重抽',2,null],['重抽',2,null],['放逐',4,'穿甲尖']
+    ],'逐笔记录实际选牌支出，撤销、读档和免费解锁不重复记账');
+    check(paid.every(p=>p.source==='舱室奖励') && paid.at(-1).balance===crystals,'选牌来源和扣款后余额');
+  }
   check(!upgradeChoices().includes(12),'维修与整备不能强化已放逐的装备');
   const saved=readVoyage().data;
   for(const edit of [d=>d.reward.locked=59,d=>d.rewardHistory.seen=d.rewardHistory.seen.filter(id=>id!==12),
@@ -98,7 +105,7 @@ function runRewardActionRegressions(){
     const broken=structuredClone(saved);edit(broken);check(!validVoyage(broken),'损坏的构筑记录被拒绝');
   }
   crystals=1;showReward();const frozen=JSON.stringify([rng,owned,pendingReward]);
-  for(const key of ['reroll','lock','banish']){check(action(key).disabled,'频晶不足 '+key);action(key).click();}
+  for(const key of ['reroll','lock','banish']){check(action(key).disabled,'晶币不足 '+key);action(key).click();}
   equal(JSON.stringify([rng,owned,pendingReward]),frozen,'余额不足不推进随机数或候选');
   for(let s=0;s<4;s++){
     const prior=sector;sector=s;
@@ -168,7 +175,7 @@ function runRewardActionRegressions(){
   check(action('reroll').disabled,'下一次普通档没有新候选时禁用重抽');
   const funds=crystals;
   changeReward(pendingReward,'reroll',null,null);
-  equal([pendingReward.options,crystals,rng],[[25,12],funds,1000],'无合法重抽保留原牌、频晶和随机数');
+  equal([pendingReward.options,crystals,rng],[[25,12],funds,1000],'无合法重抽保留原牌、晶币和随机数');
   openOffer([12]);checkpoint();action('banish').click();card(12).click();
   equal(pendingReward.options,[],'旧存档没有记录品质时，放逐最后一张普通牌也不会补入稀有或传说');
   rewardHistory.banished=bans;
@@ -183,5 +190,5 @@ function runRewardActionRegressions(){
   newRun(testSeed);equal([rewardHistory.seen,rewardHistory.banished],[[],[]],'新航次重置已见和放逐');
   const bitmap=document.createElement('canvas');bitmap.width=116;bitmap.height=32;
   for(const c of moduleCatalog){drawRewardDemo(bitmap,c,.27);drawRewardDemo(bitmap,c,.8);check(Boolean(rewardMagnitude(c)),c.name+' 有效果预览与数值');}
-  return assertions+' 项检查通过 · 奖励消费、读档、放逐范围、整备、品质边界、60 张卡预览'+(trialDraft?'及试玩记录':'');
+  return assertions+' 项检查通过 · 奖励消费、读档、放逐范围、整备、品质边界、'+cards.length+' 张卡预览'+(trialDraft?'及试玩记录':'');
 }

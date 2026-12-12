@@ -270,7 +270,7 @@ function runDockBalance(){
   output.push('','新传说单卡 / 同根稀有或传说 / 通关 / 实际触发 / 平均受伤 / 清舱秒数（中位）');
   for(const [rare,legend] of [[30,33],[37,39],[42,45]]){
     const barrage=legend===45,trials=barrage?coreSeeds(beaconRoom,seeds.length):seeds;
-    const place=barrage?'静默阵列 · 固定九发扫射':'60 体力裂刃守卫';
+    const place=barrage?'断链阵列 · 固定九发扫射':'60 体力裂刃守卫';
     let baseline;
     for(const id of [rare,legend]){
       const build=[...moduleCatalog[id].roots,id],times=[];

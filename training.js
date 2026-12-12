@@ -1,5 +1,5 @@
 const trainingKey=progressPrefix+'training.1';
-const trainingTitles=['连跳','召回','回程穿靶','截频打断'];
+const trainingTitles=['连跳','召回','回程穿靶','侧移躲弹'];
 const catchPosition={x:11,y:8.6};
 const trainingGuide=document.getElementById('training-guide');
 const trainingPrompt=document.getElementById('training-prompt');
@@ -20,9 +20,9 @@ function rememberTraining(outcome){
 }
 
 // A seed means the lesson precedes a new voyage. Menu practice always returns to the menu.
-function startTraining(voyageSeed=null){
+function startTraining(voyageSeed=null,...launch){
   silenceLevel=0;
-  training={voyageSeed,step:0,targets:[],missed:null,completedAt:null,sample:startTrainingSample(voyageSeed===null)};
+  training={voyageSeed,launch,step:0,targets:[],missed:null,completedAt:null,sample:startTrainingSample(voyageSeed===null)};
   n=0;doorway=null;setDoorway([]);resetSceneState();
   encounter=null;owned=[];voyageMirror=[];health=6;voyageArrow='标准';voyageForm=0;
   trainingGuide.hidden=false;
@@ -35,14 +35,14 @@ function startTraining(voyageSeed=null){
 }
 function leaveTraining(){
   if(!training)return;
-  const {voyageSeed}=training;
+  const {voyageSeed,launch}=training;
   const result=training.completedAt===null?'skipped':'completed';
   rememberTraining(result);finishTrainingSample(training.sample,result);
   training=null;owned=[];clearControlInputs();
   trainingGuide.hidden=true;
   document.body.removeAttribute('data-training');
   if(voyageSeed===null)showMainMenu('menu-training');
-  else requestNewVoyage(voyageSeed); // Recheck the slot if another tab started a voyage.
+  else requestNewVoyage(voyageSeed,...launch); // Recheck the slot if another tab started a voyage.
 }
 trainingSkip.onclick=leaveTraining;
 
@@ -58,12 +58,43 @@ function setTrainingStep(step,missed=null){
     }else if(step===2){
       spawn(0,catchPosition.x,2,0);
     }else{
-      owned=[6];
-      const turret=spawn(2,8,4,0);
-      turret.windup=2.2;
+      // Isolate movement. This turret uses the same aim line, bolt and collision as a real fight.
+      owned=[];p.x=a.x=8;
+      const turret=spawn(2,8,1.65,0);
+      turret.action='点射';turret.next=t+.55;
+      training.dodged=0;training.inFlight=false;
     }
   }
   updateRoomHud();
+}
+
+function tickDodgeLesson(){
+  const gun=es[0];
+  if(training.inFlight){
+    if(shots.length)return;
+    training.inFlight=false;
+    gun.next=t+.55;
+    if(training.wasHit){
+      training.missed=1;
+      sound.play('hurt');
+      return;
+    }
+    training.dodged++;
+    training.missed=null;
+    if(training.dodged===3){
+      training.completedAt=t;rememberTraining('completed');
+      finishTrainingSample(training.sample,'completed');sound.play('clear');
+    }else sound.play('catch');
+  }else if(gun.charge){
+    if(t<gun.until)return;
+    volley(gun,1,0,8);
+    gun.charge=false;training.inFlight=true;
+  }else if(t>=gun.next){
+    // Lock the lane once. A late sidestep is still valid until the bolt reaches the pilot.
+    gun.angle=Math.atan2(p.y-gun.y,p.x-gun.x);
+    gun.charge=true;gun.interruptible=false;gun.until=t+.95;
+    training.wasHit=false;sound.play('warn');
+  }
 }
 
 function tickTraining(){
@@ -87,11 +118,7 @@ function tickTraining(){
       if(crossed===2)setTrainingStep(3);
       else setTrainingStep(2,crossed);
     }
-  }else if(m.breaks>0){
-    training.completedAt=t;rememberTraining('completed');finishTrainingSample(training.sample,'completed');sound.play('clear');
-  }else if(a.state==='hand' && es[0].hp<=0){
-    setTrainingStep(3,0);
-  }
+  }else tickDodgeLesson();
 }
 
 function updateTrainingHud(){
@@ -112,20 +139,31 @@ function updateTrainingHud(){
     if(!targets.length){
       prompt=(missed===null?'':'上次穿过 '+missed+'/2 台。')+'按住'+cast+'击破引导蜂，继续按住。';
     }else if(a.state==='back')prompt='留意回程线上被击中的两台靶机。';
-    else prompt='保持按住，用'+(usingTouchInput()?'左摇杆':'方向键或 WASD')+'走进绿圈，再松手穿过两台靶机。';
-  }else if(completedAt!==null){
-    done=1;
-    prompt=training.voyageSeed===null?'截频成功。训练完成，即将返回主菜单。':'截频成功。训练完成，即将进入中转舱。';
-  }else if(a.state==='wait'){
-    prompt='松手召回，等炮台再次亮起金环再发箭。';
+    else prompt='保持按住，用'+(usingTouchInput()?stickLabel():'方向键或 WASD')+'走进绿圈，再松手穿过两台靶机。';
   }else{
-    prompt=es[0].charge?'炮台正在蓄力！按住'+cast+'，用首击打断它。':'已临时装备截频。等炮台亮起金环，再按住'+cast+'发箭。';
+    total=3;done=training.dodged;
+    const move=usingTouchInput()?'推'+stickLabel():'按 A / D 或左右键';
+    prompt=completedAt!==null?'躲过三发！训练完成，即将进入'+(training.voyageSeed===null?'主菜单。':'中转舱。'):
+      (missed?'这发擦中了，进度保留。':'')+'看到红虚线，'+move+'横移躲弹。无需发箭。';
   }
   if(trainingPrompt.textContent!==prompt)trainingPrompt.textContent=prompt;
   updateTargetMeter(trainingTitles[step],done,total,false,'当前训练目标');
 }
 
 function drawTrainingPosition(){
+  if(training.step===3){
+    if(training.completedAt!==null)return;
+    const gun=es[0],locked=gun.charge || training.inFlight;
+    if(locked){
+      const x=gun.x+(p.y-gun.y)/Math.tan(gun.angle);
+      const side=x>8?-1:1;
+      const dest=x+side*1.85;
+      dial(dest,p.y,.46,'#86ffcc');
+      for(const d of [-1,1])pixelLine(dest-.16*side,p.y+.17*d,dest+.12*side,p.y,'#86ffcc',2);
+    }
+    caption('躲弹  '+training.dodged+' / 3',8,3.2,.36,'#fff1b8',15);
+    return;
+  }
   if(training.step!==2 || !training.targets.length)return;
   const {x,y}=catchPosition;
   dial(x,y,.50,'#86ffcc');

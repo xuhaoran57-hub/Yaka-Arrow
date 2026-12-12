@@ -1,8 +1,8 @@
 // From the first menu to the archived report, using player input for every fight and reward.
-function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3){
+function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossRules,allowRefits=false){
   const trail=[],rank=[17,15,26,27,12,24,22,5,3,6,0,33,39,51,47,38,35,41,45,37,14,16];
   const shops=[];
-  let coreCrystals=null;
+  let coreCrystals=null,forges=0,legends=0,beacons=0,refitBuys=0;
   let resumes=0;
   function cardScore(id){
     if(rank.includes(id))return 100-rank.indexOf(id);
@@ -14,21 +14,35 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3){
     let choice,visit;
     if(kind==='module')choice=options.filter(b=>b.hasAttribute('data-module')).sort((a,b)=>cardScore(Number(b.dataset.module))-cardScore(Number(a.dataset.module)))[0]??options[0];
     if(kind==='shop'){
-      const shelf=pendingReward.stock.map((item,i)=>({...item,i})).filter(item=>!item.sold && crystals>=item.price && eligible(item.id));
+      const shelf=marketShelf(pendingReward).map((item,i)=>({...item,i})).filter(item=>!item.sold && crystals>=shopPrice(item.price) && eligible(item.id));
       if(doorPolicy){
         visit=shops.at(-1);
         if(!visit || visit.sector!==sector || visit.layer!==currentNode().layer){
           visit={sector,layer:currentNode().layer,entry:crystals,affordable:shelf.length>0,spent:0,
-            canUpgrade:sector>0 && crystals>=8 && upgradeChoices().some(id=>owned.includes(id))};
+            canUpgrade:sector>0 && !!byName('精炼')};
           shops.push(visit);
         }
       }
       const best=shelf.sort((a,b)=>cardScore(b.id)-cardScore(a.id))[0];
       if(health<=capacity()-2 && crystals>=4 && !pendingReward.healed)choice=byName('修理包');
-      else if(best && cardScore(best.id)>20)choice=instruments.panel.querySelectorAll('button')[best.i];
+      else if(best && cardScore(best.id)>20){
+        choice=instruments.panel.querySelectorAll('button')[best.i];
+        if(moduleCatalog[best.id].quality==='legendary')legends++;
+      }
     }
     if(kind==='notice')choice=byName('前往')??byName('开启内核')??options[0];
     if(kind==='repair' || kind==='prep')choice=byName(health<capacity()?'回复':'强化');
+    if(doorPolicy && (kind==='prep' || (kind==='shop' && !choice)) && byName('精炼')){
+      byName('精炼').click();
+      const choices=[...instruments.panel.querySelectorAll('button:enabled')];
+      choice=choices.find(b=>b.textContent.startsWith('加压服'))??choices.find(b=>b.textContent.startsWith('返刃'))??choices[0];
+      forges++;
+    }else if(doorPolicy && kind==='prep' && byName('预购航标')){
+      choice=byName('预购航标');beacons++;
+    }
+    if(!choice && kind==='shop' && allowRefits && crystals>=refitCost && byName('航程改装')){
+      byName('航程改装').click();choice=instruments.panel.querySelector('button:enabled');refitBuys++;
+    }
     if(kind==='upgrade')choice=byName('加压服')??byName('返刃')??options[0];
     if(kind==='crate' && health===capacity())choice=options[0];
     (choice??options.at(-1)).click();
@@ -70,7 +84,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3){
     }
     if(phase==='play')throw Error('战斗超时 '+names[n]);
   }
-  if(doorPolicy)newRun(runSeed);
+  if(doorPolicy)newRun(runSeed,undefined,0,true,rules);
   else{requestNewVoyage(runSeed);if(training)trainingSkip.click();}
   if(difficulty){
     if(!archiveEnabled || !validSilence(difficulty))throw Error('该入口无法出航这一静默等级');
@@ -85,7 +99,15 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3){
       const priority={launch:10,warp:10,repair:health<capacity()?12:5,shop:crystals>=5?11:4,prep:9,event:6,battle:5,elite:3,challenge:4,boss:8,noise:4};
       if(doorPolicy==='shop')priority.shop=14;
       if(doorPolicy==='elite'){priority.elite=14;priority.shop=5;}
-      hallDoors.slice().sort((a,b)=>priority[b.kind]-priority[a.kind])[0].button.click();
+      const doorScore=door=>{
+        let score=priority[door.kind];
+        if(doorPolicy && (exitsEcho || has(21)) && typeof door.key==='number' && door.kind!=='noise'){
+          const follow=chart.nodes[door.key].exits.map(id=>chart.nodes[id]);
+          if(follow.some(node=>!node.scrambled && node.type===doorPolicy))score+=2;
+        }
+        return score;
+      };
+      hallDoors.slice().sort((a,b)=>doorScore(b)-doorScore(a))[0].button.click();
       for(let i=0;i<1200 && phase==='hub';i++)tickHall(simulationStep);
       if(doorway)throw Error('无法穿门');
       trail.push(sectorPlans[sector].name+' L'+currentNode().layer+' · '+nodeTitle(currentNode()));
@@ -100,7 +122,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3){
   if(doorPolicy){
     if(!entry || !revealed)throw Error('路线未结算 '+runSeed+' '+doorPolicy+' '+trail.at(-1));
     const last=shops.filter(s=>s.spent>0).at(-1);
-    return {seed:runSeed,won:entry.won,rooms:trail.length,coreCrystals,shops,balance:crystals,
+    return {seed:runSeed,won:entry.won,rooms:trail.length,coreCrystals,shops,balance:crystals,forges,legends,beacons,refitBuys,
       sinceShop:last?crystals-(last.entry-last.spent):null};
   }
   if(!entry?.won || trail.length!==25 || resumes<4)throw Error('未完成全航次 · '+trail.at(-1));
@@ -138,21 +160,25 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3){
 }
 
 function runShopComparison(){
-  const lines=['静默 0 · 种子 0–11 · 相同初始装备、走位与购买策略',
-    '种子 / 路线 / 结果 / 进内核频晶 / 进店 / 买得起模块却零消费 / 最后一次消费离店后净增 / 结算频晶'];
+  const lines=['静默 0 · 种子 0–11 · 各组使用相同选门偏好。先选高评分模块、精炼或预购航标。改装组剩余晶币足够时再购买首个可用改装。',
+    '种子 / 路线 / 结果 / 进内核晶币 / 进店 / 买得起模块却零消费 / 最后一次消费离店后净增 / 结算晶币'];
   const median=values=>{
     values=values.filter(v=>v!==null).sort((a,b)=>a-b);
     return values.length?(values[(values.length-1)>>1]+values[values.length>>1])/2:'—';
   };
-  for(const [policy,label] of [['shop','优先进店'],['elite','优先精英']]){
-    const runs=Array.from({length:12},(_,s)=>runFullVoyage(0,policy,s));
+  for(const [rules,allow] of [[5,false],[6,false],[currentBossRules,false],[currentBossRules,true]])for(const [policy,name] of [['shop','优先进店'],['elite','优先精英']]){
+    const label='规则 '+rules+(allow?' · 购买改装':'')+' · '+name;
+    const runs=Array.from({length:12},(_,s)=>runFullVoyage(0,policy,s,rules,allow));
     for(const r of runs)lines.push([r.seed,label,r.won?'通关':'战败 · '+r.rooms+' 舱',r.coreCrystals??'—',r.shops.length,
       r.shops.filter(s=>s.affordable && !s.spent).length,r.sinceShop??'—',r.balance].join(' / '));
     const shops=runs.flatMap(r=>r.shops),affordable=shops.filter(s=>s.affordable);
+    const balances=runs.map(r=>r.coreCrystals).filter(v=>v!==null);
     lines.push(label+'合计 · 通关 '+runs.filter(r=>r.won).length+'/12 · 进店 '+shops.length+' 次 · 买得起模块却零消费 '+
-      affordable.filter(s=>!s.spent).length+'/'+affordable.length+' 次 · 船坞起有 8 频晶和可强化模块却零消费 '+
+      affordable.filter(s=>!s.spent).length+'/'+affordable.length+' 次 · 精炼 '+runs.reduce((s,r)=>s+r.forges,0)+' 次 · 购入传说 '+
+      runs.reduce((s,r)=>s+r.legends,0)+' 次 · 预购航标 '+runs.reduce((s,r)=>s+r.beacons,0)+' 次 · 船坞起可精炼却零消费 '+
       shops.filter(s=>!s.spent && s.canUpgrade).length+' 次 · 抵达内核 '+runs.filter(r=>r.coreCrystals!==null).length+
-      ' 趟，入区频晶中位 '+median(runs.map(r=>r.coreCrystals))+' · 末次消费后净增中位 '+median(runs.map(r=>r.sinceShop)));
+      ' 趟，入区晶币中位 '+median(balances)+' · 平均 '+(balances.length?(balances.reduce((a,b)=>a+b,0)/balances.length).toFixed(1):'—')+
+      ' · 末次进店消费后净增中位 '+median(runs.map(r=>r.sinceShop))+' · 改装 '+runs.reduce((s,r)=>s+r.refitBuys,0)+' 次');
   }
   return lines.join('\n');
 }

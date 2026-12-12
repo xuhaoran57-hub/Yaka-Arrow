@@ -1,4 +1,4 @@
-// Usage: node tools/summarize-playtests.cjs <random-playtest JSON files or directories>
+// Usage: node tools/summarize-playtests.cjs [--as-of now|ISO8601] <JSON files or directories>
 const fs=require('node:fs');
 const path=require('node:path');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
@@ -15,19 +15,34 @@ function doorReport(players){
   const rooms=new Map(),bosses=new Map();
   const loadouts=new Map(),coreBalances=[],afterShopping=[];
   let shops=0,affordable=0,empty=0;
+  const spending=new Map();
+  let itemized=0,incomplete=0,unknown=0,transactions=0,spent=0;
   const tide={rooms:0,casts:0,offered:0,taken:0,hit:0};
-  let detailed=0,partial=0;
+  let detailed=0,partial=0,triples=0;
   for(const player of players.values())for(const run of player.runs.values()){
     if(!run.doors)continue;
     detailed++;if(run.doorsPartial)partial++;
     let lastPaidShop=null;
     for(const door of run.doors){
       const picked=door.options[door.chosen]?.kind;
+      if(door.chosen!==null){
+        if(!door.purchases)unknown++;
+        else if(door.purchasesPartial)incomplete++;
+        else itemized++;
+        for(const item of door.purchases??[]){
+          const label=item.source+' · '+item.kind;
+          const total=spending.get(label)??{count:0,amount:0};
+          total.count++;total.amount+=item.amount;
+          spending.set(label,total);transactions++;spent+=item.amount;
+        }
+      }
       if(door.entryCrystals!==undefined && picked==='跃迁' && door.sector==='船坞')coreBalances.push(door.entryCrystals);
       if(door.shopAffordable!==undefined && door.after && door.entryCrystals!==undefined){
         shops++;
-        if(door.shopAffordable){affordable++;if(door.after.crystals===0)empty++;}
-        if(door.after.crystals<0)lastPaidShop=door.entryCrystals+door.after.crystals;
+        const paid=door.purchases && !door.purchasesPartial?door.purchases.length>0:
+          Boolean(door.purchases?.length) || door.after.crystals<0;
+        if(door.shopAffordable){affordable++;if(!paid)empty++;}
+        if(paid)lastPaidShop=door.entryCrystals+door.after.crystals;
       }
       if(door.room && door.bossBuild && door.battle){
         const setup=[run.silenceLevel==null?null:'静默 '+run.silenceLevel,(run.arrow??'未知')+'箭',run.form==null?null:'形态 '+run.form].filter(Boolean);
@@ -56,7 +71,8 @@ function doorReport(players){
         stats.fights++;stats.triggered+=Number(mechanic.count>0);stats.repeat+=Number(mechanic.count>1);stats.total+=mechanic.count;
         bosses.set(label,stats);
       }
-      if(door.options.length!==2 || door.chosen===null)continue;
+      if(door.options.length<2 || door.chosen===null)continue;
+      if(door.options.length===3)triples++;
       const chosen=door.options[door.chosen];
       for(const kind of new Set(door.options.map(o=>o.kind))){
         if(!kinds.has(kind))kinds.set(kind,{offered:0,picked:0});
@@ -80,13 +96,13 @@ function doorReport(players){
     if(run.endedAt!==null && lastPaidShop!==null && last?.after && last.entryCrystals!==undefined)
       afterShopping.push(last.entryCrystals+last.after.crystals-lastPaidShop);
   }
-  const lines=['逐舱选门记录 '+detailed+' 趟（其中 '+partial+' 趟仅含续玩后记录）','双门被选次数 / 该类门可选次数'];
+  const lines=['逐舱选门记录 '+detailed+' 趟（其中 '+partial+' 趟仅含续玩后记录）','分岔被选次数 / 该类门可选次数（含已选择三门 '+triples+' 次）'];
   for(const [kind,s] of kinds)lines.push('  '+kind+' '+rate(s.picked,s.offered));
   lines.push('可避开威胁的分岔 · 按星区与实际选择');
   if(!sectors.size)lines.push('  暂无样本');
   for(const [sector,groups] of sectors)for(const [route,s] of groups){
     const fight=s.battles?'，场均受击 '+(s.hurt/s.battles).toFixed(1)+' 次，耗时 '+(s.seconds/s.battles).toFixed(1)+' 秒':'';
-    const reward=s.settled?'，舱均净频晶 '+(s.crystals/s.settled).toFixed(1)+'、残响 '+(s.echoes/s.settled).toFixed(1)+'、取得模块 '+(s.cards/s.settled).toFixed(1)+' 张':'';
+    const reward=s.settled?'，舱均净晶币 '+(s.crystals/s.settled).toFixed(1)+'、残响 '+(s.echoes/s.settled).toFixed(1)+'、取得模块 '+(s.cards/s.settled).toFixed(1)+' 张':'';
     lines.push('  '+sector+' · '+route+' '+s.choices+' 次 · 战斗清场 '+rate(s.wins,s.battles)+fight+' · 已结算 '+s.settled+' 舱'+reward);
   }
   const answers=[...players.values()].map(p=>p.answer?.trim()).filter(Boolean);
@@ -107,20 +123,59 @@ function doorReport(players){
   }
   for(const [label,stats] of loadouts)lines.push(label+' · 击破 '+rate(stats.times.length,stats.fights)+
     ' · 击破用时中位 '+median(stats.times)+' 秒 · 场均受击 '+(stats.hurt/stats.fights).toFixed(1)+' 次');
-  if(coreBalances.length || shops)lines.push('频晶 · 抵达内核 '+coreBalances.length+' 趟，入区余额中位 '+median(coreBalances)+
+  if(coreBalances.length || shops)lines.push('晶币 · 抵达内核 '+coreBalances.length+' 趟，入区余额中位 '+median(coreBalances)+
     ' · 已离店 '+shops+' 次，买得起模块却零消费 '+rate(empty,affordable)+
     ' · 末次消费离店至结算净增中位 '+median(afterShopping)+'（'+afterShopping.length+' 趟）');
+  if(itemized || incomplete || unknown){
+    lines.push('晶币消费明细 · 已记录 '+transactions+' 笔，合计 '+spent+' 晶币 · 完整 '+itemized+' 舱，仅续玩后 '+incomplete+' 舱，缺明细 '+unknown+' 舱');
+    for(const [label,total] of spending)lines.push('  '+label+' '+total.count+' 笔 · '+total.amount+' 晶币');
+  }
   lines.push('上一次选门的依据 · '+answers.length+' 人填写',...answers.map(s=>'  '+s.replace(/\s+/g,' ')));
   return lines;
 }
 
-function summarize(samples){
+const dayMs=86400000;
+// A live collector observes the absence of a later submission too. For a manual
+// file there is no such evidence unless the caller supplies an observation end.
+function observation(sample,asOf,now){
+  const {exportedAt,exportDay,collectedAt,utcOffsetMinutes}=sample;
+  if(asOf && asOf.time<(collectedAt??exportedAt))throw Error('观察截止时间早于样本，请使用更晚的截止时间或对应时点的快照');
+  const until=asOf?.time??now;
+  // Count only time elapsed since receipt, without assuming synchronized clocks.
+  const elapsed=collectedAt!=null?Math.max(0,until-collectedAt):asOf?until-exportedAt:0;
+  const time=exportedAt+elapsed,offset=utcOffsetMinutes??asOf?.offset;
+  // Older exports lack a timezone. Advance only by complete days if the caller
+  // didn't supply an offset either. Don't use the reporting machine's local day.
+  const date=offset==null?Date.parse(exportDay+'T00:00:00Z')+Math.floor(elapsed/dayMs)*dayMs:time+offset*60000;
+  return {time,day:elapsed?new Date(date).toISOString().slice(0,10):exportDay,extended:elapsed>0};
+}
+// Retention follows the player across upgrades. Keep the denominator and all
+// gameplay metrics in the build where the visit or defeat actually occurred.
+function playerActivity(samples,asOf,now){
+  const activity=new Map();
+  for(const sample of samples){
+    let player=activity.get(sample.playerId);
+    if(!player){
+      player={days:new Set(),starts:new Map(),exportedAt:-1};
+      activity.set(sample.playerId,player);
+    }
+    for(const day of sample.days)player.days.add(day);
+    for(const row of sample.runs)player.starts.set(row.id,row.startedAt);
+    const observed=observation(sample,asOf,now);
+    if(sample.exportedAt>player.exportedAt || (sample.exportedAt===player.exportedAt && observed.time>player.observed.time)){
+      player.exportedAt=sample.exportedAt;
+      player.observed=observed;
+    }
+  }
+  return activity;
+}
+function summarize(samples,activity){
   const players=new Map();
   // A later export updates an unfinished run. A settled record always wins.
   for(const sample of [...samples].sort((a,b)=>a.exportedAt-b.exportedAt)){
     let player=players.get(sample.playerId);
     if(!player){
-      player={runs:new Map(),training:new Map(),days:new Set()};
+      player={runs:new Map(),training:new Map(),days:new Set(),activity:activity.get(sample.playerId)};
       players.set(sample.playerId,player);
     }
     for(const name of ['runs','training']){
@@ -130,7 +185,6 @@ function summarize(samples){
     }
     for(const day of sample.days)player.days.add(day);
     if(sample.answer!==undefined)player.answer=sample.answer;
-    player.exportedAt=sample.exportedAt;player.exportDay=sample.exportDay;
   }
   let runs=0,trained=0,offered=0,active=0,passive=0,system=0;
   let restarts=0,losses=0,restartPending=0,returns=0,eligibleDays=0,dayPending=0;
@@ -143,23 +197,24 @@ function summarize(samples){
     for(const row of ordered.slice(2)){
       active+=row.recalls.active;passive+=row.recalls.passive;system+=row.recalls.system;
     }
-    for(const [index,row] of ordered.entries()){
+    const {observed,days}=player.activity,starts=[...player.activity.starts];
+    for(const row of ordered){
       if(row.choices){
         const c=row.choices;
         if(c.legendBeforeBoss!==null){bossArrivals++;if(c.legendBeforeBoss)gold++;}
         dualPicked+=c.dualPicked;dualAvailable+=c.dualAvailable;threatTaken+=c.threatTaken;threatOffered+=c.threatOffered;
       }
       if(row.won!==false)continue;
-      const next=ordered.slice(index+1).find(run=>run.startedAt>=row.endedAt);
-      if(next && next.startedAt-row.endedAt<=30000){restarts++;losses++;}
-      else if(player.exportedAt-row.endedAt>=30000)losses++;
+      const restarted=starts.some(([id,at])=>id!==row.id && at>=row.endedAt && at-row.endedAt<=30000);
+      if(restarted){restarts++;losses++;}
+      else if(observed.time-row.endedAt>=30000)losses++;
       else restartPending++;
     }
     const first=[...player.days].sort()[0];
     if(first){
       const next=new Date(Date.parse(first+'T00:00:00Z')+86400000).toISOString().slice(0,10);
-      if(player.days.has(next)){returns++;eligibleDays++;}
-      else if(player.exportDay>next)eligibleDays++;
+      if(days.has(next)){returns++;eligibleDays++;}
+      else if(observed.day>next)eligibleDays++;
       else dayPending++;
     }
   }
@@ -168,6 +223,7 @@ function summarize(samples){
     '第 3 局起主动收箭 '+rate(active,active+passive)+' · 另有系统收箭 '+system+' 次（主动指可续跳、可继续去程或被夹持时手动召回）',
     '战败后 30 秒内重开 '+rate(restarts,losses)+' · 观察未满 30 秒 '+restartPending+' 趟',
     '次日回访 '+rate(returns,eligibleDays)+' · 观察未满次日 '+dayPending+' 人',
+    '观察截止 · '+[...players.values()].filter(p=>p.activity.observed.extended).length+' 人按收集截止时间延长观察，其余截至本机导出',
     '抵达外环首领前见过传说 '+rate(gold,bossArrivals),
     '双频可选时选取 '+rate(dualPicked,dualAvailable)+' · 威胁可避开时进入 '+rate(threatTaken,threatOffered),
     ...doorReport(players)].join('\n');
@@ -184,6 +240,10 @@ function parseSample(s){
   const count=n=>Number.isSafeInteger(n) && n>=0;
   const validBuild=b=>typeof b==='string' && /^[A-Za-z0-9._-]{1,64}$/.test(b);
   const rowBuild=r=>r.build==null || validBuild(r.build);
+  const purchase=p=>p && ['商店','隐藏商人','整备','事件','舱室奖励'].includes(p.source) &&
+    ['购买模块','传说专柜','修理包','重新进货','精炼','拆卸','预购航标','截获航标','乘客日志','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'].includes(p.kind) &&
+    count(p.amount) && p.amount>0 && count(p.balance) &&
+    (p.module===undefined || (typeof p.module==='string' && p.module.length>0 && p.module.length<=64));
   function validRecallWindows(w){
     if(!w || ![w.sector,w.room].every(name=>typeof name==='string' && name.length>0 && name.length<=64) ||
       !count(w.layer) || w.layer<1 || !count(w.casts))return false;
@@ -198,13 +258,15 @@ function parseSample(s){
       tide.hit<=tide.taken && tide.taken<=tide.offered && tide.offered<=w.casts);
   }
   const door=d=>d && typeof d.sector==='string' && count(d.layer) && count(d.hp) && Array.isArray(d.options) &&
-    d.options.length>=1 && d.options.length<=2 && d.options.every(o=>o && typeof o.kind==='string' && (o.threat===null || typeof o.threat==='string')) &&
+    d.options.length>=1 && d.options.length<=3 && d.options.every(o=>o && typeof o.kind==='string' && (o.threat===null || typeof o.threat==='string')) &&
     (d.chosen===null || (count(d.chosen) && d.chosen<d.options.length)) &&
     (d.entryCrystals===undefined || count(d.entryCrystals)) &&
     (d.room===undefined || (d.chosen!==null && typeof d.room==='string' && d.room.length>0 && d.room.length<=64)) &&
     (d.bossBuild===undefined || (d.options[d.chosen]?.kind==='首领' && Array.isArray(d.bossBuild) && d.bossBuild.length<=60 &&
       d.bossBuild.every(name=>typeof name==='string' && name.length>0 && name.length<=64))) &&
     (d.shopAffordable===undefined || (d.chosen!==null && typeof d.shopAffordable==='boolean')) &&
+    (d.purchases===undefined || (Array.isArray(d.purchases) && (!d.purchases.length || d.chosen!==null) && d.purchases.every(purchase))) &&
+    (d.purchasesPartial===undefined || (d.purchasesPartial===true && Array.isArray(d.purchases))) &&
     (d.battle?.bossMechanic===undefined || (d.battle.bossMechanic && [d.battle.bossMechanic.name,d.battle.bossMechanic.action].every(s=>typeof s==='string' && s.length>0 && s.length<=32) && count(d.battle.bossMechanic.count))) &&
     (d.recallWindows===undefined || validRecallWindows(d.recallWindows)) &&
     (d.battle===null || (d.battle && typeof d.battle.won==='boolean' && count(d.battle.hurt) && Number.isFinite(d.battle.seconds) && d.battle.seconds>=0 && typeof d.battle.reward==='string')) &&
@@ -217,9 +279,12 @@ function parseSample(s){
     validBuild(s.build) && Array.isArray(s.visits) && s.visits.every(v=>v && rowBuild(v) && day(v.day)) &&
     Array.isArray(s.doorAnswers) && s.doorAnswers.every(a=>a && validBuild(a.build) && typeof a.text==='string' && a.text.length<=300);
   if(!visitData || typeof s.playerId!=='string' || !s.playerId || !time(s.exportedAt) ||
+    (s.collectedAt!==undefined && !time(s.collectedAt)) ||
+    (s.utcOffsetMinutes!==undefined && (!Number.isInteger(s.utcOffsetMinutes) || Math.abs(s.utcOffsetMinutes)>840)) ||
     !day(s.exportDay) || !Array.isArray(s.training) ||
     !s.training.every(t=>attempt(t) && rowBuild(t) && typeof t.practice==='boolean' && (t.endedAt===null?t.result===null:['completed','skipped'].includes(t.result))) ||
     !Array.isArray(s.runs) || !s.runs.every(r=>attempt(r) && rowBuild(r) && (r.endedAt===null?r.won===null:typeof r.won==='boolean') &&
+      (r.bossRulesVersion===undefined || count(r.bossRulesVersion)) &&
       (r.doors===undefined || (Array.isArray(r.doors) && r.doors.length<=25 && r.doors.every(door) && typeof r.doorsPartial==='boolean')) &&
       r.recalls && ['active','passive','system'].every(k=>count(r.recalls[k])) && (r.choices===undefined || choices(r.choices)))){
     throw Error('文件格式不符合随机试玩导出格式');
@@ -229,10 +294,10 @@ function parseSample(s){
   const groups=new Map();
   function group(build){
     build??=null;
-    if(!groups.has(build))groups.set(build,{build,playerId:s.playerId,exportedAt:s.exportedAt,exportDay:s.exportDay,days:[],runs:[],training:[]});
+    if(!groups.has(build))groups.set(build,{build,playerId:s.playerId,exportedAt:s.exportedAt,exportDay:s.exportDay,
+      collectedAt:s.collectedAt,utcOffsetMinutes:s.utcOffsetMinutes,days:[],runs:[],training:[]});
     return groups.get(build);
   }
-  group(s.build);
   for(const v of s.visits)group(v.build).days.push(v.day);
   for(const kind of ['training','runs'])for(const row of s[kind])group(row.build)[kind].push(row);
   for(const a of s.doorAnswers)group(a.build).answer=a.text;
@@ -242,6 +307,18 @@ function parseSample(s){
 if(require.main===module){
   const inputs=process.argv.slice(2);
   try{
+    const now=Date.now();
+    let asOf;
+    const position=inputs.indexOf('--as-of');
+    if(position!==-1){
+      const [,value]=inputs.splice(position,2);
+      if(value==='now')asOf={time:now};
+      else{
+        const match=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|([+-])(\d{2}):(\d{2}))$/.exec(value);
+        if(!match || !Number.isFinite(Date.parse(value)))throw Error('--as-of 需要 now 或带时区的时间，例如 2026-12-12T18:00:00+08:00');
+        asOf={time:Date.parse(value),offset:match[1]?(match[1]==='-'?-1:1)*(Number(match[2])*60+Number(match[3])):0};
+      }
+    }
     const files=inputs.flatMap(item=>fs.statSync(item).isDirectory()
       ?fs.readdirSync(item,{withFileTypes:true}).filter(e=>e.isFile() && e.name.endsWith('.json')).map(e=>path.join(item,e.name))
       :[item]);
@@ -254,7 +331,8 @@ if(require.main===module){
       if(!builds.has(sample.build))builds.set(sample.build,[]);
       builds.get(sample.build).push(sample);
     }
-    console.log([...builds].map(([build,cohort])=>'试玩版本 '+(build??'未标版本')+'\n'+summarize(cohort)).join('\n\n'));
+    const activity=playerActivity(samples,asOf,now);
+    console.log([...builds].map(([build,cohort])=>'试玩版本 '+(build??'未标版本')+'\n'+summarize(cohort,activity)).join('\n\n'));
   }catch(error){console.error(error.message);process.exitCode=1;}
 }
 module.exports={parseSample};

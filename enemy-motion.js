@@ -103,6 +103,93 @@ function drawFiringPorts(e,pose,now){
   }
   ctx.restore();
 }
+// Back-mounted parts sit under the original limb layers. Keep the sweep of
+// each nozzle within the existing silhouette and the aiming ring.
+function drawDrive(e,pose,size){
+  const dim=quietEnemyMotion.matches || !preferences.effects;
+  const power=dim?0:.035*(1+pose.idle)+.04*Math.abs(pose.step);
+  const hot=e.hp<e.maxHp/2?'#ff8c62':'#ffcd8c';
+  ctx.save();ctx.translate(snap(e.x),snap(e.y));
+  if(e.type===3)ctx.rotate(Math.round(e.angle*16/Math.PI)*Math.PI/16);
+  if([0,1,4].includes(e.type) && Math.cos(e.angle)<0)ctx.scale(-1,1);
+  ctx.scale(size,size);
+  if(e.type===0 || e.type===3){
+    const bee=e.type===0,x=bee?-.22:-.32;
+    for(const side of [-1,1]){
+      const y=side*(bee?.058:.12);
+      const len=.11+power+(pose.dash && !dim?.16:0);
+      pixelLine(x+.09,y,x-.08,y,'#312440',5);
+      pixelLine(x+.05,y-.02,x-.06,y-.02,'#b38792',2);
+      pixelLine(x-.08,y,x-len,y,hot,3);
+      pixelLine(x-.08,y,x-len*.8,y,'#fff4c6',1);
+    }
+  }else if(e.type===1 || e.type===4){
+    const gait=pose.step*.028;
+    pixelLine(-.1,-.07+gait,-.23,-.31+gait,'#53405c',4);
+    pixelLine(-.23,-.23+gait,-.23,-.38+gait,'#ad95a0',1);
+    pixelLine(-.23,-.38+gait,-.23,-.39+gait,hot,2);
+  }else for(const side of [-1,1]){
+    if(e.type===2){
+      const y=.24+.055*pose.kick;
+      pixelLine(side*.18,.05,side*.41,y,'#312442',5);
+      pixelLine(side*.2,.04,side*.4,y-.02,'#ab899e',2);
+      pixelLine(side*.36,y,side*.45,y,'#ebad6f',3);
+    }else{
+      const x=side*.26;
+      pixelLine(x,.15,x,.32+power,'#7b669a',4);
+      pixelLine(x,.2,x,.31+power,'#9bffe9',2);
+    }
+  }
+  ctx.restore();
+}
+const plateLights={加固:'#ffcf89',迅捷:'#fc8d73',召集:'#ffe9a4',共鸣:'#91eaff',静默:'#d7bcff'};
+const mountSockets=[[.17,-.055],[.23,-.15],[.22,-.04],[.13,-.14],[.22,-.14],[.22,-.01]];
+const mountSheets=new Map();
+function elitePlate(affix){
+  if(mountSheets.has(affix))return mountSheets.get(affix);
+  const plate=document.createElement('canvas');plate.width=14;plate.height=12;
+  const g=plate.getContext('2d'),colors=['','#1c142e','#4d3655','#84617c','#cb9072','#ffdc96',plateLights[affix]];
+  const rows=['...1111111','..155444431','..1444333341','.132221122341','1334642345241',
+    '12234323222341','12222221266341','11211121266341','..121.13222341','..111..154441','........13221','.........111'];
+  rows.forEach((row,y)=>[...row].forEach((id,x)=>{
+    if(id!=='.'){g.fillStyle=colors[id];g.fillRect(x,y,1,1);}
+  }));
+  mountSheets.set(affix,plate);return plate;
+}
+function drawEliteMount(e,pose,size){
+  const [x,y]=mountSockets[e.type]??[.22,-.16],plate=elitePlate(e.elite);
+  ctx.save();ctx.translate(snap(e.x),snap(e.y));
+  if(e.type===3)ctx.rotate(Math.round(e.angle*16/Math.PI)*Math.PI/16);
+  ctx.imageSmoothingEnabled=false;
+  for(const side of [-1,1]){
+    ctx.save();ctx.scale(side,1);
+    const jointX=snap(size*x),jointY=snap(size*(y-pose.load*.035+side*.02*pose.step));
+    pixelLine(size*.09,0,jointX+.08,jointY,'#291d39',5);
+    pixelLine(size*.09,0,jointX+.08,jointY,'#977490',2);
+    ctx.translate(jointX,jointY);
+    if(e.elite==='迅捷')ctx.rotate(-.32);
+    ctx.drawImage(plate,0,-6/pixelsPerUnit,14/pixelsPerUnit,12/pixelsPerUnit);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+const scarSites=[[-.08,.04],[-.19,-.10],[.24,.27],[.11,0],[-.15,-.12],[.17,.05]];
+function drawHullWear(e,pose,size,now){
+  if(e.hp<=0 || e.hp>e.maxHp*.5 || pose.death)return;
+  ctx.save();ctx.translate(snap(e.x),snap(e.y));
+  if(e.type===3)ctx.rotate(Math.round(e.angle*16/Math.PI)*Math.PI/16);
+  if([0,1,4].includes(e.type) && Math.cos(e.angle)<0)ctx.scale(-1,1);
+  const [x,y]=scarSites[e.type]??[0,0],light=e.flashUntil>now?'#fff8c4':'#ff9264';
+  ctx.translate(snap(size*x),snap(size*y));
+  pixelLine(-.08,-.12,.025,-.015,'#25162e',2);
+  pixelLine(.025,-.015,-.04,.03,'#25162e',2);
+  pixelLine(-.04,.03,.03,.09,light,1);
+  if(preferences.effects===2 && !quietEnemyMotion.matches){
+    const u=((now-e.spawn+e.x*.3)%1+1)%1;
+    if(u<.32)pixelLine(-.08-u*.3,-.11-u*.45,-.10-u*.3,-.13-u*.45,light,2);
+  }
+  ctx.restore();
+}
 function drawEliteMotion(e,pose,now){
   const {x,y}=e,r=Math.min(.80,enemySize(e)*.30);
   if(e.elite==='加固'){

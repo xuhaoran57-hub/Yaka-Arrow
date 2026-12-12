@@ -1,6 +1,20 @@
 async function runEnemyMotionRegressions(){
-  await actors.decode();
+  await Promise.all([actors,hullArt,partArt].map(image=>image.decode()));
   function check(ok,label){if(!ok)throw Error(label);}
+  check(hullArt.naturalWidth===384 && hullArt.naturalHeight===612 && hullRigs.length===rotationBosses.length,'首领图集与关卡匹配');
+  check(partArt.naturalWidth===320 && partArt.naturalHeight===240,'机关图集完整');
+  // Canvas readback is unavailable in some browsers when opening an offline file.
+  function checkTiles(sheet,columns,rows,label){
+    if(location.protocol==='file:')return;
+    const w=sheet.width/columns,h=sheet.height/rows,g=sheet.getContext('2d');
+    for(let i=0;i<columns*rows;i++){
+      const pixels=g.getImageData(i%columns*w,Math.floor(i/columns)*h,w,h).data;
+      let solid=0,empty=0;
+      for(let a=3;a<pixels.length;a+=4){if(pixels[a]>190)solid++;if(pixels[a]===0)empty++;}
+      check(solid>40 && empty>w*h*.1,label+' 透明图块 '+i);
+    }
+  }
+  for(const flash of [false,true])checkTiles(bossPartSheet(flash),4,3,'机关');
   // Record the drawn geometry, including each joint's transform. This also works from file://.
   function drawing(enemy){
     const calls=[],image=ctx.drawImage,rect=ctx.fillRect;
@@ -64,15 +78,61 @@ async function runEnemyMotionRegressions(){
   const focus=drawing(mirrorUnit);t=mirrorUnit.replay.start-.03;
   check(drawing(mirrorUnit)!==focus,'镜像机回放前收拢透镜');t+=.04;stepMirrorMachine(mirrorUnit,simulationStep);
   check(mirrorUnit.firedAt===t,'回放光束开始时透镜弹开');
+  // Display real renderer samples at 2x for a visual check of tiny silhouettes.
+  const preview=bossSurface(576,336),g=preview.getContext('2d');
+  preview.style.cssText='width:min(100%,1152px);image-rendering:pixelated';
+  preview.setAttribute('aria-label','普通、精英、半血受损与首领解体对照');
+  document.querySelector('#results').after(preview);
+  function clear(){
+    ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#1c1834';ctx.fillRect(0,0,576,360);screenAxes();
+  }
+  clear();
+  for(let type=0;type<6;type++){
+    const unit={type,x:1.4+type*2.64,y:1.14,angle:0,hp:10,maxHp:10,spawn:0};
+    const clean=drawing(unit);
+    for(const affix of eliteAffixes){
+      const elite={...unit,elite:affix,ward:1,summonAt:t+1};
+      const before=JSON.stringify(elite);
+      check(clean!==drawing(elite) && before===JSON.stringify(elite),'精英装甲与状态隔离 '+type+' / '+affix);
+    }
+    const hurt={...unit,hp:4};
+    check(clean!==drawing(hurt),'受损外观 '+type);
+  }
+  clear();
+  for(let type=0;type<6;type++){
+    const unit={type,x:1.4+type*2.64,y:1.12,angle:0,hp:10,maxHp:10,spawn:0};
+    drawEnemy(unit);drawEnemy({...unit,y:3.13,elite:eliteAffixes[type%5],ward:1,summonAt:t+.3});
+    drawEnemy({...unit,y:5.12,hp:4});
+  }
+  g.drawImage(playCanvas,0,0,576,216,0,0,576,216);
+  function breakup(unit,display=false){
+    const state=JSON.stringify(unit);
+    for(const [i,progress] of [.09,.32,.54,.72].entries()){
+      clear();drawHullBreakup(unit,progress);
+      check(ctx.getTransform().a===pixelsPerUnit && ctx.globalAlpha===1,'绘制环境还原');
+      if(display)g.drawImage(playCanvas,unit.x*36-108,unit.y*36-70,216,180,i*144,216,144,120);
+    }
+    check(state===JSON.stringify(unit),'解体不写入战斗数据');
+  }
+  for(const type of [6,8,carrierType,regentType])breakup({type,x:8,y:4,hp:0,maxHp:60,boss:true,phase:2,angle:0,spawn:0});
   for(let room=firstRotationRoom;room<firstRotationRoom+rotationBosses.length;room++){
     es=[];sector=Math.floor((room-firstRotationRoom)/2);t=0;setupRotationBoss(room);
+    const index=room-firstRotationRoom,normal=bossHullSheet(index),lit=bossHullSheet(index,true);
+    check(normal!==lit && normal===bossHullSheet(index) && lit===bossHullSheet(index,true),'首领图层与闪白缓存');
+    for(const sheet of [normal,lit])checkTiles(sheet,3,1,labels[boss.type]);
+    const portrait=bossSurface(80,44);
+    paintBossPortrait(portrait.getContext('2d'),room,sector);checkTiles(portrait,1,1,'首领头像');
     t=boss.spawn;stepRotationBoss(boss,simulationStep);
     const rest=drawing(boss);
     const sampleAt=boss.type===scribeBoss?4.78:1.42;
     while(t<boss.spawn+sampleAt){t+=simulationStep;stepRotationBoss(boss,simulationStep);}
     const state=JSON.stringify(es),aim=drawing(boss);
-    for(const part of es.filter(e=>e.part && e.hp>0))drawing(part);
+    for(const part of es.filter(e=>e.part)){
+      check(Number.isInteger(partTiles[part.part]) && partTiles[part.part]<12,'机关图块 '+part.part);
+      drawing(part);
+    }
     check(rest!==aim && state===JSON.stringify(es),'首领和机关随招式变化，绘制不推进战斗 '+labels[boss.type]);
+    breakup({...boss,x:8,y:4,hp:0},room===firstRotationRoom);
   }
-  return '通过 · 敌人蓄力、出招、截频、步态、八套首领机关与动作续档';
+  return '通过 · 六种普通敌人、五种精英装甲、十二位首领解体、蓄力、出招、截频、步态、机关和续档';
 }

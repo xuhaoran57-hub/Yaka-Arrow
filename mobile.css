@@ -10,8 +10,9 @@ body[data-input="touch"] {
   &[data-phase="menu"] #game-screen { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
   .console, &[data-scene="hub"] .console, &[data-training] .console {
     --hud-height: clamp(44px,9cqh,60px);
-    --stick-size: clamp(80px,26cqh,132px);
+    --stick-size: clamp(68px,calc(clamp(80px,26cqh,132px) * var(--stick-scale,1)),min(34cqh,165px));
     --stick-left: calc(var(--safe-left) + clamp(12px,3cqw,36px));
+    --stick-right: calc(var(--safe-right) + clamp(12px,3cqw,36px));
     --stick-bottom: calc(var(--safe-bottom) + clamp(12px,4cqh,26px));
     grid-template-rows: calc(var(--safe-top) + var(--hud-height)) minmax(0,1fr); width: 100%;
   }
@@ -42,6 +43,10 @@ body[data-input="touch"] {
     margin: 0 max(8px,var(--safe-right)) max(5px,var(--safe-bottom)) calc(var(--stick-left) + var(--stick-size) + 8px);
     padding: 3px 8px; border: 1px solid #655b7e; background: #171428de; pointer-events: none;
   }
+  #training-prompt { font-size: 14px; line-height: 1.45; }
+  &[data-stick="right"] #training-guide, &[data-stick="right"][data-scene] #navigation-hint {
+    margin-left:max(8px,var(--safe-left)); margin-right:calc(var(--stick-right) + var(--stick-size) + 8px);
+  }
   #training-skip { min-height: 36px; pointer-events: auto; }
   #navigation-hint { font-size: 12px; line-height: 1.35; text-align: center; }
   &[data-scene="battle"] #navigation-hint { font-size: 14px; }
@@ -67,10 +72,12 @@ body[data-input="touch"] {
   }
   &:is([data-phase="play"],[data-phase="hub"]) #stick {
     display: block; position: absolute; z-index: 3; left: var(--stick-left); bottom: var(--stick-bottom);
+    opacity:var(--stick-opacity,1);
     width: var(--stick-size); aspect-ratio: 1; border-radius: 50%; border: 2px solid #cccee59c;
     background: radial-gradient(circle,#28294233 47%,#58557580 48% 50%,#25233f80 51%);
     box-shadow: inset 0 0 0 3px #17152965, 0 2px 5px #100e215c; -webkit-tap-highlight-color: transparent;
   }
+  &[data-stick="right"]:is([data-phase="play"],[data-phase="hub"]) #stick { left:auto; right:var(--stick-right); }
   #stick::before {
     content: ""; position: absolute; inset: 7%; pointer-events: none; color: #e3e4f3bc;
     background: conic-gradient(from 135deg at 50% 0,currentColor 90deg,transparent 0) top / 12px 6px,

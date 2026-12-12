@@ -181,6 +181,8 @@ body[data-scene="battle"] #navigation-hint {
 #frequency[data-high="true"] { border-color: #ffd574; color: #ffe5a2; }
 .deck-readouts button { pointer-events: auto; background: #28213d; color: #ffe3a9; border: 1px solid #b69960; padding: 4px clamp(5px,1cqw,12px); min-height: 34px; font: 700 14px var(--body-type); }
 .deck-readouts:has(#tuning-open:not([hidden])) { align-items: center; }
+.deck-readouts .facility-new { color: #a1ffe2; border-color: #78d8c9; }
+.facility-new::after { content: ' ✦'; color: #ffe2a0; }
 #threat-chip, .door-threat { color: #ffcf97; background: #302139; border: 1px solid #ab846d; }
 .door-threat { position: absolute; right: 0; bottom: 1%; padding: 0 .25em; font-size: 14px; }
 #sector-intel { display: flex; align-items: center; gap: .45em; width: max-content; max-width: 65%; padding: 2px 8px; color: #eee4cf; background: #181526ee; border: 1px solid #88789a; font-weight: 650; font-size: clamp(11px,1.1cqw,15px); pointer-events: none; }
@@ -194,6 +196,8 @@ body[data-phase="smith"] #panel { width: min(740px,calc(100% - 18px)); max-heigh
 body[data-phase="smith"] .panel-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
 body[data-phase="smith"] .action span { display: block; font-size: .9em; }
 @container (min-width: 620px) {
+  body[data-phase="mirror"] #panel { width: min(820px,calc(100% - 18px)); max-height: calc(100% - 14px); }
+  body[data-phase="mirror"] #panel:not(:has(.silence-settings)) .panel-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
   body[data-phase="wardrobe"] #panel { width: min(740px,calc(100% - 18px)); }
   body[data-phase="wardrobe"] .panel-actions { grid-template-columns: repeat(3,minmax(0,1fr)); }
   body[data-phase="wardrobe"] .action:last-child { grid-column: 1 / -1; }
@@ -206,7 +210,15 @@ body[data-phase="tuning"] .module-card small, body[data-phase="tuning"] .module-
 body[data-phase="tuning"] .module-card canvas { align-self: center; height: 14px; }
 body[data-phase="tuning"] #panel .action:not(.module-card) { grid-column: auto; align-self: end; text-align: center; }
 body[data-phase="tuning"] .module-card:disabled, body[data-phase="smith"] .action:disabled { opacity: .78; }
-.tuning-price { margin-top: auto; color: #ffe2a0; }
+body[data-phase="mirror"] .action span { display: block; text-wrap: pretty; font-size: .9em; }
+body[data-phase="mirror"] .action:disabled { opacity: .75; }
+.module-card .tuning-price { margin-top: auto; color: #ffe2a0; font-size: clamp(13px,1.05cqw,16px); }
+body[data-phase="tuning"] .module-card span { font-size: clamp(13px,1.05cqw,16px); }
+@container (max-height: 500px) {
+  body[data-phase="mirror"] #panel { padding: 9px 12px; }
+  body[data-phase="mirror"] .panel-actions { gap: 5px; margin-top: 6px; }
+  body[data-phase="mirror"] .action { padding: 5px 10px; line-height: 1.28; }
+}
 body:is([data-phase="tuning"],[data-phase="smith"],[data-phase="mirror"],[data-phase="wardrobe"],[data-phase="settling"]) .utility { display: none; }
 .cast-key {
   position: absolute; right: 7.7%; bottom: 11.2%; display: flex; align-items: center; gap: .55em;

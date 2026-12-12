@@ -25,9 +25,11 @@ function createCollector({dir,maxBytes=1<<20,maxPlayers=1000,perWindow=600,windo
   function store(sample){
     const file=path.join(dir,sample.playerId+'.json');
     let previous=null;
-    try{previous=JSON.parse(fs.readFileSync(file,'utf8')).exportedAt;}catch{}
+    try{previous=JSON.parse(fs.readFileSync(file,'utf8'));}catch{}
     // A closing tab can deliver an older copy late. The newest cumulative export wins.
-    if(previous!==null && previous>sample.exportedAt)return 200;
+    if(previous?.exportedAt>sample.exportedAt)return 200;
+    // A replay of the same snapshot cannot restart the observation window.
+    if(previous?.exportedAt===sample.exportedAt && previous.collectedAt!=null)sample.collectedAt=previous.collectedAt;
     if(previous===null && fs.readdirSync(dir).filter(name=>name.endsWith('.json')).length>=maxPlayers)return 507;
     fs.writeFileSync(file+'.tmp',JSON.stringify(sample,null,2));
     fs.renameSync(file+'.tmp',file);
@@ -55,6 +57,8 @@ function createCollector({dir,maxBytes=1<<20,maxPlayers=1000,perWindow=600,windo
       try{
         sample=JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if(sample?.format!=='whistle-arrow-random-v2' || !playerPattern.test(sample.playerId))throw Error('format');
+        // Mark server-observed snapshots independently of the device clock.
+        sample.collectedAt=Date.now();
         parseSample(sample);
       }catch{return reply(400);}
       try{reply(store(sample));}

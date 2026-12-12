@@ -11,7 +11,7 @@ function showArrowForms(){
     },{disabled:!known || voyageForm===i}];
   });
   actions.push(['返回箭匠',()=>showSmith()]);
-  panel(type+'箭 · 选择本航次的形态',actions);
+  panel(type+'箭 · 选择本航次的形态。'+masteryLabel(type,true),actions);
 }
 
 function showSilenceSettings(){
@@ -38,13 +38,18 @@ function showSilenceSettings(){
   instruments.panel.querySelector('.panel-copy').after(group);select.focus({preventScroll:true});
 }
 
+function unclaimedAchievements(wallet){
+  return Object.keys(achievements).filter(id=>archiveFacts.has('achievement/'+id) && !wallet.claimed?.includes(id));
+}
+const achievementPayout=ids=>ids.reduce((sum,id)=>sum+achievements[id][2],0);
 function claimAchievement(id){
-  if(!archiveEnabled || !Object.hasOwn(achievements,id) || !archiveFacts.has('achievement/'+id))return;
+  if(!archiveEnabled)return;
   withEchoLock(()=>{
     const wallet=readMeta()??meta,claimed=wallet.claimed??[];
+    const pending=unclaimedAchievements(wallet).filter(key=>id==='all' || key===id);
     let message='该成就的残响已领取。';
-    if(!claimed.includes(id)){
-      const amount=achievements[id][2],next={...wallet,echoes:wallet.echoes+amount,claimed:[...claimed,id]};
+    if(pending.length){
+      const amount=achievementPayout(pending),next={...wallet,echoes:wallet.echoes+amount,claimed:[...claimed,...pending]};
       try{
         localStorage.setItem(metaKey,JSON.stringify(next));Object.assign(meta,next);
         message='领取 '+amount+' 残响，当前余额 '+next.echoes+'。';sound.play('coin');
@@ -58,10 +63,15 @@ function archiveRow(host,title,text){
   row.className='archive-row';name.textContent=title;copy.textContent=text;row.append(name,copy);host.append(row);return row;
 }
 function renderAchievements(){
-  const host=document.getElementById('archive-achievements'),claimed=(readMeta()??meta).claimed??[];
+  const host=document.getElementById('archive-achievements'),wallet=readMeta()??meta,claimed=wallet.claimed??[];
+  const pending=unclaimedAchievements(wallet),all=document.getElementById('claim-all');
+  all.hidden=!pending.length;
+  all.textContent='全部领取 · '+achievementPayout(pending)+' 残响';
+  all.onclick=()=>claimAchievement('all');
   host.replaceChildren();
   let count=0;
-  for(const [id,[name,rule,amount]] of Object.entries(achievements)){
+  const order=id=>pending.includes(id)?0:claimed.includes(id)?2:1;
+  for(const [id,[name,rule,amount]] of Object.entries(achievements).sort(([a],[b])=>order(a)-order(b))){
     const earned=archiveFacts.has('achievement/'+id) || claimed.includes(id);
     if(earned)count++;
     const row=archiveRow(host,name,rule+'　'+amount+' 残响');
@@ -72,19 +82,52 @@ function renderAchievements(){
       const state=document.createElement('small');state.textContent=claimed.includes(id)?'已领取':'未达成';row.append(state);
     }
   }
-  document.getElementById('achievement-count').textContent='成就 · '+count+' / '+Object.keys(achievements).length;
+  document.getElementById('achievement-count').textContent='成就 · '+count+' / '+Object.keys(achievements).length+(pending.length?'　'+pending.length+' 项可领取':'');
 }
 function recoverJournalArchive(entries){
   recoverArchive(null,[],knowsSilentArrow()?4:knowsHeavyArrow()?2:knowsTwinArrow()?1:0);
   for(const entry of entries){
     if(entry.comparison || !entry.trails.length)continue;
-    const s=entry.trails.length-1,map=generateChart(entry.seed,s,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster);
+    const s=entry.trails.length-1,map=generateChart(entry.seed,s,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
     if(entry.trails[2]?.length)discover('arrival/core');
     const cleared=s+Number(entry.won && map.boss!=null && entry.trails[s].at(-1)===map.boss);
-    recoverArchive(entry.arrow,entry.owned,cleared,entry.logs,entry.silenceLevel??0);
+    recoverArchive(entry.arrow,entry.owned,cleared,entry.logs,entry.silenceLevel??0,entry.bossRoster);
     if(entry.stats?.longest>=12)discover('achievement/chain');
     if(cleared && entry.stats?.partial===false && entry.stats.hurt===0)discover('achievement/clean');
   }
+}
+function createModuleFilters(list,refresh){
+  document.getElementById('codex-filters')?.remove();
+  const box=document.createElement('div');box.id='codex-filters';
+  const fields={};
+  function field(key,label,options){
+    const input=document.createElement('select');
+    input.setAttribute('aria-label',label);input.id='codex-'+key;
+    input.add(new Option('全部'+label,''));
+    for(const [value,text] of Object.entries(options))input.add(new Option(text,value));
+    input.onchange=refresh;box.append(input);fields[key]=input;
+  }
+  field('quality','品质',qualityNames);
+  field('band','频段',{'0':'跃频','3':'标频','6':'截频',none:'无频段'});
+  field('arrow','箭型',{shared:'通用',...Object.fromEntries(Object.keys(arrowTypes).map(name=>[name,name+'箭专属']))});
+  field('state','解锁状态',{seen:'已收录',unknown:'未收录',unlocked:'已解锁',locked:'尚未解锁'});
+  const reset=document.createElement('button');reset.type='button';reset.className='menu-back';reset.textContent='清除筛选';
+  reset.onclick=()=>{for(const input of Object.values(fields))input.value='';refresh();};
+  box.append(reset);list.before(box);
+  const wallet=readMeta()??meta;
+  const arrowReady={标准:true,双生:knowsTwinArrow(),重鸣:knowsHeavyArrow(),共振:catchProgress().total>=100,静默:knowsSilentArrow()};
+  function unlocked(card){
+    return (!card.arrow || arrowReady[card.arrow]) && (!tuningIds.includes(card.id) || wallet.unlocked.includes(card.id));
+  }
+  function matches(card){
+    const {quality,arrow,band,state}=fields,known=archiveFacts.has('module/'+card.id);
+    if(quality.value && quality.value!==card.quality)return false;
+    if(arrow.value && arrow.value!==(card.arrow??'shared'))return false;
+    if(band.value && (band.value==='none'?card.roots.length:!card.roots.includes(Number(band.value))))return false;
+    if(state.value==='seen' || state.value==='unknown')return known===(state.value==='seen');
+    return !state.value || unlocked(card)===(state.value==='unlocked');
+  }
+  return {box,matches,unlocked};
 }
 function renderArchive(entries){
   const host=document.getElementById('journal-archive');host.hidden=!archiveEnabled;
@@ -92,7 +135,8 @@ function renderArchive(entries){
   retryDiscoveries();recoverJournalArchive(entries);
   const stories=[...sectorStories.map((row,i)=>['sector/'+i,...row]),
     ...Object.entries(arrowStories).map(([arrow,row])=>['memory/'+arrow,...row]),
-    ...loreLines.map((line,i)=>['passenger/'+i,'乘客的录音 · '+(i+1),line.replace(/^日志：/,'')]),['ending',...trueEnding]];
+    ...loreLines.map((line,i)=>['passenger/'+i,'乘客的录音 · '+(i+1),line.replace(/^日志：/,'')]),['ending',...trueEnding],
+    ...Object.entries(silenceLetters).map(([level,row])=>['letter/'+level,...row])];
   const storyHost=document.getElementById('archive-stories');storyHost.replaceChildren();
   const known=stories.filter(([id])=>archiveFacts.has(id));
   document.getElementById('story-count').textContent='航站拾遗 · '+known.length+' / '+stories.length;
@@ -102,12 +146,35 @@ function renderArchive(entries){
     module:moduleCatalog.map(c=>['module/'+c.id,c.name,qualityNames[c.quality]+' · '+(journalAtBase?moduleDescription(c):c.description)]),
     arrow:Object.entries(arrowTypes).map(([name,a])=>{
       const forms=arrowForms[name].filter((f,i)=>i && knowsArrowForm(name,i)).map(f=>f.name);
-      return ['arrow/'+name,name+'箭',a.description+(forms.length?' 已开放形态：'+forms.join('、')+'。':'')];
+      return ['arrow/'+name,name+'箭',a.description+(forms.length?' 已开放形态为'+forms.join('、')+'。':'')+' '+masteryLabel(name,true)];
     }),
     phase:phaseNotes.flatMap((notes,s)=>notes.map((note,i)=>['phase/'+s+'/'+(i+1),sectorPlans[s].bossName+' · 第 '+(i+1)+' 阶段',note])).concat(rotationBosses.flatMap((spec,j)=>spec.notes.map((note,i)=>['boss-phase/'+(firstRotationType+j)+'/'+(i+1),spec.name+' · 第 '+(i+1)+' 阶段',note])))
   };
   const select=document.getElementById('codex-kind'),list=document.getElementById('archive-codex');
+  const filters=createModuleFilters(list,()=>select.onchange());
   select.onchange=()=>{
+    const isModule=select.value==='module';filters.box.hidden=!isModule;
+    if(isModule){
+      const matching=moduleCatalog.filter(filters.matches);
+      const count=matching.filter(card=>archiveFacts.has('module/'+card.id)).length;
+      document.getElementById('codex-count').textContent='符合 '+matching.length+' 件 · 已收录 '+count;
+      list.replaceChildren();
+      const unseen=new Map();
+      for(const card of matching){
+        const [key,name,text]=codex.module[card.id],known=archiveFacts.has(key);
+        const detail=filters.unlocked(card)?'已解锁':card.arrow?'需解锁'+card.arrow+'箭':'调音台待解锁';
+        if(!known){
+          const group=detail==='已解锁'?'可在航程中发现':detail;
+          unseen.set(group,(unseen.get(group)??0)+1);
+          continue;
+        }
+        const row=archiveRow(list,name,text);
+        row.append(reportNode('small','',detail));
+      }
+      if(unseen.size)archiveRow(list,'尚未收录 '+(matching.length-count)+' 件',[...unseen].map(([key,n])=>key+' '+n+' 件').join(' · '));
+      if(!matching.length)list.append(reportNode('p','','没有符合条件的模块，请清除筛选后重试。'));
+      return;
+    }
     const rows=codex[select.value],seen=rows.filter(([id])=>archiveFacts.has(id));
     document.getElementById('codex-count').textContent='已收录 '+seen.length+' / '+rows.length;
     list.replaceChildren();for(const [,name,copy] of seen)archiveRow(list,name,copy);

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>哨箭 · 轮换首领动作预览</title>
+<link rel="icon" href="../favicon.ico">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#100e20;color:#fff0ce;font:15px/1.4 "Microsoft YaHei",sans-serif}
+  main{width:min(1120px,95%);margin:0 auto;padding:clamp(18px,4vh,42px) 0}
+  header,nav,figcaption,footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  header{margin-bottom:18px}
+  h1{font-size:clamp(23px,3.4vw,34px);margin:3px 0 0;letter-spacing:.08em}
+  a,small{font-weight:bold;letter-spacing:.1em;font-size:13px;color:#9dd9de}
+  a{text-decoration:none}
+  nav{gap:5px}
+  button{font:inherit;font-weight:bold;cursor:pointer;background:#211e39;border:1px solid #5c5579;color:#d4d4eb;padding:8px 16px;box-shadow:inset 0 -3px #151427}
+  button[aria-pressed=true]{background:#ffd485;border-color:#fff5bc;color:#231833;box-shadow:inset 0 -3px #c47c46}
+  button:hover,button:focus-visible{outline:2px solid #9ae8d7;outline-offset:1px}
+  #portraits{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  figure{margin:0;position:relative;background:radial-gradient(ellipse at center,#483962,#231e3c 80%);border:1px solid #564d79;box-shadow:inset 0 0 0 3px #1a162c,0 4px #090714}
+  figure::before{position:absolute;content:'';inset:10px;background:repeating-linear-gradient(#cdcaff08 0 1px,transparent 1px 4px);pointer-events:none}
+  figure small{position:absolute;top:10px;left:12px;color:#c4badb;font:600 12px monospace}
+  figcaption{position:relative;margin:0 6px 6px;padding:9px 10px;background:#19162d;border-top:1px solid #61557d;font-size:clamp(14px,1.5vw,18px);font-weight:700}
+  figcaption span{font-size:12px;color:#f2b770;letter-spacing:.15em}
+  canvas{image-rendering:pixelated;width:100%}
+  figure canvas{display:block;position:relative;max-width:288px;margin:auto}
+  footer{margin:22px 0 8px}
+  #parts{display:grid;grid-template-columns:repeat(12,1fr);align-items:center;justify-items:center;background:#1a172d;border-block:1px solid #433957;padding:8px}
+  #parts canvas{max-width:68px}
+  @media(max-width:820px){
+    #portraits{grid-template-columns:1fr 1fr;gap:9px}
+    #parts{grid-template-columns:repeat(6,1fr)}
+    button{font-size:13px;padding:7px 10px}
+    figcaption{padding:7px;gap:2px}
+  }
+</style>
+<main>
+  <header>
+    <div><a href="../index.html">哨箭 · 寂静轨道</a><h1>轮换首领</h1></div>
+    <nav aria-label="首领姿态">
+      <button data-pose="loop">动作循环</button><button data-pose="idle">待机</button>
+      <button data-pose="wind">蓄力</button><button data-pose="hit">受击</button><button data-pose="open">破绽</button>
+    </nav>
+  </header>
+  <p id="loading" role="status">正在载入首领图集…</p>
+  <section id="portraits" aria-label="首领机体"></section>
+  <footer><strong>战场机关</strong><small>12 种</small></footer>
+  <section id="parts" aria-label="机关图集"></section>
+</main>
+<canvas id="battlefield" hidden width="144" height="108"></canvas>
+<script src="../mirror-wall.js"></script>
+<script src="../illustrated.js"></script>
+<script src="../enemy-motion.js"></script>
+<script src="../atelier.js"></script>
+<script src="../bosses.js"></script>
+<script src="../boss-sprites.js"></script>
+<script src="../boss-art.js"></script>
+<script>
+  // An isolated pose viewer. Use the game's renderer without loading a profile or running combat.
+  const ctx=playCanvas.getContext('2d'),mirror=false,bossRulesVersion=1;
+  let es,t,boss,mode=quietEnemyMotion.matches?'idle':'loop',timer;
+  const beats=[3.72,1.6,7.46,5.7,4.95,1.52,5.05,2.6];
+  const cards=rotationBosses.map((spec,i)=>{
+    const card=document.createElement('figure'),canvas=bossSurface(144,108);
+    const number=document.createElement('small'),label=document.createElement('figcaption'),sector=document.createElement('span');
+    number.textContent='0'+(i+1);label.textContent=spec.name;
+    sector.textContent=['外环','船坞','内核','终局'][Math.floor(i/2)];
+    label.append(sector);card.append(number,canvas,label);document.querySelector('#portraits').append(card);
+    return canvas.getContext('2d');
+  });
+  function present(i,clock){
+    const spec=rotationBosses[i],u=mode==='loop'?clock%[6.6,3.8,8.4,7,7.2,6.5,9.2,4.95][i]:mode==='wind'?beats[i]:0;
+    t=u;
+    const [x,y]=spec.at;
+    boss={type:firstRotationType+i,x,y,rig:{start:0,round:0},spawn:0,hp:spec.hp,phase:1};
+    es=spec.parts.map(([part,x,y])=>({part,x,y,hp:1}));
+    if(mode==='wind'){boss.charge=true;boss.until=t+.05;}
+    if(mode==='hit')boss.flashUntil=t+.03;
+    if(mode==='open')boss.breach=t+1;
+    if(mode==='loop'){
+      if(boss.type===craneBoss)rigPart('hoist').x=3+10*ramp(u,0,6.6);
+      if(boss.type===tugBoss){rigPart('gun').firedAt=u<4.6?1.3:4.6;rigPart('hive').firedAt=2.3;}
+      if(boss.type===scribeBoss)boss.nextPath=true;
+      if(boss.type===trainBoss)boss.x=trainX(u);
+    }
+    arcadeView.left=72-Math.round(boss.x*pixelsPerUnit);arcadeView.top=54-Math.round(y*pixelsPerUnit);
+    ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,144,108);screenAxes();
+    dial(boss.x,y,1.25,mode==='open'?'#fb878a':'#63557c');
+    drawEnemy(boss);
+    const g=cards[i];g.clearRect(0,0,144,108);g.drawImage(playCanvas,0,0);
+  }
+  function showPose(next){
+    mode=next;clearInterval(timer);
+    for(const button of document.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.pose===mode));
+    const start=performance.now();
+    function paint(){
+      const age=(performance.now()-start)/1000;
+      for(let i=0;i<cards.length;i++)present(i,age);
+    }
+    paint();
+    if(mode==='loop')timer=setInterval(()=>{if(!document.hidden)paint();},1000/18);
+  }
+  Promise.all([hullArt.decode(),partArt.decode()]).then(()=>{
+    const names=['钳爪','背灯','滑车','吊钩','舷炮','蜂巢','卷盘','透镜','探针','供电车','受电臂','号角'];
+    names.forEach((name,i)=>{
+      const canvas=bossSurface(40,40);canvas.title=name;canvas.setAttribute('aria-label',name);
+      canvas.getContext('2d').drawImage(bossPartSheet(),i%4*40,Math.floor(i/4)*40,40,40,0,0,40,40);
+      document.querySelector('#parts').append(canvas);
+    });
+    for(const button of document.querySelectorAll('button'))button.onclick=()=>showPose(button.dataset.pose);
+    showPose(mode);document.querySelector('#loading').hidden=true;
+  }).catch(error=>{document.querySelector('#loading').textContent='预览加载失败 · '+error.message;});
+</script>
+</html>

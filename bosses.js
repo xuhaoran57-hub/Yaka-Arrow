@@ -101,7 +101,10 @@ function damageThroughHull(e,amount,kind,arrow){
   const rapid=t-(a.hullHitAt??-1)<=.2;
   a.hullStress=Math.min(armor.strength,stress+amount*(rapid?4:1));
   a.hullHitAt=t;
-  if(piercing>0 && !a.hullPierced){a.hullPierced=true;bossCue(e,'穿甲');}
+  if(piercing>0 && !a.hullPierced){
+    a.hullPierced=true;bossCue(e,kind==='return'?'回程穿甲':'穿甲');
+    arrowImpact(e,'armor',arrow);sound.play('armor');
+  }
   let weakPoint=0;
   if(e.type===regentType && ['hit','boost','split','return'].includes(kind))weakPoint=amount*.7*charge;
   if(e.type===6 && arrow.last===e && (kind==='hit' || kind==='boost'))weakPoint=amount*.4;

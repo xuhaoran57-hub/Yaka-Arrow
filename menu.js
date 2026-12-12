@@ -1,15 +1,15 @@
 const homeView=$('#menu-home'), slotView=$('#menu-slot'), optionsView=$('#menu-options');
 const journalView=$('#journal-view'),journalSelect=$('#journal-select');
-let fromPause=false,journalAtBase=false,slotAction='load',displayedSlot=null,replacementSeed,replacementDifficulty=0,replacementRotation=true,replacementBossRules=currentBossRules,replacementArrow='标准';
+let fromPause=false,journalAtBase=false,slotAction='load',displayedSlot=null,replacementSeed,replacementLaunch=[];
 const focusButton=button=>button?.focus({preventScroll:true});
 
 function displayMenu(view){
   phase='menu';document.body.dataset.phase='menu';
   clearControlInputs();setBookOpen(false);
-  for(const page of [homeView,slotView,optionsView,journalView,$('#comparison-view'),$('#daily-view')])page.hidden=page!==view;
+  for(const page of [homeView,slotView,optionsView,journalView,$('#comparison-view'),$('#daily-view'),$('#practice-view')])page.hidden=page!==view;
 }
 function savedPlace(data){
-  const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data),data.roomVersion??0,data.silenceLevel??0,data.bossRoster),node=data.node===null?null:chart.nodes[data.node];
+  const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data),data.roomVersion??0,data.silenceLevel??0,data.bossRoster,data.bossRulesVersion),node=data.node===null?null:chart.nodes[data.node];
   return {chart,node,title:roomTitle(data.room,node)};
 }
 function placeName(data){
@@ -41,6 +41,7 @@ function refreshHome(){
   $('#menu-start').classList.toggle('primary',!ready);
   $('#menu-start-label').textContent=ready?'开始新航次':'开始游戏';
   $('#menu-load').hidden=$('#menu-load').disabled=!ready;
+  $('#menu-practice').hidden=!archiveEnabled || !medalRooms.some(canPractice);
   if(lostFocus)focusButton($('#menu-start'));
   const echoes=meta.echoes || meta.unlocked.length?' · 可用残响 '+meta.echoes:'';
   const trial=trialMode==='recall'?'跃标试玩 · 种子 29 · ':trialMode==='random'?'自由试玩 · 随机种子 · '+trialUploadStatus()+' ':'';
@@ -61,7 +62,7 @@ function showJournal(){
   $('#journal-back').textContent=journalAtBase?'返回中转舱':'返回主菜单';
   $('#archive-status').textContent='';
   const selected=journalSelect.value,entries=((readMeta()??meta).journal??[]).filter(entry=>entry.trails.every((trail,i)=>{
-    const map=generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster);
+    const map=generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
     return validChartTrail(map,trail);
   }));
   journalSelect.replaceChildren(...entries.map(entry=>{
@@ -76,7 +77,7 @@ function showJournal(){
     const entry=entries.find(e=>e.id===journalSelect.value),host=$('#journal-map');
     $('#journal-details').open=false;$('#journal-details').hidden=!entry;
     $('#journal-build').textContent=entry?'构筑 · '+(entry.owned.map(id=>moduleCatalog[id].name).join(' / ')||'无模块'):'';
-    $('#journal-records').textContent=entry?entry.logs.join('\n')||'未留下战斗记录。':'';
+    $('#journal-records').textContent=entry?readableReport(entry.logs)||'未留下战斗记录。':'';
     const trial=$('#journal-trial');trial.hidden=!entry?.trialText;trial.open=false;
     $('#journal-trial-text').textContent=entry?.trialText?trialSummary(entry.trialText,entry.trialNote):'';
     $('#journal-export').onclick=entry?.trialText?()=>downloadTrialReport(entry.seed,entry.id,entry.trialText,entry.trialNote,entry.logs):null;
@@ -84,7 +85,7 @@ function showJournal(){
     const rooms=entry.trails.reduce((n,trail)=>n+trail.length,0);
     const stats=entry.stats?voyageStatsText(entry.stats,entry.grade):'早期战报未记录整趟战斗统计';
     $('#journal-summary').textContent='第 '+rooms+' 舱 · '+entry.elapsed+' 秒 · 残响 +'+entry.earned+' · 种子 '+entry.seed+'\n'+stats;
-    host.innerHTML=entry.trails.map((trail,i)=>sectorDiagram(generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster),trail,true,trail.at(-1))).join('');
+    host.innerHTML=entry.trails.map((trail,i)=>sectorDiagram(generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion),trail,true,trail.at(-1))).join('');
   };
   journalSelect.onchange();renderArchive(entries);
   focusButton(entries.length?journalSelect:$('#journal-back'));
@@ -98,9 +99,8 @@ $('#journal-back').onclick=()=>{
   if(!journalAtBase){showMainMenu('menu-journal');return;}
   journalAtBase=false;activateScene();updateRoomHud();draw();focusButton($('#archive-open'));
 };
-function showSlot(action,slot,runSeed,difficulty=0,rotateBosses=true,bossRules=currentBossRules,openingArrow='标准'){
-  slotAction=action;displayedSlot=slot.raw;replacementSeed=runSeed;replacementDifficulty=difficulty;replacementRotation=rotateBosses;replacementBossRules=bossRules;
-  replacementArrow=openingArrow;
+function showSlot(action,slot,runSeed,...launch){
+  slotAction=action;displayedSlot=slot.raw;replacementSeed=runSeed;replacementLaunch=launch;
   displayMenu(slotView);
   const replace=action==='replace',ready=slot.state==='ready';
   $('#slot-title').textContent=replace?(dailyMode?'开始今日挑战':'开始新航次'):'读取存档';
@@ -112,7 +112,7 @@ function showSlot(action,slot,runSeed,difficulty=0,rotateBosses=true,bossRules=c
   const summary=$('#save-summary');summary.replaceChildren();
   if(ready){
     const d=slot.data;
-    const rows=[['保存位置',placeName(d)],['航次进度',voyageProgress(d)+' · 体力 '+d.pilot.hp+'/'+capacity(d.owned,d.voyageMirror??[])+' · 频晶 '+d.crystals],
+    const rows=[['保存位置',placeName(d)],['航次进度',voyageProgress(d)+' · 体力 '+d.pilot.hp+'/'+capacity(d.owned,d.voyageMirror??[])+' · 晶币 '+d.crystals],
       ['箭型',equippedArrowName(d.voyageArrow??'标准',d.voyageForm??0)],['调音模块',d.owned.length?d.owned.length+' 件':'无'],['保存时间',new Date(d.savedAt).toLocaleString('zh-CN',{hour12:false})]];
     if(d.silenceLevel)rows.push(['静默等级',d.silenceLevel]);
     for(const [label,value] of rows){
@@ -132,8 +132,8 @@ $('#menu-load').onclick=()=>showSlot('load',readVoyage());
 $('#slot-accept').onclick=()=>{
   const slot=readVoyage();
   if(dailyMode && slotAction==='replace' && replacementSeed!==todayDailySeed()){showDailySetup();return;}
-  if(slot.raw!==displayedSlot){showSlot(slotAction,slot,replacementSeed,replacementDifficulty,replacementRotation,replacementBossRules,replacementArrow);return;}
-  if(slotAction==='replace')newRun(replacementSeed,undefined,replacementDifficulty,replacementRotation,replacementBossRules,replacementArrow);
+  if(slot.raw!==displayedSlot){showSlot(slotAction,slot,replacementSeed,...replacementLaunch);return;}
+  if(slotAction==='replace')newRun(replacementSeed,undefined,...replacementLaunch);
   else if(!restoreVoyage(slot))showSlot('load',slot);
 };
 $('#slot-back').onclick=()=>showMainMenu(slotAction==='replace'?'menu-start':'menu-load');
@@ -143,7 +143,23 @@ function refreshOptions(){
   $('#option-volume').value=preferences.volume;
   $('#volume-value').textContent=preferences.volume+'%';
   $('#option-hints').checked=preferences.hints;
-  $('#option-shake').checked=preferences.shake;
+  $('#option-skipSeen').checked=preferences.skipSeen;
+  $('#option-replay').checked=preferences.replay;
+  $('#option-replay').closest('label').hidden=!archiveEnabled;
+  $('#option-stickRight').checked=preferences.stickRight;
+  $('#stick-summary').textContent=(preferences.stickRight?'右侧':'左侧')+' · '+preferences.stickSize+'%';
+  for(const key of ['stickSize','stickOpacity']){
+    const slider=$('#option-'+key),text=preferences[key]+'%';
+    slider.value=preferences[key];slider.setAttribute('aria-valuetext',text);
+    $('#'+key+'-value').textContent=text;
+  }
+  for(const key of ['shake','effects']){
+    const slider=$('#option-'+key),amount=preferences[key];
+    const label=(key==='shake'?['关闭','轻微','标准']:['极简','精简','完整'])[amount];
+    slider.value=amount;slider.setAttribute('aria-valuetext',label);
+    $('#'+key+'-value').textContent=label;
+  }
+  $('#motion-note').hidden=!reducedMotion.matches;
   if(trialMode==='random')sampleJsonOption.checked=sampleValue(autoJsonKey)!==false;
 }
 function openOptions(paused=false){
@@ -161,13 +177,22 @@ $('#option-sound').onchange=event=>{applyOption({muted:!event.target.checked});s
 $('#option-volume').oninput=event=>applyOption({volume:Number(event.target.value)});
 $('#option-volume').onchange=()=>sound.preview();
 $('#option-hints').onchange=event=>applyOption({hints:event.target.checked});
-$('#option-shake').onchange=event=>applyOption({shake:event.target.checked});
+$('#option-skipSeen').onchange=event=>applyOption({skipSeen:event.target.checked});
+$('#option-replay').onchange=event=>{
+  applyOption({replay:event.target.checked});
+  if(!preferences.replay)clearReplay();
+};
+for(const key of ['shake','effects','stickSize','stickOpacity'])$('#option-'+key).oninput=event=>applyOption({[key]:Number(event.target.value)});
+$('#option-stickRight').onchange=event=>{applyOption({stickRight:event.target.checked});updateControlLabel();};
+$('#stick-reset').onclick=()=>{applyOption({stickRight:false,stickSize:100,stickOpacity:100});updateControlLabel();};
+reducedMotion.addEventListener?.('change',()=>{if(!optionsView.hidden)refreshOptions();});
 $('#options-back').onclick=()=>{
   if(fromPause){
     fromPause=false;showPause();focusButton(instruments.panel.querySelector('[aria-controls="menu-options"]'));
   }else showMainMenu('menu-settings');
 };
 function leaveVoyage(){
+  if(sparring){showPractice();return;}
   if((phase==='end'&&!pendingReward) || writeVoyage()){showMainMenu();return;}
   panel(saveIssue,[
     ['留在游戏',()=>{if(phase==='end')showReward();else showPause();}],
@@ -183,6 +208,7 @@ document.addEventListener('keydown',event=>{
     if(!optionsView.hidden)$('#options-back').click();
     else if(!slotView.hidden)$('#slot-back').click();
     else if(!journalView.hidden)$('#journal-back').click();
+    else if(!$('#practice-view').hidden)$('#practice-back').click();
     event.preventDefault();event.stopPropagation();return;
   }
   if(homeView.hidden || !['ArrowUp','ArrowDown'].includes(event.key))return;
@@ -207,7 +233,7 @@ window.addEventListener('storage',event=>{
   if(event.key===silentArrowKey || event.key===null)coreVictory=event.key===silentArrowKey && event.newValue==='1';
   if(phase==='smith' && [heavyArrowKey,twinArrowKey,silentArrowKey,catchKey,null].includes(event.key))showSmith();
   if(event.key===metaKey || event.key===null){
-    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[],mirror:[],styles:[],journal:[],claimed:[]});
+    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[],mirror:[],styles:[],journal:[],claimed:[],rival:null});
     if(phase==='tuning'){showTuning();draw();}
     if(phase==='mirror'){showMirror();draw();}
   }
@@ -219,7 +245,7 @@ window.addEventListener('storage',event=>{
   if(dailyMode && !$('#daily-view').hidden)showDailySetup();
   else if(comparisonMode && !$('#comparison-view').hidden)showComparisonSetup(false);
   else if(!homeView.hidden)refreshHome();
-  else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed,replacementDifficulty,replacementRotation,replacementBossRules);
+  else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed,...replacementLaunch);
   else if(!journalView.hidden)showJournal();
 });
 $('#menu-daily').hidden=!!trialMode || comparisonMode;

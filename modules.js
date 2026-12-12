@@ -21,7 +21,7 @@ const moduleCatalog = [
   ['加压服','common','basic',[],'体力上限 +2，并回复 2 点体力。'],
   ['失真 · 长线','rare','distortion',[],'跳跃半径 +2，放弃回程伤害与回程引爆。'],
   ['失真 · 尖啸','rare','distortion',[],'去程伤害 +2，受到伤害 +1。'],
-  ['失真 · 静默','rare','distortion',[],'没有续跳目标时立即召回，回程直接伤害翻倍。'],
+  ['失真 · 速返','rare','distortion',[],'没有续跳目标时立即召回，回程直接伤害翻倍。'],
   ['回声探路','rare','utility',[],'门牌多显示一层，揭示下一舱的出口类型。'],
   ['跃标','rare','dual',[0,3],'强化跳命中时立即挂标并引爆一次。'],
   ['截跃','rare','dual',[6,0],'首击打断时按强化跳结算。其他打断为下一击储存一次强化。'],
@@ -60,7 +60,10 @@ const moduleCatalog = [
   ['压舱','common','exclusive',[],'松手召回时，本趟回程弹速 +25%。悬停时松手也生效。','重鸣'],
   ['重碾','rare','exclusive',[],'同趟回程伤到的第二名及以后敌人，各多受 2 点直接伤害。','重鸣'],
   ['和音','rare','exclusive',[],'共鸣首击给目标和 3 格内最近的另一名敌人挂 5 秒标记，回程引爆每枚造成 2 点伤害。','共振'],
-  ['无声折线','rare','exclusive',[],'去程穿透两名不同敌人后，本趟回程伤害 +3。','静默']
+  ['无声折线','rare','exclusive',[],'去程穿透两名不同敌人后，本趟回程伤害 +3。','静默'],
+  ['三叠音','common','branch',[0],'每趟去程第 3 跳直击伤害 +2。'],
+  ['归潮','rare','branch',[3],'每趟回程首次引爆标记，清除自己 2 格内最多 3 枚敌弹。'],
+  ['幕间','rare','branch',[6],'每舱首次打断蓄力后，获得 1 秒无敌。']
 ].map(([name,quality,kind,roots,description,arrow],id)=>({id,name,quality,kind,roots,description,arrow}));
 
 function moduleDescription(card){
@@ -70,16 +73,18 @@ function moduleDescription(card){
 const moduleEffects={jumpMark:22,cutJump:23,markCut:24,split:25,avalanche:26,tune:27,
   pursuit:29,hoverBoost:31,longChain:32,sideMark:36,rewrite:37,pairedMark:38,releaseEnergy:41,silence:42,lateBeat:44,
   rebound:30,everring:33,etch:35,aftermark:39,quickdraw:40,bell:45,
-  openingBeat:28,longMark:34,returnCut:43,wideTrack:46,starRecall:47,chase:48,stealBeat:49,seal:50,rest:51,momentum:52,swap:53,cross:54,merge:55,ballast:56,crush:57,harmony:58,silentLine:59};
-const tuningIds=[28,34,43,50,51];
+  openingBeat:28,longMark:34,returnCut:43,wideTrack:46,starRecall:47,chase:48,stealBeat:49,seal:50,rest:51,momentum:52,swap:53,cross:54,merge:55,ballast:56,crush:57,harmony:58,silentLine:59,
+  thirdBeat:60,homeTide:61,interlude:62};
+const advancedTunings={60:{sector:0,cost:60},61:{sector:1,cost:120},62:{sector:2,cost:150}};
+const tuningIds=[28,34,43,50,51,...Object.keys(advancedTunings).map(Number)];
 const tuningPrice={common:30,rare:60,legendary:120};
 const validTunings=ids=>Array.isArray(ids) && ids.length<=tuningIds.length &&
   new Set(ids).size===ids.length && ids.every(id=>tuningIds.includes(id));
 const cards=moduleCatalog.filter(card=>card.id<22 || Object.values(moduleEffects).includes(card.id));
 const dockUnlocks=new Set([30,33,35,39,40,45]);
-const currentPoolVersion=5;
-const introducedIn={46:2,47:2,32:3,38:3,44:3,48:4,49:4,58:5,59:5};
-const needsJumpTarget=new Set([1,2,9,18,29,30,32,48]);
+const currentPoolVersion=6;
+const introducedIn={46:2,47:2,32:3,38:3,44:3,48:4,49:4,58:5,59:5,60:6,61:6,62:6};
+const needsJumpTarget=new Set([1,2,9,18,29,30,32,48,60]);
 function inPoolVersion(id,version){
   return version>=(introducedIn[id]??1);
 }
@@ -133,8 +138,8 @@ function moduleOptions(pool,build,arrow='标准'){
   return pool.filter(card=>card.kind!=='distortion' && canTakeModule(card,build,arrow));
 }
 
-function drawDistortions(pool,build,rand){
-  const options=pool.filter(card=>card.kind==='distortion' && canTakeModule(card,build));
+function drawDistortions(pool,build,rand,arrow='标准'){
+  const options=pool.filter(card=>card.kind==='distortion' && canTakeModule(card,build,arrow));
   const result=[];
   while(options.length && result.length<2){
     const index=Math.floor(rand()*options.length);

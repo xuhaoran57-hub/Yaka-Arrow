@@ -32,22 +32,47 @@ function createDoor(spec,index,count) {
   const plaque=document.createElement('span'); plaque.className='door-plaque';
   const badge=document.createElement('b'); badge.textContent=spec.badge;
   const status=document.createElement('small'); status.className='door-status'; status.textContent=spec.status;
+  // Give the forecast its own line so the price and reward stay together.
+  if(spec.status?.includes(' · 门后 ')){
+    const [current,next]=spec.status.split(' · 门后 ');
+    const forecast=document.createElement('span');
+    forecast.className='door-forecast';forecast.textContent='门后 '+next;
+    status.replaceChildren(current,forecast);
+  }
   plaque.append(badge,spec.title); button.append(plaque,status);
   if(spec.threat){
     const icon=document.createElement('b');icon.className='door-threat';icon.textContent=doorThreats[spec.threat].icon;
     icon.setAttribute('aria-hidden','true');button.append(icon);
   }
-  const door={...spec,x:count===1?8:index===0?5:11,y:upperDoorY,style:nodeKinds[spec.kind].door,button,status};
+  const x=count===3?3+index*5:count===1?8:index===0?5:11;
+  const door={...spec,x,y:upperDoorY,style:nodeKinds[spec.kind].door,button,status};
   button.setAttribute('aria-label','前往'+spec.badge+' '+spec.title+(spec.status?'，'+spec.status:''));
   if(spec.hint)button.setAttribute('aria-description',spec.hint);
-  button.onclick=()=>walkToDoor(door);
+  let held=false,timer;
+  button.onclick=event=>{
+    if(held && event.detail){held=false;return;}
+    walkToDoor(door);
+  };
   function preview(){if(phase==='hub')hall.preview=door;}
-  function unpreview(){if(hall.preview===door)hall.preview=null;}
+  function unpreview(){clearTimeout(timer);if(hall.preview===door)hall.preview=null;}
+  button.onpointerdown=event=>{
+    held=false;clearTimeout(timer);
+    if(event.pointerType!=='touch' || !spec.hint)return;
+    timer=setTimeout(()=>{
+      if(!button.isConnected || phase!=='hub')return;
+      held=true;preview();updateHallGuide();
+    },350);
+  };
+  button.onpointerup=()=>clearTimeout(timer);
+  button.onpointercancel=unpreview;
+  button.oncontextmenu=event=>event.preventDefault();
   button.onpointerenter=button.onfocus=preview;
-  button.onpointerleave=button.onblur=unpreview;
+  button.onblur=unpreview;
+  button.onpointerleave=event=>{if(event.pointerType!=='touch' || !held)unpreview();};
   return door;
 }
 function setDoorway(specs) {
+  doorLayer.classList.toggle('three-way',specs.length===3);
   hallDoors=specs.map((spec,index)=>createDoor(spec,index,specs.length));
   doorLayer.replaceChildren(...hallDoors.map(door=>door.button));
   resetHallDoors();
@@ -105,14 +130,15 @@ function tickHall(dt) {
   }
 }
 function updateHallGuide() {
-  const route=hall.entering || hall.target, pointed=hall.near || hall.preview;
-  const active=route || hall.near;
+  const route=hall.entering || hall.target, pointed=hall.preview || hall.near;
+  const active=route || pointed;
   if(hall.marked!==active){
     hall.marked?.button.classList.remove('chosen');active?.button.classList.add('chosen');hall.marked=active;
   }
   let text=doorway?.prompt || (usingTouchInput()?'用摇杆走进舱门，或点门自动前往。':'用 WASD 或方向键走进舱门，也可点击舱门自动前往。');
   if(route)text=(hall.entering?'正在进入':'前往')+' · '+route.badge+' '+route.title;
   else if(pointed)text=pointed.badge+' · '+pointed.title+'　'+pointed.hint;
+  else if(doorway?.kind==='exits')text+=usingTouchInput()?' 长按门牌看详情，轻点前往。':' 悬停或用 Tab 查看门后详情。';
   if(navigationHint.textContent!==text)navigationHint.textContent=text;
 }
 

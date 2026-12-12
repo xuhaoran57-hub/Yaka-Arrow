@@ -1,7 +1,7 @@
 // Random-playtest measurements stay in this browser and can be exported from the journal.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-11.5';
+const trialBuild='2026-12-12.5';
 const trialBuildOrder=new Intl.Collator('en',{numeric:true});
 function trialBuildAtLeast(build,release){
   return typeof build==='string' && /^\d{4}-\d{2}-\d{2}\.\d+$/.test(build) && trialBuildOrder.compare(build,release)>=0;
@@ -50,8 +50,9 @@ function countRecallWindow(counts,previous,mask){
   if((mask & multiRecallWindow) && !(previous & multiRecallWindow))counts.multi++;
   return previous | mask;
 }
-function observeRecallWindow(flights,released=false){
-  if(a.observedWindows===undefined || has(18) || !flights.some(f=>f.state==='out' && f.hops>0))return 0;
+// Shared geometry for hints and telemetry. Rendering must never increment a counter.
+function recallOpportunity(flights){
+  if(has(18) || !flights.some(f=>f.state==='out' && f.hops>0))return null;
   const targets=new Set(),near=new Set(),standing=live(),radius=recallRadius();
   const wall=mirrorWallAt(t,wallArrowMargin);
   for(const flight of flights){
@@ -65,7 +66,13 @@ function observeRecallWindow(flights,released=false){
     }
   }
   const mask=(near.size?nearRecallWindow:0) | (targets.size>=2?multiRecallWindow:0);
-  if(!mask)return 0;
+  return mask?{mask,targets,near}:null;
+}
+function observeRecallWindow(flights,released=false){
+  if(a.observedWindows===undefined)return 0;
+  const opportunity=recallOpportunity(flights);
+  if(!opportunity)return 0;
+  const {mask,targets,near}=opportunity;
   const stats=m.recallWindows;
   a.observedWindows=countRecallWindow(stats.offered,a.observedWindows,mask);
   if(released && !a.windowTargets){
@@ -140,13 +147,15 @@ function storeTrialRun(won){
       chosen:chosen===null?null:options.findIndex(o=>o.key===chosen),
       ...(room?{room}:{}),...(bossDoor?{bossBuild:door.build.map(id=>moduleCatalog[id].name)}:{}),
       ...(door.shopAffordable!==undefined?{shopAffordable:door.shopAffordable}:{}),
+      ...(door.purchases?{purchases:door.purchases.map(({module,...item})=>module===undefined?item:{...item,module:moduleCatalog[module].name})}:{}),
+      ...(door.purchasesPartial?{purchasesPartial:true}:{}),
       battle:battle && {won:battle.won,hurt:battle.hurt,seconds:battle.seconds,reward:battle.reward,
         ...(battle.bossMechanic?{bossMechanic:battle.bossMechanic}:{})},
       ...(windows?{recallWindows:windows}:{}),
       after:after && {hp:after.hp,crystals:after.crystals-crystals,echoes:after.echoes-echoes,
         gained:after.gained.map(id=>moduleCatalog[id].name)}};
   });
-  storeSample(key,{id:voyageId,build:trialDraft.build??null,seed,silenceLevel,arrow:voyageArrow,form:voyageForm,startedAt:trialDraft.startedAt,endedAt:typeof won==='boolean'?Date.now():null,
+  storeSample(key,{id:voyageId,build:trialDraft.build??null,bossRulesVersion,seed,silenceLevel,arrow:voyageArrow,form:voyageForm,startedAt:trialDraft.startedAt,endedAt:typeof won==='boolean'?Date.now():null,
     doors,doorsPartial:trialDraft.doorsPartial,
     won:won??null,recalls,choices:{legendBeforeBoss,dualAvailable:available,dualPicked:picked,threatOffered:optional,threatTaken:taken}});
   if(typeof won==='boolean')autoSaveTrialJson(voyageId);
@@ -167,6 +176,7 @@ function randomTrialSample(){
   const exportedAt=Date.now();
   const visits=records('day.').map(v=>typeof v==='string'?{build:null,day:v}:v).sort((a,b)=>a.day.localeCompare(b.day));
   return {format:'whistle-arrow-random-v2',build:trialBuild,playerId,exportedAt,exportDay:sampleDay(exportedAt),
+    utcOffsetMinutes:-new Date(exportedAt).getTimezoneOffset(),
     visits,training:records('training.').sort(byStart),runs:records('run.').sort(byStart),doorAnswers:records('answer.')};
 }
 const sampleExport=document.getElementById('journal-sample');

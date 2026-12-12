@@ -13,7 +13,13 @@ const sound = (() => {
  function unlock(){
   if(!gain())return;
   try{
-   if(!context){context=new AudioContext();master=context.createGain();master.gain.value=gain();master.connect(context.destination)}
+   if(!context){
+    context=new AudioContext();master=context.createGain();master.gain.value=gain();
+    const limiter=context.createDynamicsCompressor();
+    limiter.threshold.value=-9;limiter.knee.value=5;limiter.ratio.value=12;
+    limiter.attack.value=.003;limiter.release.value=.12;
+    master.connect(limiter);limiter.connect(context.destination);
+   }
    if(context.state==='suspended')context.resume().catch(()=>{})
   }catch{}
  }
@@ -25,7 +31,17 @@ const sound = (() => {
   hatch:[[285,385,.11],[490,650,.13,.10]],
   launch:[[860,1250,.16],[1190,1330,.10,.12]],recall:[[1190,615,.21]],catch:[[440,440,.095]],
   chord:[[523.25,523.25,.18],[659.25,659.25,.2],[783.99,783.99,.24]],
+  chord2:[[659,659,.16],[784,784,.2],[1046,1046,.22,.025]],
+  chord3:[[784,784,.21],[1046,1046,.25,.035],[1318,1568,.26,.075]],
+  lastBeat:[[1175,988,.065],[1568,1760,.13,.05]],
+  armor:[[180,77,.13],[1120,465,.10,.02]],
+  shield:[[1046,523,.075],[1568,392,.14,.025]],
+  link:[[659,659,.10],[988,988,.12,.075],[1318,1318,.22,.145]],
+  award:[[392,392,.12],[587,587,.17,.05],[784,784,.24,.10],[1175,1568,.25,.16]],
+  event:[[392,523,.095],[784,659,.13,.105]],
+  eventAlarm:[[294,220,.12],[349,247,.14,.11]],
   swap:[[510,950,.08],[950,510,.10,.055]],
+  align:[[659,784,.075],[988,988,.09,.055]],sweep:[[784,1046,.12],[1175,1568,.14,.067]],
   pillar:[[659,784,.1],[988,1046,.16,.055]],
   legend:[[523.25,659.25,.09],[783.99,783.99,.12,.085],[1046.5,1318.5,.28,.18]],
   knot:[[830,460,.09],[620,310,.13,.065]],cut:[[900,330,.09],[1260,620,.12,.035]],
@@ -61,6 +77,16 @@ const sound = (() => {
   if(outfit.voice==='晶铃')tone(at,pitch*2.5,pitch*2.5,.18,.075,'sine');
   if(outfit.voice==='归航和声')tone(at+.035,pitch*1.5,pitch*1.5,.16,.10,'triangle');
   if(energy>=6)tone(at,pitch*2,pitch*2,.075,.10,'triangle');
+ }
+ let lastPierce=-1;
+ function pierce(count,finish){
+  if(!gain() || context?.state!=='running')return;
+  const now=context.currentTime;
+  if(lastPierce>now+.08)return;
+  const at=lastPierce=Math.max(now,lastPierce+.033);
+  const pitch=494*2**([0,3,5,7,10,12][Math.min(5,count-2)]/12);
+  tone(at,pitch,pitch*1.03,.105,.18,'triangle');
+  if(finish)tone(at+.025,pitch*1.5,pitch*2,.15,.13,'sine');
  }
  function strike(kind){
   if(!gain()||!context||context.state!=='running')return;
@@ -125,33 +151,44 @@ const sound = (() => {
   for(const note of musicNotes)try{note.stop(now+.04);}catch{}
   nextBeat=0;beat=0;
  }
- function updateMusic(active,fight,chain,muffled,finale){
+ const scores=[
+  {pulse:.3,roots:[130.81,110,146.83,164.81],notes:[2,0,3,0,2.5,0,3,4]},
+  {pulse:.27,roots:[110,146.83,130.81,98],notes:[2,0,1.5,2,0,3,0,1.5]},
+  {pulse:.32,roots:[146.83,174.61,130.81,110],notes:[3,0,0,2.4,2,3,0,0]},
+  {pulse:.34,roots:[110,130.81,98,82.41],notes:[4,0,3,0,0,2,0,0]},
+  {pulse:.235,roots:[98,98,116.54,110],notes:[2,3,0,2,2.4,0,3,1.5]}
+ ];
+ function updateMusic(active,fight,chain,muffled,finale,zone=0,bossFight=false,secondPhase=false,danger=false){
   if(!active || document.hidden || !gain() || context?.state!=='running'){stopMusic();return;}
   if(!layers){
    musicBus=context.createGain();musicFilter=context.createBiquadFilter();musicFilter.type='lowpass';
    musicFilter.connect(musicBus);musicBus.connect(master);
-   layers=Array.from({length:3},()=>{const layer=context.createGain();layer.gain.value=0;layer.connect(musicFilter);return layer;});
+   layers=Array.from({length:4},()=>{const layer=context.createGain();layer.gain.value=0;layer.connect(musicFilter);return layer;});
   }
-  const now=context.currentTime,mode=[fight,chain,muffled,finale].join('/');
+  const accent=bossFight && secondPhase && !danger && !finale;
+  const now=context.currentTime,mode=[fight,chain,muffled,finale,zone,bossFight,accent,danger].join('/');
   if(mode!==musicMode){
    musicMode=mode;
-   musicBus.gain.setTargetAtTime(finale?.025:1,now,.10);
+   musicBus.gain.setTargetAtTime(finale?.025:danger?.36:1,now,.10);
    musicFilter.frequency.setTargetAtTime(muffled?450:4200,now,.10);
-   [1,Number(fight),Number(chain)].forEach((level,i)=>layers[i].gain.setTargetAtTime(level,now,.12));
+   [1,Number(fight),Number(chain),Number(accent)].forEach((level,i)=>layers[i].gain.setTargetAtTime(level,now,.12));
   }
   if(nextBeat<now-.15)nextBeat=now;
-  const sequence=[0,3,1,2],roots=[130.81,146.83,164.81,110];
+  const score=scores[bossFight?4:zone]??scores[0];
   while(nextBeat<=now+.09){
-   const base=roots[sequence[Math.floor(beat/8)%4]],at=Math.max(now,nextBeat);
+   const base=score.roots[Math.floor(beat/8)%4],at=Math.max(now,nextBeat);
+   const note=base*score.notes[beat%8];
+   if(note && !chain)tone(at,note,note,.28,fight?.048:.032,zone===1 || bossFight?'triangle':'sine',layers[0],.018);
    if(beat%8===0){
     tone(at,base,base,2.2,.13,'sine',layers[0],.32);
     tone(at,base*1.5,base*1.5,1.9,.075,'sine',layers[0],.3);
    }
    if(fight && beat%2===0)tone(at,beat%4?220:105,beat%4?90:46,.12,.16,'triangle',layers[1]);
    if(chain)tone(at,base*[2,2.5,3,3.33,2.5,3,4,3][beat%8],base*2,.18,.13,'sine',layers[2],.018);
-   nextBeat=at+.3;beat=(beat+1)%32;
+   if(accent && beat%2)tone(at,base*[2,3,2.5,4][(beat>>1)%4],base*1.5,.17,.09,'triangle',layers[3]);
+   nextBeat=at+score.pulse;beat=(beat+1)%32;
   }
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopMusic();});
- return {play,hop,strike,doors,updateMusic,stopMusic,applyPreferences,preview}
+ return {play,hop,pierce,strike,doors,updateMusic,stopMusic,applyPreferences,preview}
 })();
