@@ -37,7 +37,7 @@ function pixelWorkshop(context,accent){
 }
 
 // Window illustrations use the same metal, glass and light ramps as the rigs.
-const sceneColors={shop:'#ffbd68',repair:'#76ecd9',prep:'#94cdff',crate:'#ffc263',ambush:'#ff665f',
+const sceneColors={shop:'#ffbd68',repair:'#76ecd9',prep:'#94cdff',crate:'#ffc263',ambush:'#ff665f',lab:'#85ffcf',trader:'#d59dff',
   story0:'#eb92ff',story1:'#ff916f',story2:'#94e5db',story3:'#a8bcff'};
 function paintStationWindow(canvas,kind){
   const color=sceneColors[kind],g=canvas.getContext('2d');
@@ -72,10 +72,45 @@ function paintStationWindow(canvas,kind){
     rect(x-9,y+14,19,5,scarf);rect(x-7,y+14,15,1,light);line(x-8,y+16,x-19,y+20,scarf,3);
   }
   switch(kind){
+    case 'lab':
+      // Broken cryotubes and the surviving sample.
+      for(const x of [47,87,127]){
+        box(x,6,26,35,shadow);rect(x+3,10,20,27,ink);
+        rect(x+5,11,16,24,x===87?'#22696d':'#323758');
+        rect(x+6,11,2,23,x===87?glass:metal);
+        box(x-2,4,30,6);box(x-2,35,30,8);vents(x+6,37,4);
+        if(x!==87){
+          line(x+17,11,x+9,22,edge);line(x+9,22,x+15,24,edge);line(x+15,24,x+10,32,edge);
+          rect(x+21,38,4,2,'#f57974');
+        }else{
+          for(const s of [-1,1]){
+            line(100,14,100+s*6,22,color,2);line(100,30,100+s*6,22,light,2);
+          }
+          rect(99,20,3,5,light);rect(103,14,2,2,glass);
+        }
+      }
+      beam(32,0,44,15);beam(44,15,59,3);wheel(44,15,5);break;
+    case 'trader':
+      for(const s of [-1,1]){
+        const x=100+s*45;
+        chest(x-12,24,metal);line(x,4,x,15,edge);
+        disc(x,17,7,ink);disc(x,17,5,color);disc(x-1,16,3,light);
+        for(let j=0;j<3;j++)line(x-6+j*5,23,x-6+j*5,29,color);
+      }
+      for(let j=0;j<32;j++){
+        const w=5+Math.floor(j*.65);
+        rect(99-w,4+j,2*w,1,ink);rect(101-w,5+j,2*w-5,1,j<12?color:'#744798');
+      }
+      disc(99,21,12,ink);eye(99,19,13);rect(98,26,3,2,color);
+      box(70,33,60,12);vents(75,37,4);vents(111,37,4);wheel(100,37,7,color);break;
     case 'shop':
       chest(41,21,metal);chest(60,26,color);chest(129,22,color);
       pilot(100,13,'#f86a53');box(77,34,51,13);vents(82,38,4);eye(115,38,12);
       for(let x=44;x<145;x+=9)box(x,0,10,8,x%2?color:'#d36156');
+      for(const x of [48,138]){
+        line(x,7,x,11,ink,2);box(x-5,11,12,8,shadow);rect(x-3,13,7,3,light);
+      }
+      for(let j=0;j<4;j++)rect(66+j%2,24-j*2,8,1,j%2?light:color);
       break;
     case 'story2':
       box(48,30,49,12);pilot(89,14,'#bf6b9c');box(111,27,21,16);disc(121,34,6,ink);disc(121,34,4,color);
@@ -86,6 +121,11 @@ function paintStationWindow(canvas,kind){
       box(83,30,48,13);vents(88,34,3);eye(119,34,10);
       line(94,26,135,15,ink,4);line(95,27,136,16,glass,2);
       for(let j=0;j<8;j++)line(101,24,99+j*3,18-j%3*3,j%2?light:color);
+      if(kind==='repair'){
+        box(44,8,18,14,shadow);rect(51,10,4,9,color);rect(48,13,10,3,color);
+        beam(161,4,149,13);beam(149,13,137,15);wheel(149,13,5,color);
+        line(135,12,135,18,light);line(132,15,138,15,light);
+      }
       if(kind==='prep'){pilot(53,13,'#ee8054');rect(42,42,25,3,ink);}
       break;
     case 'story3':case 'story1':
@@ -107,10 +147,15 @@ function paintStationWindow(canvas,kind){
   }
 }
 function decorateStation(choice){
-  const kind=choice.kind==='story'?'story'+choice.story:choice.kind;
+  let kind=choice.kind==='story'?'story'+choice.story:choice.kind;
+  if(bossRulesVersion>=8){
+    if(kind==='crate' && currentNode()?.title==='藏宝舱')kind='lab';
+    if(kind==='shop' && currentNode()?.title==='隐藏航线')kind='trader';
+  }
   if(!Object.hasOwn(sceneColors,kind))return;
   const host=instruments.panel,windowArt=document.createElement('canvas');
   windowArt.className='station-window';windowArt.width=200;windowArt.height=48;
+  windowArt.dataset.scene=kind;
   windowArt.setAttribute('aria-hidden','true');
   paintStationWindow(windowArt,kind);
   host.classList.add('station-scene');host.prepend(windowArt);

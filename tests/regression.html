@@ -6,7 +6,7 @@
 <h1>哨箭战斗回归</h1>
 <p><a href="../index.html?trial=recall">试玩宽轨与群星归线（种子 29）</a> · <a href="../index.html?trial=random">随机种子试玩</a> · <a href="arrow-comparison.html">箭型对照试玩</a> · <a href="?trial=compare">箭型试玩回归</a> · <a href="?voyage">25 舱实跑</a> · <a href="?balance">船坞、内核与终局战斗对照</a> · <a href="?rooms">精英、地形与编队</a> · <a href="?rewards">奖励与构筑</a> · <a href="regression.html">全部回归</a></p>
 <p><a href="?pacing">十二位首领构筑与时长</a> · <a href="?timing">收箭、首领与侧翼增援对照</a> · <a href="?economy">商店与精英路线对照</a> · <a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a> · <a href="?motion">敌人动作</a></p>
-<p><a href="boss-gallery.html">八位轮换首领 · 动作预览</a> · <a href="?trial=random&amp;metrics">航标、消费明细和跨版本重开</a> · <a href="?experience">战斗反馈与构筑体验</a> · <a href="?controls">摇杆与门牌布局</a> · <a href="?trial=random&amp;refits">改装、留货与特卖</a> · <a href="?trial=random&amp;decks">甲板与机关</a></p>
+<p><a href="boss-gallery.html">八位轮换首领 · 动作预览</a> · <a href="?trial=random&amp;metrics">航标、消费明细和跨版本重开</a> · <a href="?experience">战斗反馈与构筑体验</a> · <a href="?controls">摇杆与门牌布局</a> · <a href="?trial=random&amp;refits">改装、留货与特卖</a> · <a href="?trial=random&amp;decks">甲板与机关</a> · <a href="?trial=random&amp;beta">Beta 体验</a></p>
 <pre id="results">正在运行…</pre>
 <div hidden>
   <div id="menu-home"><button id="menu-continue"></button><button id="menu-start"><span id="menu-start-label"></span></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
@@ -86,6 +86,7 @@
 <script src="../sound.js"></script>
 <script src="../mirror-wall.js"></script>
 <script src="../illustrated.js"></script>
+<script src="../scenery.js"></script>
 <script src="../enemy-motion.js"></script>
 <script src="../atelier.js"></script>
 <script src="../arrow-flight.js"></script>
@@ -105,6 +106,7 @@
 <script src="../reward-actions.js"></script>
 <script src="../progression.js"></script>
 <script src="../daily.js"></script>
+<script src="../goals.js"></script>
 <script src="../station.js"></script>
 <script src="../refits.js"></script>
 <script src="../loadout.js"></script>
@@ -142,10 +144,14 @@
 <script src="experience.js"></script>
 <script src="refits.js"></script>
 <script src="decks.js"></script>
+<script src="beta.js"></script>
 <script>
   try {
     if(dailyMode){
       document.querySelector('#results').textContent=runDailyRegressions();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('beta')){
+      document.querySelector('#results').textContent=runBetaChecks();
       document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('decks')){
       document.querySelector('#results').textContent=runDeckChecks();

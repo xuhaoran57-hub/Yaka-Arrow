@@ -3,13 +3,30 @@
 const replayFrames=[];
 const replaySeconds=3,replayRate=10,replayLimit=replayRate*replaySeconds+1;
 let replayUnavailable=false;
+let replayCue=null,missedCue=null;
+function recordReplayCue(kind){
+  if(!preferences.replay || bossRulesVersion<8 || !archiveEnabled || training || sparring || phase!=='play')return;
+  if(replayCue?.arrow!==a || replayCue.kind!==kind || t-replayCue.time>.15)
+    replayCue={arrow:a,kind,first:t};
+  replayCue.time=t;
+}
+function releaseReplayCue(){
+  if(replayCue?.arrow===a && t-replayCue.time<=.1)replayCue=null;
+}
+function checkMissedCue(){
+  if(!replayCue || t-replayCue.time<=.1)return;
+  if(replayCue.time-replayCue.first>=.12)missedCue={time:replayCue.time,kind:replayCue.kind};
+  replayCue=null;
+}
 function clearReplay(){
   replayFrames.length=0;
+  replayCue=missedCue=null;
 }
 function captureReplayFrame(final=false){
   if(!archiveEnabled || bossRulesVersion<7 || training || sparring || doorway || replayUnavailable ||
     (!final && phase!=='play') || !preferences.replay)return;
   const last=replayFrames.at(-1);
+  checkMissedCue();
   if(!final && last && t-last.time<1/replayRate-1e-6)return;
   try{
     const slot=last && t===last.time?replayFrames.pop():replayFrames.length===replayLimit?replayFrames.shift():null;
@@ -65,5 +82,15 @@ function appendReplay(body){
     request=requestAnimationFrame(advance);
   };
   view.ontoggle=()=>{if(view.open)render(Number(slider.value));else pause();};
+  if(m.fatalHit)view.append(reportNode('p','report-next','末次受击 · '+m.fatalHit+'　'+(m.dodgeTip??'')));
+  if(missedCue && missedCue.time>=start && missedCue.time<=end){
+    const {kind,time}=missedCue;
+    const jump=reportNode('button','',kind+'提示后未及时松手 · 回看');
+    jump.type='button';jump.onclick=()=>{
+      pause();render(Math.max(0,replayFrames.findLastIndex(f=>f.time<=time)));
+    };
+    bar.append(jump);
+    if(kind==='反潮')view.append(reportNode('p','report-next','让回程先穿透镜再过球心，金线亮起时松手。'));
+  }
   slider.value=slider.max;
 }

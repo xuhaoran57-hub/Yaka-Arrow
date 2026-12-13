@@ -1,7 +1,7 @@
 // Random-playtest measurements stay in this browser and can be exported from the journal.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-12.5';
+const trialBuild='2026-12-13.1';
 const trialBuildOrder=new Intl.Collator('en',{numeric:true});
 function trialBuildAtLeast(build,release){
   return typeof build==='string' && /^\d{4}-\d{2}-\d{2}\.\d+$/.test(build) && trialBuildOrder.compare(build,release)>=0;
@@ -143,20 +143,29 @@ function storeTrialRun(won){
     const windows=battle?.recallWindows??(door===fighting?m.recallWindows:null);
     const bossDoor=options.some(o=>o.key===chosen && o.kind==='boss');
     const room=(bossDoor && (door.room || battle?.bossMechanic?.name)) || windows?.room || door.room;
-    return {sector:sectorPlans[sector].name,layer,hp,entryCrystals:crystals,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat})),
+    return {sector:sectorPlans[sector].name,layer,hp,entryCrystals:crystals,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat,
+        ...(o.special?{special:o.special}:{})})),
+      ...(door.reserved && after?{reserved:true}:{}),...(door.hold?{hold:door.hold}:{}),
       chosen:chosen===null?null:options.findIndex(o=>o.key===chosen),
       ...(room?{room}:{}),...(bossDoor?{bossBuild:door.build.map(id=>moduleCatalog[id].name)}:{}),
       ...(door.shopAffordable!==undefined?{shopAffordable:door.shopAffordable}:{}),
       ...(door.purchases?{purchases:door.purchases.map(({module,...item})=>module===undefined?item:{...item,module:moduleCatalog[module].name})}:{}),
       ...(door.purchasesPartial?{purchasesPartial:true}:{}),
       battle:battle && {won:battle.won,hurt:battle.hurt,seconds:battle.seconds,reward:battle.reward,
+        phase:battle.phase,fatal:battle.fatal,refitUses:battle.refitUses,
         ...(battle.bossMechanic?{bossMechanic:battle.bossMechanic}:{})},
       ...(windows?{recallWindows:windows}:{}),
       after:after && {hp:after.hp,crystals:after.crystals-crystals,echoes:after.echoes-echoes,
         gained:after.gained.map(id=>moduleCatalog[id].name)}};
   });
+  const names=ids=>ids.map(id=>moduleCatalog[id].name);
+  const offers=trialDraft.offers.map(row=>({sector:row.sector,layer:row.layer,source:row.source,closed:row.closed,
+    offered:names(row.offered),available:names(row.available),picked:names(row.picked)}));
+  const uses=voyageStats.uses && Object.entries(voyageStats.uses).map(([id,count])=>({name:moduleCatalog[id].name,count}));
   storeSample(key,{id:voyageId,build:trialDraft.build??null,bossRulesVersion,seed,silenceLevel,arrow:voyageArrow,form:voyageForm,startedAt:trialDraft.startedAt,endedAt:typeof won==='boolean'?Date.now():null,
-    doors,doorsPartial:trialDraft.doorsPartial,
+    offers,offersPartial:trialDraft.partial,uses,refit:refits[rewardHistory.refit]?.[0],
+    ...(typeof won==='boolean'?{finalBuild:names(owned),completed:won && sector===finaleSector && currentNode()?.type==='boss'}:{}),
+    launchedAt:trialDraft.launchedAt,doors,doorsPartial:trialDraft.doorsPartial,
     won:won??null,recalls,choices:{legendBeforeBoss,dualAvailable:available,dualPicked:picked,threatOffered:optional,threatTaken:taken}});
   if(typeof won==='boolean')autoSaveTrialJson(voyageId);
   queueTrialUpload(typeof won==='boolean');
@@ -255,7 +264,7 @@ const uploadOption=document.getElementById('option-trial-upload');
 const uploadNote=document.getElementById('trial-upload-note');
 let sendTrialUpload=null;
 let uploadDirty=false,uploadTimer=0,uploadedAt=0,uploadFailed=false,uploadReady=false;
-let uploadAttempt=0,lastUploadResult=0;
+let uploadAttempt=0,lastUploadResult=0,collectorOutdated=false;
 
 async function connectTrialCollector(){
   const url=uploadOption.dataset.collector;
@@ -264,6 +273,9 @@ async function connectTrialCollector(){
   try{
     const response=await fetch(url,{method:'HEAD',cache:'no-store',mode:'same-origin',redirect:'error'});
     if(!identified(response) || sendTrialUpload)return;
+    if(!trialBuildAtLeast(response.headers.get('X-Playtest-Schema'),'2026-12-13.1')){
+      collectorOutdated=true;showUploadNote();return;
+    }
   }catch{return;}
   sendTrialUpload=(text,closing)=>fetch(url,{method:'POST',mode:'same-origin',redirect:'error',
     headers:{'Content-Type':'application/json'},body:text,keepalive:closing && new Blob([text]).size<60000}).then(identified);
@@ -301,6 +313,7 @@ function flushTrialUpload(closing=false){
   }).finally(showUploadNote);
 }
 function trialUploadStatus(){
+  if(collectorOutdated && !sendTrialUpload)return '收集服务版本较旧，记录保存在本机。请从航海日志导出 JSON。';
   if(!sendTrialUpload)return '记录保存在本机，可从航海日志导出 JSON。';
   if(!trialUploadActive())return '自动提交已关闭，可从航海日志导出 JSON。';
   const last=uploadedAt?'最近成功提交于 '+new Date(uploadedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+'。':'';

@@ -52,6 +52,7 @@ function drawBossBanner(){
   ctx.save();
   const motion=!reducedMotion.matches && preferences.effects>0;
   if(motion){
+    if(!change || cleared)drawBossSigil(boss,progress,cleared);
     if(preferences.effects===2 && change && !cleared && age<.16){
       ctx.fillStyle='rgba(255,240,210,'+(.2*(1-age/.16))+')';ctx.fillRect(0,0,16,10);
     }
@@ -158,6 +159,23 @@ function reportRoute(){
   }
   return routeRow;
 }
+function voyageTimeline(){
+  const timeline=reportNode('details','voyage-timeline');
+  const paths=[...completedRoutes,route];
+  timeline.append(reportNode('summary','','回顾航程 · 实际经过 '+paths.flat().length+' 舱'));
+  for(const [i,path] of paths.entries()){
+    const map=i===sector?chart:voyageChart(i),row=reportNode('section','');
+    row.style.setProperty('--sector-ink',sectorInks[i]);
+    row.style.setProperty('--delay',i*.15+'s');
+    const names=path.map(id=>{
+      const node=map.nodes[id];
+      return node.type==='boss'?bossTitle(node.room):node.title || nodeTitle(node);
+    });
+    row.append(reportNode('b','',sectorPlans[i].name),reportNode('span','',names.join(' → ')));
+    timeline.append(row);
+  }
+  return timeline;
+}
 function moduleHighlights(stats){
   return Object.entries(stats.uses??{}).sort((a,b)=>b[1]-a[1] || Number(a[0])-Number(b[0])).slice(0,3)
     .map(([id,count])=>moduleCatalog[id].name+' ×'+count);
@@ -201,12 +219,16 @@ function showDebrief(won,kept){
   if(voyageStats.partial)body.append(reportNode('small','','以下仅统计续航后的操作'));
   body.append(stats);
   if(!won)appendReplay(body);
-  body.append(reportRoute(),reportBuild());
+  if(!won && boss?.type===tideBoss && !m.bossMoves)body.append(reportNode('p','report-next','反潮练习 · 先让箭越过透镜，横移对准球心，金线出现就松手。'));
+  body.append(reportRoute());
+  if(full)body.append(voyageTimeline());
+  body.append(reportBuild());
   const highlights=moduleHighlights(voyageStats);
   if(highlights.length)body.append(reportNode('p','report-next','模块触发次数 · '+highlights.join('　')));
   addUnlocks(body,voyageStats.unlocks??[]);
   if(archiveEnabled && roomVersion){
     body.append(reportNode('p','report-next',voyageArrow+'箭 · '+masteryLabel(voyageArrow)));
+    if(bossRulesVersion>=8)body.append(reportNode('p','report-next','镜舱 · 领航委托　'+dutySummary()));
     if(bossRulesVersion>=7 && meta.rival)body.append(reportNode('p','report-next',
       '复仇目标 · '+bossTitle(meta.rival.room)+' 第 '+meta.rival.phase+' 阶段。再次遇见并击破，航次残响 +5。'));
     const pending=unclaimedAchievements(meta);

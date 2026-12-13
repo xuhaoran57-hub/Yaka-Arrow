@@ -53,11 +53,12 @@ function claimCommissions(){
 function showCommissions(message=''){
   Object.assign(meta,readMeta()??meta);
   const ready=pendingCommissions(meta),amount=commissionValue(ready);
-  panel('领航委托 · 持有 '+meta.echoes+' 残响　'+(message||'每项每舱计一次，跨航次累计。'),[
+  panel('领航委托 · 持有 '+meta.echoes+' 残响　'+(message||(bossRulesVersion>=8?'外观自动入柜，残响在此领取。':'每项每舱计一次，跨航次累计。')),[
     [amount?'领取 '+ready.length+' 项 · +'+amount+' 残响':'暂无待领奖励',claimCommissions,{disabled:!amount}],
     ['返回镜舱',()=>showMirror()]
   ]);
   const board=document.createElement('div');board.className='commission-list';
+  board.tabIndex=0;board.setAttribute('role','region');board.setAttribute('aria-label','委托目标与奖励');
   const add=(title,task,count,limit,prize)=>{
     const item=document.createElement('section'),head=document.createElement('b'),bar=document.createElement('progress');
     head.textContent=title+'　'+count+' / '+limit;
@@ -66,6 +67,7 @@ function showCommissions(message=''){
     desc.textContent=task;reward.textContent=prize;
     item.append(head,desc,bar,reward);board.append(item);
   };
+  if(bossRulesVersion>=8)addDutyGoals(add);
   for(const track of commissions){
     const count=commissionCount(track.key),next=track.steps.findIndex(v=>v>count);
     const goal=next===-1?'已完成 · 衣柜可兑换'+track.style:'下阶段 +'+commissionPayouts[next]+' 残响 · 最终开放'+track.style;

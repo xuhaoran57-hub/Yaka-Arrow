@@ -2,7 +2,7 @@
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
 // The existing run-level rules snapshot also keeps early battles stable after an update.
-const currentBossRules=7;
+const currentBossRules=8;
 let bossRoster=null,bossRulesVersion=0;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,roomVersion=0,voyageTunings=[];
 let voyageArrow='标准',voyageForm=0,standardExclusives=true,voyagePoolVersion=currentPoolVersion;
@@ -154,7 +154,7 @@ function startVoyage(comparison,difficulty=0,rotateBosses=true,bossRules=current
   rewardHistory=newRewardHistory(roomVersion===1);voyageTunings=[];voyageArrow='标准';voyageForm=0;standardExclusives=true;voyagePoolVersion=launchPoolVersion();
   if(openingArrow==='静默' && archiveEnabled && roomVersion && knowsSilentArrow())voyageArrow=openingArrow;
   trialDraft=sparring?null:loadTrialDraft();
-  if(trialMode==='random' && trialDraft){trialDraft.startedAt=Date.now();trialDraft.build=ruleBuild;}
+  if(trialMode==='random' && trialDraft){trialDraft.startedAt=Date.now();trialDraft.launchedAt=null;trialDraft.build=ruleBuild;}
   voyageMirror=[];
   voyagePerfect=0;
   voyageStats=newVoyageStats();
@@ -259,7 +259,7 @@ function showMirror(message=''){
   }
   if(stationMarket()){
     const payout=commissionValue(pendingCommissions(meta));
-    actions.push(['领航委托　'+(payout?'可领取 '+payout+' 残响':'频段专精与静默首通奖励'),()=>showCommissions()]);
+    actions.push(['领航委托　'+(payout?'可领取 '+payout+' 残响':bossRulesVersion>=8?dutySummary():'频段专精与静默首通奖励'),()=>showCommissions()]);
   }
   if(archiveEnabled && roomVersion)actions.push(['静默等级 · '+silenceLevel+'　选择本航次的难度',showSilenceSettings]);
   actions.push(['返回中转舱',closeBaseFacility]);
@@ -297,7 +297,8 @@ function showWardrobe(message='',focus=0){
     }
   }
   actions.push(['返回中转舱',closeBaseFacility]);
-  panel('衣柜 · 可用残响 '+meta.echoes+'　'+(message||'选择围巾、拖尾或哨音即可切换。'),actions);
+  const paired=Object.values(dutyStyles).some(([name])=>name===outfit.trail);
+  panel('衣柜 · 可用残响 '+meta.echoes+'　'+(message||(paired?outfit.trail+'拖尾及击破已装备。':'镜舱领航委托可解锁拖尾与击破套装。')),actions);
   instruments.panel.querySelectorAll('button')[focus]?.focus({preventScroll:true});
 }
 function canTradeDistortion(pool,build,arrow){
@@ -327,6 +328,11 @@ function exitSpec(target,echo){
   if(target.type==='elite'){
     status=(target.affix?displayAffix(target.affix)+' · ':'')+'稀有 · +'+(target.layer<4?5:4)+' 晶币';
     if(stationMarket())hint='本舱蓄力攻击间隔缩短 15%。'+hint;
+    if(bossRulesVersion>=8)hint+='本舱奖励首次重抽免费。';
+  }
+  if(bossRulesVersion>=8 && !rewardHistory.contract){
+    if(target.title==='藏宝舱')hint+='也可在废弃实验室付 1 体力，下战清场领 6 晶币。';
+    if(target.title==='隐藏航线')hint+='神秘商人可预付 3 晶币，下战清场领 7 晶币。';
   }
   if(target.type==='challenge')status+=' · +3 晶币';
   if(target.type==='repair'){
@@ -427,7 +433,8 @@ function openExits(saved){
     const prompt=sector===1 && node.layer===1?'船坞前哨 · 选择泊位。':
       sector===1 && node.exits.includes(chart.boss)?nodeTitle(chart.nodes[chart.boss])+'已开放。':
       node.exits.length===3?'三门分岔 · 中门通往'+chart.nodes[node.exits[1]].title+'。':node.exits.length>1?'两扇舱门已开启。':'前方舱门已开启。';
-    openDoorway({kind:'exits',prompt},node.exits.map(id=>exitSpec(chart.nodes[id],echo)),saved);
+    const deal=fieldDeals[rewardHistory.contract];
+    openDoorway({kind:'exits',prompt:deal?'下战清场 +'+deal.gain+' 晶币 · 战败失效':prompt},node.exits.map(id=>exitSpec(chart.nodes[id],echo)),saved);
   }
   if(!saved)sound.doors(hallDoors.map(door=>door.kind));
 }
@@ -535,7 +542,35 @@ function moduleReward(tier,note,band=null){
   if(rewardHistory.version===1){Object.assign(choice,{tier,band});markOfferSeen(choice,choice.options);}
   return choice;
 }
+const fieldDeals={
+  lab:{room:'藏宝舱',title:'废弃实验室',gain:6},
+  trader:{room:'隐藏航线',title:'神秘商人',gain:7}
+};
+function dealActions(choice,id,offer){
+  const deal=fieldDeals[id],lab=id==='lab';
+  const available=()=>bossRulesVersion>=8 && !rewardHistory.contract && currentNode()?.title===deal.room;
+  const canPay=()=>lab?health>1:crystals>=3;
+  if(!available())return [];
+  const cost=lab?'耗 1 体力修复仪器，放弃补给':'预付 3 晶币并离店';
+  return [[deal.title+'　'+cost+'。下一战清场领 '+deal.gain+' 晶币，战败作废。'+
+    (canPay()?'':lab?'至少保留 1 体力。':'晶币不足。'),()=>{
+      if(pendingReward!==choice || !available() || !canPay())return;
+      if(lab)setHealth(health-1);
+      else{spendCrystals(3,'神秘商人预付');closeTrialOffer(offer);}
+      rewardHistory.contract=id;
+      afterReward();
+    },{disabled:!canPay()}]];
+}
 function encounterReward(){
+  const reward=roomSpoils(),deal=fieldDeals[rewardHistory.contract];
+  if(deal){
+    delete rewardHistory.contract;
+    gainCrystals(deal.gain);
+    reward[reward.kind==='notice'?'text':'note']+=' '+deal.title+'兑现 · 晶币 +'+deal.gain+'。';
+  }
+  return reward;
+}
+function roomSpoils(){
   const kind=encounter.type;
   if(kind==='challenge'){
     const passed=encounter.rule==='限时'?t<=challengeTime:m.hurt===0;
@@ -633,8 +668,9 @@ function showRewardOptions(choice){
     case 'story':return showStory(choice);
     case 'ambush':return panel('信号是诱饵——舱门在身后锁死，伏击！',[['迎战',()=>fightHere('ambush')]]);
     case 'crate':return panel('补给箱：里面还有能用的东西，只能拿走一样。',[
-      ['取出晶币　+3 晶币',()=>{gainCrystals(3);afterReward();}],
-      ['取出修理包　回复 2 体力',()=>{heal(2);afterReward();},{disabled:health>=capacity()}]
+      ['取出晶币　+3 晶币',()=>{if(pendingReward===choice){gainCrystals(3);afterReward();}}],
+      ['取出修理包　回复 2 体力',()=>{if(pendingReward===choice){heal(2);afterReward();}},{disabled:health>=capacity()}],
+      ...dealActions(choice,'lab')
     ]);
   }
 }
@@ -703,7 +739,7 @@ function showShop(shop){
     spendCrystals(restock,'重新进货');shop.stock=rollStock();delete shop.fresh;showReward();writeVoyage();
   },{disabled:crystals<restock}]);
   if(bossRulesVersion>=7)actions.push(refitActions(shop),reserveAction(shop));
-  actions.push(['离开',()=>{closeTrialOffer(offer);afterReward();}]);
+  actions.push(...dealActions(shop,'trader',offer),['离开',()=>{if(pendingReward===shop){closeTrialOffer(offer);afterReward();}}]);
   panel((shop.merchant?'隐藏商人':'流动商店')+' · '+sectorPlans[sector].name+'　持有 '+crystals+' 晶币'+(mirrorAvailable('discount')?'　首件非特价模块已减 1 晶币':'')+
     (shop.released?'　原留货已不可装配。':''),actions);
   styleShop(shelf);
@@ -836,6 +872,7 @@ function showVoyageResult(won){
   else{
     result='战败 · '+sectorPlans[sector].name+(node?' L'+node.layer:'')+' · '+activeRoomTitle()+'。';
     if(m?.fatalHit)result+='致命一击：'+m.fatalHit+'。';
+    if(rewardHistory.contract)result+=fieldDeals[rewardHistory.contract].title+'未兑现。';
     if(bossPhase)result+='倒在'+bossTitle(n)+'第 '+bossPhase+' 阶段。';
     result+=m?.dodgeTip || (bossPhase?bossHint(n,bossPhase):'');
   }
@@ -858,6 +895,14 @@ function showVoyageResult(won){
     if(voyageArrow!=='静默' && knowsSilentArrow())actions.push(['试用静默箭',()=>requestNewVoyage(undefined,0,true,currentBossRules,'静默')]);
   }
   actions.push(...(won?[mapAction,retry]:[retry,mapAction]),['新航次',()=>requestNewVoyage()]);
+  if(!won && archiveEnabled && node?.type==='boss' && bossPhase && bossRulesVersion>=8){
+    const room=n,arrow=voyageArrow;
+    discover('practice/'+room);
+    actions.push(['练习此首领 · 不消耗航次',()=>{
+      if(phase!=='end' || sparring || n!==room)return;
+      showPractice();beginPractice(room,arrow);
+    }]);
+  }
   panel(result,actions);
   if(archiveEnabled && roomVersion)recoverJournalArchive(meta.journal);
   showDebrief(won,kept);

@@ -2,7 +2,7 @@
 let trialDraft=null;
 const trialSources=['舱室奖励','商店','隐藏商人','失真回波'];
 const trialNote=document.getElementById('trial-note');
-const trialPurchaseKinds=['购买模块','传说专柜','修理包','重新进货','精炼','拆卸','预购航标','截获航标','乘客日志','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'];
+const trialPurchaseKinds=['购买模块','传说专柜','修理包','重新进货','精炼','拆卸','神秘商人预付','预购航标','截获航标','乘客日志','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'];
 const purchaseSources=['商店','隐藏商人','整备','事件','舱室奖励'];
 
 function validTrialDoor(row){
@@ -13,11 +13,16 @@ function validTrialDoor(row){
     count(row.layer) && count(row.hp) && count(row.crystals) && count(row.echoes) && build(row.build) && Array.isArray(row.options) &&
     row.options.length>=1 && row.options.length<=3 && row.options.every(o=>o && key(o.key) && Object.hasOwn(nodeKinds,o.kind) &&
       (o.band===null || (count(o.band) && o.band<bands.length)) && (o.affix===null || eliteAffixes.includes(o.affix)) &&
-      (o.rule===null || challengeRules.includes(o.rule)) &&
+      (o.rule===null || challengeRules.includes(o.rule)) && (o.special===undefined || (typeof o.special==='string' && o.special.length<=32)) &&
       typeof o.label==='string' && (o.threat===null || Object.hasOwn(doorThreats,o.threat))) &&
     (row.chosen===null || row.options.some(o=>o.key===row.chosen)) &&
     (row.room===undefined || (row.chosen!==null && typeof row.room==='string' && row.room.length>0 && row.room.length<=64)) &&
     (row.shopAffordable===undefined || typeof row.shopAffordable==='boolean') &&
+    (row.hold===undefined || ['兑现','失效'].includes(row.hold)) &&
+    (row.reserved===undefined || row.reserved===true) &&
+    (row.battle?.phase===undefined || [1,2,3].includes(row.battle.phase)) &&
+    (row.battle?.fatal===undefined || (typeof row.battle.fatal==='string' && row.battle.fatal.length<=80)) &&
+    (row.battle?.refitUses===undefined || count(row.battle.refitUses)) &&
     (row.purchases===undefined || (Array.isArray(row.purchases) && (!row.purchases.length || row.chosen!==null) &&
       row.purchases.every(p=>p && trialPurchaseKinds.includes(p.kind) && purchaseSources.includes(p.source) &&
         count(p.amount) && p.amount>0 && count(p.balance) && (p.module===undefined || playableModuleIds.has(p.module))))) &&
@@ -43,6 +48,7 @@ function loadTrialDraft(saved,partial=false){
   const hasOffers=typeof saved?.partial==='boolean' && Array.isArray(saved.offers) && saved.offers.every(validOffer);
   const hasDoors=Array.isArray(saved?.doors) && saved.doors.length<=25 && saved.doors.every(validTrialDoor);
   return {partial:hasOffers?saved.partial:partial,offers:hasOffers?saved.offers:[],
+    ...(saved?.launchedAt===null || (Number.isSafeInteger(saved?.launchedAt) && saved.launchedAt>=saved.startedAt)?{launchedAt:saved.launchedAt}:{}),
     ...(typeof saved?.build==='string' || saved?.build===null?{build:saved.build}:{}),
     ...(Number.isSafeInteger(saved?.startedAt) && saved.startedAt>0 && saved.startedAt<=8.64e15?{startedAt:saved.startedAt}:{}),
     note:typeof saved?.note==='string'?saved.note.slice(0,trialNote.maxLength):'',
@@ -56,12 +62,15 @@ function recordTrialDoors(specs){
   const options=specs.map(s=>{
     const target=Number.isInteger(s.key) && s.kind!=='noise'?chart.nodes[s.key]:null;
     return {key:s.key,kind:s.kind,band:s.band??null,affix:target?.affix??null,rule:target?.rule??null,
+      ...(target?.title?{special:target.title}:{}),
       threat:s.threat??null,label:[s.badge,s.title,s.status].filter(Boolean).join(' · ')};
   });
   trialDraft.doors.push({sector,from:nodeId,layer:currentNode()?.layer??0,hp:health,crystals,echoes:runEchoes,build:[...owned],
     options,chosen:null,battle:null,after:null,purchases:[]});
 }
 function chooseTrialDoor(key){
+  if(key==='launch' && trialDraft?.startedAt && trialDraft.launchedAt==null)
+    trialDraft.launchedAt=Math.max(trialDraft.startedAt,Date.now());
   const row=trialDraft?.doors.at(-1);
   if(row && row.sector===sector && row.from===nodeId && row.chosen===null && row.options.some(o=>o.key===key))row.chosen=key;
 }
@@ -95,6 +104,9 @@ function recordTrialBattle(won,reward){
   const row=trialArrival();
   if(!row)return;
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
+  if(!won && m.fatalHit)row.battle.fatal=m.fatalHit;
+  if(boss?.phase)row.battle.phase=boss.phase;
+  if(rewardHistory.refit)row.battle.refitUses=Number(!!m.refitUsed)+(m.advancedUses??0);
   if(trialDraft.startedAt)row.battle.recalls={active:m.active,passive:m.passive,system:m.system??0};
   if(m.recallWindows)row.battle.recallWindows=m.recallWindows;
   const spec=rotationRoom(n);
@@ -105,6 +117,7 @@ function finishTrialDoor(){
   const row=trialArrival();
   if(!row)return;
   const removed=[...row.build],gained=[];
+  if(rewardHistory.reserved!==undefined && currentNode()?.type==='shop')row.reserved=true;
   for(const id of owned){
     const index=removed.indexOf(id);
     if(index<0)gained.push(id);else removed.splice(index,1);

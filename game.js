@@ -216,7 +216,7 @@ function eligible(i,upgrade=false){
 }
 function setHealth(value){health=value;if(p)p.hp=value}
 function grant(i){
- if(rewardHistory.reserved===i)delete rewardHistory.reserved;
+ if(rewardHistory.reserved===i)cancelReservation();
  rememberModules([i]);
  const pairs=combosWith(i,owned),node=currentNode();
  if(pairs.length && node && !has(i)){
@@ -266,6 +266,7 @@ function finish(){
  if(sparring){finishPractice(won);return;}
  if(comparisonMode){finishComparison(won);return;}
  if(!won){recordTrialBattle(false,null);bossPhase=boss?.boss?boss.phase:0;endVoyage(false);return;}
+ recordDutyClear();
  pendingReward=encounterReward();
  recordTrialBattle(true,pendingReward);
  // A manual recall can land the final blow between two simulation steps.
@@ -322,6 +323,7 @@ function launch(){
 function catchArrow(arrow=a){
  arrow.state='hand';arrow.energy=0;arrow.hops=0;arrow.resonant=false;
  if(!arrowsHome())return;
+ if(m.precision && !a.precise)m.precision=0;
  if(a.mirrorTrace || twinArrow?.mirrorTrace){
    // One echo per volley. On the same tick the secondary arrow lands last.
    const other=arrow===a?twinArrow:a;
@@ -442,6 +444,7 @@ function recall(manual=true,only=null){
  const flights=(only?[only]:twinArrow?[a,twinArrow]:[a]).filter(arrow=>
   arrow.state==='out' || arrow.state==='wait' || (manual && arrow.state==='held'));
  if(!flights.length)return;
+ if(manual)releaseReplayCue();
  if(manual && m.recallWindows)observeRecallWindow(flights,true);
   if(manual && m.recallWindows?.tide && preferences.hints){
    for(const arrow of flights)if(visibleTideCues.has(arrow))recordTideCue(arrow,'taken');
@@ -871,6 +874,7 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a){
  if(threshold && enemy.hp<=threshold && !ramChargeCommitted(enemy,t,bossRulesVersion))enterBossPhase(enemy);
  if(enemy.hp<=0){
   enemy.defeatedAt=t;
+  if(p.hp===1 && (enemy.boss || enemy.elite || (kind==='return' && arrow.deliberate)))spotlight('一线逆转',enemy);
   if(bossRulesVersion>=3 && isFinalCore(boss) && ((boss.phase===1 && enemy.relaySlot) || (boss.phase===2 && enemy.type===0))){
    if(!boss.sweepOffline)bossCue(boss,'扫射中线断电');
    boss.sweepOffline=true;
@@ -1375,12 +1379,14 @@ if(!training)for(const e of live()){
  if(m.trace && refitAbsorbs(b,next))return false;
   if(b.reflected && boss?.hp>0 && segmentDistance(boss,b,next)<.48){reflectedHits++;return false;}
   b.x=next.x;b.y=next.y;
-  if(!b.reflected && dist(b,p)<.42){
+  const distance=dist(b,p);
+  if(!b.reflected && distance<.42){
    if(deckBlocks(b))return !!b.reflected;
    if(training?.step===3){training.wasHit=true;p.hurtAt=t;}
    else hurt(null,b.attack??'弹幕',b.sourceType);
    return false;
   }
+  if(bossRulesVersion>=8)grazeShot(b,distance);
   return b.x>0&&b.x<16&&b.y>0&&b.y<10;
 });
  if(reflectedHits)loseEnemyHealth(boss,(bossRulesVersion>=3?.2:2)*reflectedHits,'reflected');
@@ -1433,6 +1439,10 @@ function input(k,on,eventTime,manual=true){
 function clearControlInputs(){keys.clear();controlHolds.clear();}
 // A held action ends when its last physical input releases it.
 function controlInput(key,on,source,time,manual=true){
+ if(manual && (phase==='play' || phase==='hub') && runTiming.pending===null){
+  const now=performance.now();
+  runTiming.pending=Number.isFinite(time) && time>0 && time<=now && now-time<5000?time:now;
+ }
  if(key==='e'){input(key,on,time,manual);return;}
  const held=controlHolds.get(key);
  if(on){
@@ -1518,6 +1528,7 @@ function frame(now){
   }
   draw(t+endEffectTime);
  }
+ sampleFlightFrame(now,active && !document.hidden,performance.now());
  requestAnimationFrame(frame)
 }
 phase='menu';requestAnimationFrame(frame);

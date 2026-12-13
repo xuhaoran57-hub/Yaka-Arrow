@@ -48,7 +48,20 @@ async function runControlLayoutChecks(){
     }
     $('#stick-reset').click();
     check(!preferences.stickRight && preferences.stickOpacity===100 && preferences.stickSize===100,'恢复默认设置');
-    return checks+' 项通过 · 小屏、旋转、平板、换边、摇杆大小、透明度与三门避让';
+    body.dataset.phase='mirror';
+    showCommissions();
+    const panel=instruments.panel.cloneNode(true);
+    panel.className='dialog metal commission-board';
+    doc.querySelector('.console').append(panel);
+    for(const [width,height,input] of [[568,320,'touch'],[844,390,'touch'],[375,812,'touch'],[390,844,'keyboard']]){
+      body.dataset.input=input;frame.width=width;frame.height=height;
+      void frame.offsetWidth;
+      const list=panel.querySelector('.commission-list'),buttons=panel.querySelector('.panel-actions');
+      const visible=el=>el.offsetTop+el.offsetHeight<=panel.offsetTop+panel.offsetHeight+1;
+      check(list.clientHeight>=64 && list.scrollWidth<=list.clientWidth+1 && visible(buttons) &&
+        apart(rect(list),rect(buttons)),'委托阅读与操作区域 '+width+'×'+height+' '+list.clientHeight);
+    }
+    return checks+' 项通过 · 小屏、旋转、平板、换边、摇杆大小、透明度、三门避让和委托阅读区';
   }finally{frame.remove();}
 }
 

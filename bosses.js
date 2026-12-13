@@ -103,7 +103,7 @@ function damageThroughHull(e,amount,kind,arrow){
   a.hullHitAt=t;
   if(piercing>0 && !a.hullPierced){
     a.hullPierced=true;bossCue(e,kind==='return'?'回程穿甲':'穿甲');
-    arrowImpact(e,'armor',arrow);sound.play('armor');
+    arrowImpact(e,'armor',arrow);sound.play('armor');spotlight('破甲 · 趁势追击',e);
   }
   let weakPoint=0;
   if(e.type===regentType && ['hit','boost','split','return'].includes(kind))weakPoint=amount*.7*charge;

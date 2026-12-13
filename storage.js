@@ -46,6 +46,9 @@ const voyageStyles=[
 function availableOutfits(slot,styles){
   const earned=slot==='trail' && archiveEnabled?Object.keys(masteryAwards).map(arrowMastery)
     .filter(m=>m.count>=3).map(m=>m.award.trail):[];
+  if(slot==='trail' && archiveEnabled){
+    for(const [key,[name]] of Object.entries(dutyStyles))if(archiveFacts.has('watch-style/'+key))earned.push(name);
+  }
   return [...outfitOptions[slot],...voyageStyles.filter(s=>s.slot===slot && styles.includes(s.name)).map(s=>s.name),...earned];
 }
 function readOutfit(fallback={}){
@@ -167,6 +170,7 @@ function validVoyage(data) {
     typeof history.prepClaimed!=='boolean' || !list(history.activated,cards.filter(c=>c.quality==='legendary').length,id=>playableModuleIds.has(id) && inPoolVersion(id,version) && moduleCatalog[id].quality==='legendary') ||
     new Set(history.activated).size!==history.activated.length))return false;
   if(history?.version!==undefined && history.version!==1)return false;
+  if(history?.contract!==undefined && (!(data.bossRulesVersion>=8) || !['lab','trader'].includes(history.contract)))return false;
   if(history?.refit!==undefined && (!(data.bossRulesVersion>=7) || !supportsRefit(history.refit,type,data.owned)))return false;
   if(!(data.bossRulesVersion>=5) && data.voyageMirror?.some(id=>id!=='hull' && id!=='crystal'))return false;
   for(const key of ['redraw','discount']){
@@ -225,6 +229,7 @@ function validVoyage(data) {
       !(c.kind==='shop' || c.kind==='prep' || c.back==='prep')))return false;
     switch(c.kind){
       case 'module':return distinct(c.options,3,available) && (c.note===undefined||typeof c.note==='string') &&
+        (c.eliteUsed===undefined || (c.eliteUsed===true && data.bossRulesVersion>=8 && node.type==='elite' && c.tier==='elite')) &&
         (c.peak===undefined || (history?.version===1 && offerGrades.legendary.includes(c.peak))) &&
         (history?.version===1 ? (Array.isArray(c.fresh) && c.options.every(id=>history.seen.includes(id)) &&
           rewardTiers.includes(c.tier) && (c.band===null || index(c.band,bands.length)) &&
@@ -288,6 +293,11 @@ function validVoyage(data) {
     (b.metrics.firstUseBehind!==undefined && (data.room!==regentRoom || !comparisonMode || typeof b.metrics.firstUseBehind!=='boolean')) ||
     (b.metrics.mainHit!==undefined && typeof b.metrics.mainHit!=='boolean') ||
     (b.metrics.refitUsed!==undefined && (!history?.refit || b.metrics.refitUsed!==true)) ||
+    (b.metrics.advancedReady!==undefined && (!(data.bossRulesVersion>=8) || !b.metrics.refitUsed ||
+      !advancedRefits[history.refit] || !positive(b.metrics.advancedReady) || b.metrics.advancedReady>data.time+2+1e-8)) ||
+    (b.metrics.advancedUses!==undefined && (!b.metrics.advancedReady || !between(b.metrics.advancedUses,1,2))) ||
+    (b.metrics.precision!==undefined && (!(data.bossRulesVersion>=8) || !between(b.metrics.precision,0,3))) ||
+    (b.metrics.grazeReady!==undefined && (!(data.bossRulesVersion>=8) || !positive(b.metrics.grazeReady) || b.metrics.grazeReady>data.time+1.2+1e-8)) ||
     (b.metrics.coverReady!==undefined && (!cover || !positive(b.metrics.coverReady) || b.metrics.coverReady>data.time+coverRecharge+1e-8)) ||
     (b.metrics.trace!==undefined && (!b.metrics.refitUsed || history?.refit!=='trace' || !point(b.metrics.trace) ||
       !positive(b.metrics.trace.until) || b.metrics.trace.until>data.time+1.5+1e-8)) ||
@@ -340,6 +350,7 @@ function validVoyage(data) {
       ((e.type!==regentType && (e.prism===undefined || e.relayPost)) || data.room===regentRoom) &&
       ((e.type!==carrierType && e.bay===undefined) || data.room===carrierRoom)) ||
     !list(b.shots,256,e=>point(e)&&Number.isFinite(e.angle)&&positive(e.speed) &&
+      (e.graze===undefined || (data.bossRulesVersion>=8 && ['far','near','done'].includes(e.graze))) &&
       (e.sourceType===undefined || index(e.sourceType,labels.length)) &&
       (e.attack===undefined || ['点射','扇射','扫射','重炮','回声齐射','弹幕'].includes(e.attack)) &&
       (e.reflected===undefined || (e.reflected===true && (cover?.zone===2 ||
@@ -444,6 +455,7 @@ function validVoyage(data) {
     if(arrow.passes!==undefined && !between(arrow.passes,1,arrow.hit?.length??0))return false;
     if(arrow.finishes!==undefined && !between(arrow.finishes,1,arrow.passes??0))return false;
     if(arrow.lastBeat!==undefined && (arrow!==b.arrow || !(data.bossRulesVersion>=7) || arrow.lastBeat!==true))return false;
+    if(arrow.precise!==undefined && (arrow!==b.arrow || !(data.bossRulesVersion>=8) || arrow.precise!==true))return false;
     if(arrow.hitWindows!==undefined && (arrow.firstWindowHit===undefined || !between(arrow.hitWindows,0,3)))return false;
     if(arrow.nextWindowSample!==undefined && (arrow.observedWindows===undefined || !positive(arrow.nextWindowSample) ||
       arrow.nextWindowSample>data.time+.05+1e-8))return false;

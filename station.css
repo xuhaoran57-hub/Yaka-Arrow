@@ -119,7 +119,41 @@ body[data-effects="0"] :is(.link-earned,.station-window) { animation:none; }
   .station-prep .action span { font-size: 13px; }
   .station-prep .panel-actions { margin-top: 5px; gap: 4px; }
 }
-.commission-list { margin: 12px 0; }
+.commission-list { margin: 12px 0; overflow:auto; min-height:0; overscroll-behavior:contain; }
+#panel.commission-board { display:flex; flex-direction:column; overflow:hidden; }
+#panel.commission-board .panel-copy { flex:none; }
+#panel.commission-board .panel-actions {
+  flex:none; margin:0; grid-template-columns:repeat(2,minmax(0,1fr));
+}
+#panel.commission-board .panel-actions .action { text-align:center; }
+@media (orientation:portrait){
+  body[data-phase="mirror"]:not([data-input="touch"]) #game-screen:has(#panel.commission-board) { height:100dvh; }
+}
+.performance-log summary { cursor:pointer; color:#a6f3da; padding:5px 0; }
+.performance-log p { margin:.4em 0; line-height:1.45; }
+#tuning-open { --beacon:#73e8cc; }
+#mirror-open { --beacon:#c4a7ff; }
+#smith-open { --beacon:#ffb171; }
+#wardrobe-open { --beacon:#f59ab1; }
+.deck-readouts :is(#tuning-open,#smith-open,#mirror-open,#wardrobe-open){
+  border-bottom-color:var(--beacon);
+}
+.deck-readouts :is(#tuning-open,#smith-open,#mirror-open,#wardrobe-open):is(:hover,:focus-visible){
+  box-shadow:inset 0 -3px var(--beacon);
+  color:var(--beacon);
+}
+@media (prefers-reduced-motion:no-preference){
+  body[data-effects="2"] .deck-readouts :is(#tuning-open,#smith-open,#mirror-open,#wardrobe-open):not(:hover,:focus-visible){
+    animation:facility-pulse 3.2s steps(8,end) infinite;
+  }
+  body[data-effects="2"] .deck-readouts #smith-open { animation-delay:-.8s; }
+  body[data-effects="2"] .deck-readouts #mirror-open { animation-delay:-1.6s; }
+  body[data-effects="2"] .deck-readouts #wardrobe-open { animation-delay:-2.4s; }
+  @keyframes facility-pulse {
+    0%,55%,100% { box-shadow:inset 0 -1px transparent; }
+    75% { box-shadow:inset 0 -2px var(--beacon); }
+  }
+}
 .commission-list section { display: grid; gap: 6px; padding: 10px 14px; background: #211e38; border-top: 2px solid var(--tone); --tone: #ffcf65; }
 .commission-list section:nth-child(2) { --tone: #79edd8; }
 .commission-list section:nth-child(3) { --tone: #ff9c78; }

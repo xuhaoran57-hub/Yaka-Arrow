@@ -173,6 +173,10 @@ const wakeColors=[
   ['#b05b55','#ed875d','#ffb66d','#ffde86']
 ];
 const outfitWakes={
+  星雨:[['#293c76','#495dcb','#59cbff','#dcffff'],['#484190','#757bff','#86deff','#ffffff']],
+  月轮:[['#522c70','#9f55af','#efa1eb','#ffecff'],['#67378b','#c96dbc','#ffb1cc','#fff5f5']],
+  曙光:[['#9b3a41','#ed6b41','#ffa538','#ffffab'],['#ac4255','#fa696f','#ffbf54','#ffffff']],
+  极昼:[['#336874','#44b99d','#89ffc0','#e0ffc9'],['#337680','#5ce3ad','#b5ffc6','#fffcdc']],
   赤霞:[['#79274c','#b64542','#fc7861','#ffcfac'],['#92406d','#d16556','#ff8c6c','#fff0b0']],
   双曜:[['#2d466a','#378e99','#64eddd','#cbfff3'],['#424887','#5779d2','#73dcec','#d0ffd8']],
   熔金:[['#723638','#ae5621','#ec9a32','#ffdc85'],['#815136','#d4742f','#fcbe5d','#fff5ae']],
@@ -189,6 +193,8 @@ const outfitWakes={
 };
 function drawWakeStrip(begin,end,now,wake){
   const palette=outfitWakes[outfit.trail];
+  const glints=preferences.effects===2 && !reducedMotion.matches && wake!==twinWake &&
+    Object.values(dutyStyles).find(([name])=>name===outfit.trail);
   for(let i=begin+1;i<end;i++){
     const last=wake[i-1],point=wake[i];
     const life=Math.max(0,1-(now-point.at)/wakeLifetime);
@@ -197,6 +203,11 @@ function drawWakeStrip(begin,end,now,wake){
     const color=wake===twinWake?twinWakeColors[tone]:(heat<2 && palette?palette[heat]:wakeColors[heat])[tone];
     const width=point.power?4:heat===2&&life>.44?3:2;
     pixelLine(last.x,last.y,point.x,point.y,color,width);
+    if(glints && i%7===0 && life>.15){
+      const x=point.x+.11*Math.sin(14*now+i),y=point.y-.25*(1-life);
+      pixelLine(x-.045,y,x+.045,y,glints[1],2);
+      pixelLine(x,y-.075,x,y+.075,'#fffce4');
+    }
     if(point.accent && life>.55 && !reducedMotion.matches && preferences.effects!==0){
       const bright=point.accent>=3;
       if(bright || i%(4-point.accent)===0)pixelLine(last.x,last.y,point.x,point.y,point.accent===4?'#c2fff4':'#fff1ba',bright?2:1);
@@ -227,7 +238,8 @@ function arrowImpact(enemy,kind,arrow=a){
   const edge=contact?1/Math.hypot(dx/rx,dy/ry):0;
   const mastery=kind==='shatter' && archiveEnabled && !training?arrowMastery(voyageArrow):null;
   const star=mastery?.count>=6?mastery.award.ink:null;
-  arrowBursts.push({x:enemy.x-dx*edge,y:enemy.y-dy*edge,heading,at:t,kind,star});
+  const halo=kind==='shatter' && Object.values(dutyStyles).find(([name])=>name===outfit.trail)?.[1];
+  arrowBursts.push({x:enemy.x-dx*edge,y:enemy.y-dy*edge,heading,at:t,kind,star,halo});
   if(contact)sound.strike(kind);
 }
 const sparkRays=[[.08,1.12],[-.64,.76],[.85,.84],[-1.42,1],[1.76,.64],[-2.38,.85],[2.88,.68]];
@@ -309,6 +321,13 @@ function drawArrowImpacts(now){
       continue;
     }
     if(burst.kind==='shatter'){
+      if(burst.halo && u<.72){
+        const r=.18+u*.82;
+        for(const sign of [-1,1]){
+          pixelLine(burst.x,burst.y-r,burst.x+sign*r,burst.y,burst.halo,2);
+          pixelLine(burst.x,burst.y+r,burst.x+sign*r,burst.y,burst.halo,1);
+        }
+      }
       for(let i=0;i<8;i++){
         const direction=burst.heading+i*Math.PI/4, reach=(.12+.85*u)*(i%2?.7:1);
         const x=burst.x+Math.cos(direction)*reach,y=burst.y+Math.sin(direction)*reach+u*u*.24;

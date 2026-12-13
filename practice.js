@@ -1,9 +1,31 @@
 // The practice session has no checkpoint or trial draft. Only challenge
-// medals live across attempts, under their own keys in the current profile.
+// medals and personal bests live across attempts, under their own keys in the current profile.
 const practiceBoss=$('#practice-boss'),practiceArrow=$('#practice-arrow');
-const canPractice=room=>archiveEnabled && medalRooms.includes(room) && archiveFacts.has('achievement/boss'+room);
+const canPractice=room=>archiveEnabled && medalRooms.includes(room) &&
+  (archiveFacts.has('achievement/boss'+room) || archiveFacts.has('practice/'+room) || meta.rival?.room===room);
 const practicePrefix=progressPrefix+'practice.1.';
 const practiceMedals=new Set();
+const practiceBest=new Map();
+function bestChallenge(room,arrow,score){
+  const key=practicePrefix+'best.'+room+'.'+arrow;
+  let best=practiceBest.get(key),warning='';
+  try{
+    const saved=JSON.parse(localStorage.getItem(key));
+    if(saved && ['S','A','B'].includes(saved.grade) && Number.isFinite(saved.time) && saved.time>=0)best=saved;
+  }catch{}
+  if(score){
+    const goals=practiceGoals(room);
+    const passed=Number(goals[0][2](score))+Number(goals[1][2](score));
+    const grade=['B','A','S'][passed];
+    if(!best || 'BAS'.indexOf(grade)>'BAS'.indexOf(best.grade) || (grade===best.grade && score.time<best.time)){
+      best={grade,time:score.time};
+      practiceBest.set(key,best);
+      try{localStorage.setItem(key,JSON.stringify(best));}catch{warning='（仅本页）';}
+    }
+    return '本次 '+grade+' · 最佳 '+best.grade+' / '+best.time.toFixed(1)+' 秒'+warning;
+  }
+  return arrow+'箭 · '+(best?'最佳 '+best.grade+' / '+best.time.toFixed(1)+' 秒':'尚无成绩')+' · 无伤且限时为 S';
+}
 function practiceGoals(room){
   const index=medalRooms.indexOf(room),zone=Math.floor(index/3);
   const required=Object.keys(arrowTypes)[index%Object.keys(arrowTypes).length],limit=[45,60,75,90][zone];
@@ -58,7 +80,7 @@ function finishPractice(won){
     const key=practicePrefix+room+'.'+id;practiceMedals.add(key);
     try{localStorage.setItem(key,'1');}catch{warning='本次勋章仅在此页有效。';}
   }
-  const outcome=won?'击破成功':m.dodgeTip || bossHint(room,boss?.phase??1);
+  const outcome=won?'击破成功 · '+bestChallenge(room,arrow,score):m.dodgeTip || bossHint(room,boss?.phase??1);
   panel('练习 · '+bossTitle(room)+' · '+arrow+'箭 · '+t.toFixed(1)+' 秒 · 受击 '+m.hurt+' 次。'+outcome+
     '\n'+practiceRecord(room).replaceAll('\n','　')+' '+warning,[
     ['再次挑战',()=>beginPractice(room,arrow)],['选择首领',showPractice],
@@ -68,5 +90,8 @@ function finishPractice(won){
 }
 $('#menu-practice').onclick=showPractice;
 $('#practice-back').onclick=()=>showMainMenu('menu-practice');
-practiceBoss.onchange=()=>{$('#practice-goals').textContent=practiceRecord(Number(practiceBoss.value));};
+practiceArrow.onchange=practiceBoss.onchange=()=>{
+  const room=Number(practiceBoss.value);
+  $('#practice-goals').textContent=practiceRecord(room)+'\n'+bestChallenge(room,practiceArrow.value);
+};
 $('#practice-start').onclick=()=>beginPractice(Number(practiceBoss.value),practiceArrow.value);

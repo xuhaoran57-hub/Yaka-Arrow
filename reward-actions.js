@@ -45,9 +45,13 @@ function previewRewardReroll(choice,locked=choice.locked){
   }
   return changed?{options,peak,rng:state}:null;
 }
+function eliteRedraw(choice){
+  return bossRulesVersion>=8 && choice.tier==='elite' && currentNode()?.type==='elite' && !choice.eliteUsed;
+}
 function changeReward(choice,action,id,offer){
   if(pendingReward!==choice || choice.tier==='roots' || !choice.tier || rewardHistory.version!==1)return;
-  const free=action==='reroll' && mirrorAvailable('redraw');
+  const elite=action==='reroll' && eliteRedraw(choice);
+  const free=elite || (action==='reroll' && mirrorAvailable('redraw'));
   const cost=free?0:rewardPrices[action]??0,index=choice.options.indexOf(id),locked=choice.locked;
   if(crystals<cost || (action!=='reroll' && index===-1))return;
   if(action==='lock'){
@@ -76,7 +80,7 @@ function changeReward(choice,action,id,offer){
       retained=old.filter(cardId=>cardId!==id);
       options=[...old];options.splice(index,1,...(card?[card.id]:[]));
       rewardHistory.banished.push(id);
-      if(rewardHistory.reserved===id)delete rewardHistory.reserved;
+      if(rewardHistory.reserved===id)cancelReservation();
     }else return;
     if(offer){offer.edit=action;if(free)offer.free=true;if(action==='banish')offer.banished=id;}
     closeTrialOffer(offer);
@@ -85,7 +89,8 @@ function changeReward(choice,action,id,offer){
     if(options.some(card=>moduleCatalog[card].quality==='legendary'))rewardHistory.seenLegendary=true;
   }
   const keyboard=instruments.panel.contains(document.activeElement) && document.activeElement.matches(':focus-visible');
-  if(free)rewardHistory.redrawAt=sector;
+  if(elite)choice.eliteUsed=true;
+  else if(free)rewardHistory.redrawAt=sector;
   if(cost)spendCrystals(cost,({lock:'锁定',reroll:'重抽',banish:'放逐'})[action],id);
   sound.play('coin');showReward();updateBattleHud();writeVoyage();
   if(keyboard){
@@ -109,8 +114,8 @@ function rewardToolbar(choice,mode,offer){
     const prompt=document.createElement('span');prompt.textContent=mode==='lock'?'选择一张重抽时保留的牌':'选择一张牌，本航次将停止提供';
     bar.append(prompt);button('cancel','返回选卡',()=>showModules(choice));
   }else{
-    const cost=mirrorAvailable('redraw')?0:rewardPrices.reroll;
-    button('reroll','重抽 · '+(cost || '免费'),()=>changeReward(choice,'reroll',null,offer),crystals<cost || !previewRewardReroll(choice));
+    const elite=eliteRedraw(choice),cost=elite || mirrorAvailable('redraw')?0:rewardPrices.reroll;
+    button('reroll','重抽 · '+(elite?'精英免费':cost || '免费'),()=>changeReward(choice,'reroll',null,offer),crystals<cost || !previewRewardReroll(choice));
     if(choice.locked!==undefined)button('unlock','解除锁定',()=>changeReward(choice,'unlock',choice.locked,offer));
     else button('lock','锁定 · '+rewardPrices.lock,()=>selectMode('lock'),crystals<rewardPrices.lock || choice.options.length<2 || !choice.options.some(id=>previewRewardReroll(choice,id)));
     button('banish','放逐 · '+rewardPrices.banish,()=>selectMode('banish'),crystals<rewardPrices.banish || !choice.options.some(id=>id!==choice.locked));

@@ -49,6 +49,9 @@ test('连穿升调、三连接箭、音量与静音',()=>{
   assert.ok(notes[0].at<notes[1].at && notes[0].frequency.start<notes[1].frequency.start);
   const pitches=['chord','chord2','chord3'].map(id=>{sound.play(id);return notes.at(-1).frequency.value;});
   assert.ok(pitches[0]<pitches[1] && pitches[1]<pitches[2]);
+  for(const [cue,size] of [['precision1',1],['precision2',2],['precision3',3],['graze',1]]){
+    const before=notes.length;sound.play(cue);assert.equal(notes.length-before,size);
+  }
   for(const cue of ['award','event','eventAlarm','shield']){
     const before=notes.length;sound.play(cue);assert.ok(notes.length>=before+2);
   }

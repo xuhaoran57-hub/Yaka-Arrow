@@ -28,14 +28,45 @@ function drawReturnCue(spot,r,cue){
 }
 function returnContactFeedback(arrow,enemy){
   arrow.passes=(arrow.passes??0)+1;
+  if(arrow.deliberate && arrow.passes===2)precisionReturn();
   if(enemy.hp<=0)arrow.finishes=(arrow.finishes??0)+1;
   const multi=enemy.hp<=0 && arrow.finishes>=2;
   if(arrow.passes>=2)sound.pierce(arrow.passes,multi);
   if(!multi)return;
+  if(arrow.finishes===3 && p.hp>1)spotlight('一箭三穿',enemy);
   if(bossRulesVersion>=7 && arrow.finishes===2)hitstopRemaining=Math.max(hitstopRemaining,.025);
   const kind=arrow===twinArrow?'twinFinish':'returnFinish';
   fx=fx.filter(item=>item.kind!==kind);
   fx.push({kind,x:enemy.x,y:Math.max(1.1,enemy.y-.6),msg:'回程 '+arrow.finishes+' 连杀',end:t+.55});
+}
+// One precise return per volley. A catch is a separate timing action.
+function precisionReturn(){
+  if(bossRulesVersion<8 || training || a.precise)return;
+  a.precise=true;
+  const streak=m.precision=Math.min(3,(m.precision??0)+1);
+  fx.push({x:p.x,y:Math.max(.9,p.y-.75),msg:['','精准收箭','精准二连','精准三连'][streak],end:t+.54});
+  sound.play('precision'+streak);
+}
+function grazeShot(shot,distance){
+  if(bossRulesVersion<8 || training || shot.reflected || shot.graze==='done')return;
+  if(distance<.68){
+    // An invulnerable pass or a projectile born next to the player earns nothing.
+    if(t<inv || !shot.graze)shot.graze='done';
+    else shot.graze='near';
+  }else if(shot.graze==='near'){
+    shot.graze='done';
+    if(t<inv || t<(m.grazeReady??0) || p.hp<=0)return;
+    const arrow=[a,twinArrow].find(f=>f && (f.state==='out' || f.state==='wait') && f.energy<maxEnergy);
+    if(!arrow)return;
+    arrow.energy++;m.grazeReady=t+1.2;
+    fx.push({x:p.x,y:Math.max(.8,p.y-.5),msg:'擦身 · 频能 +1',end:t+.5});
+    sound.play('graze');
+  }else shot.graze='far';
+}
+function spotlight(message,at){
+  if(bossRulesVersion<8 || training)return;
+  fx=fx.filter(f=>f.kind!=='highlight');
+  fx.push({kind:'highlight',x:Math.min(13,Math.max(3,at.x)),y:Math.max(1.25,at.y-.92),msg:message,end:t+.75});
 }
 function perfectReturnCut(enemy,arrow,byReturn){
   if(bossRulesVersion<7 || !byReturn || arrow.state!=='back' || !arrow.deliberate || a.lastBeat ||

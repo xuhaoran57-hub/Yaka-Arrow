@@ -118,6 +118,8 @@ function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence
   }
   if(rules>=6)expandJunctions(map);
   if(rules>=7)addThreeWayFork(map,seed);
+  // Preserve every existing fork. Give the remaining maps a second roll.
+  if(rules>=8 && map.threeWay==null)addThreeWayFork(map,seed^0xb0719);
   return map;
 }
 // Slip an optional room between two existing exits. Its connection must fit

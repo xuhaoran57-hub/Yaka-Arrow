@@ -212,6 +212,7 @@ function drawWhistleArrow(arrow=a) {
   }
   const angle=Math.round(arrow.heading*16/Math.PI)*Math.PI/16, powered=arrow.state==='out'&&outboundPowered(arrow);
   sprite(11,arrow.x,arrow.y,(powered?.61:.48)*(heavy?1.3:1),angle);
+  drawArrowFins(arrow,angle);
   if(arrow===twinArrow){
     const dx=Math.cos(angle),dy=Math.sin(angle);
     pixelLine(arrow.x-.28*dx,arrow.y-.28*dy,arrow.x,arrow.y,'#9bffeb',2);
@@ -321,6 +322,7 @@ function drawCombatCoaching(target){
   const flights=[a,twinArrow].filter(f=>f?.state==='out' && f.hops>0 && (f.goal || f.silentEnd || f.plateEnd));
   const option=flights.length && recallOpportunity(flights);
   if(!option || option.targets.size<2)return;
+  recordReplayCue('双穿');
   if(!signalledVolleys.has(a)){signalledVolleys.add(a);sound.play('align');}
   for(const enemy of option.targets)dial(enemy.x,enemy.y,enemySize(enemy)*.48+.24,'#83ffdc');
   caption('松手双穿  +1',Math.min(13.8,Math.max(2.2,p.x)),p.y>2?p.y-1.1:p.y+1.1,.34,'#99ffde',14);
@@ -366,6 +368,7 @@ function drawChainGuides(target,arrow=a) {
     ctx.strokeStyle=counterflow?'#ffe385':arrow===twinArrow?'#91efdfad':'#ffa59288';ctx.stroke();
     if(counterflow){
       caption('松手反潮',rigPart('lens').x,2.95,.26,'#fff0ad',14);
+      recordReplayCue('反潮');
       if(phase==='play' && m.recallWindows?.tide){
         visibleTideCues.add(arrow);recordTideCue(arrow,'offered');
       }
@@ -415,6 +418,7 @@ function drawMirrorReplay(echo){
 }
 function paintCombat(effectTime) {
   beginArcadeFrame();
+  drawSectorLights(sector,effectTime);
   if(deckPlan)drawDeckCover();
   if(roomTerrain.length)drawRoomTerrain();
   if(m.trace?.until>t)dial(m.trace.x,m.trace.y,.85,'#8aeccc');

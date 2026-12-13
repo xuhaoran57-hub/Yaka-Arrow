@@ -53,6 +53,46 @@ test('旧规则重开只进旧版本，晶币逐笔去重，区分毛消费、�
   }
 });
 
+test('建档不计有效航次，新旧记录按实际穿门与快照去重',t=>{
+  const base={...example.runs[0],id:'base',startedAt:instant+500,endedAt:null,won:null,launchedAt:null};
+  const old={...base,id:'old',launchedAt:undefined,doorsPartial:false,
+    doors:[{sector:'外环',layer:0,hp:6,options:[{kind:'出航',threat:null}],chosen:null,battle:null,after:null}]};
+  const run={...base,id:'second',startedAt:instant+1000,launchedAt:instant+30001};
+  const data={...example,exportedAt:instant+32000,runs:[...example.runs,base,old,run]};
+  const result=sampleReport(t,[data,data])();
+  assert.match(result,/航次 2 趟.*\n仅到中转舱 2 趟/);
+  assert.match(result,/第 3 局起主动收箭 0\/0/);
+  assert.match(result,/重开 0\/1/);
+  const early={...data,exportedAt:instant+800,runs:[...example.runs,base]};
+  const late={...data,runs:[...example.runs,{...base,launchedAt:instant+30000}]};
+  assert.match(sampleReport(t,[late,early])(),/重开 1\/1/);
+  assert.throws(()=>parseSample({...data,runs:[{...base,launchedAt:instant-1}]}));
+});
+
+test('逐屏、首领首遇、触发、留货、提前返航和本地 HTML 看板',t=>{
+  const source=example.runs[0];
+  const door={sector:'外环',layer:6,hp:4,options:[{kind:'首领',threat:null}],chosen:0,room:'裂刃守卫',after:null,
+    battle:{won:false,phase:2,fatal:'横扫',refitUses:2,hurt:4,seconds:50,reward:''}};
+  const offer={sector:0,layer:2,source:'商店',closed:true,offered:['余震','远渡'],available:['余震'],picked:['余震']};
+  const fork={...door,options:[{kind:'战斗',threat:null},{kind:'事件',special:'藏宝舱',threat:null},{kind:'修理',threat:null}],chosen:1,battle:null,reserved:true};
+  const loss={...source,doors:[fork,{...door,hold:'兑现'}],doorsPartial:false,completed:false,finalBuild:['余震'],
+    offers:[offer,{...offer,closed:false}],offersPartial:false,uses:[{name:'余震',count:2}],refit:'标记连爆'};
+  const clear={...source,id:'b',won:true,completed:true,startedAt:instant-500,finalBuild:['余震'],doorsPartial:false,doors:[{...door,battle:{won:true,hurt:0,seconds:2,reward:''}}]};
+  const home={...clear,id:'c',silenceLevel:1,startedAt:instant-100,completed:false};
+  const data={...example,runs:[loss,clear,home],doorAnswers:[{build:source.build,text:'<script>x()</script>'}]};
+  const html=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'yaka-board-')),'report.html');
+  t.after(()=>{fs.rmSync(path.dirname(html),{recursive:true,force:true});});
+  const output=sampleReport(t,[data,data])('--html',html);
+  for(const text of ['外环首领首次交手击破 0/1','第 2 阶段 · 横扫','完整通关 1/3','提前返航 1 趟','启用静默 1/1',
+    '特殊门 · 藏宝舱 出现 1 次','到店兑现 1 次','标记连爆 购入 1 趟 · 已结算 1 战 · 触发 2 次',
+    '余震 展示 1 屏 · 可选时选取 1/1（100.0%） · 触发 2 次 · 携带完整通关 1/3'])assert.ok(output.includes(text),text);
+  const markup=fs.readFileSync(html,'utf8');
+  assert.match(markup,/&lt;script&gt;/);assert.doesNotMatch(markup,/<script>/);assert.match(markup,/<article>/);
+  assert.throws(()=>parseSample({...data,runs:[{...loss,offers:[{...offer,picked:['远渡']}]}]}));
+  const waiting=sampleReport(t,[{...example,runs:[{...loss,doors:[{...door,battle:null}]},clear]}])();
+  assert.match(waiting,/首次交手击破 0\/0.*未结算 1 人/);
+});
+
 test('更新版本后回访和重开仍计入原玩家，局内统计只归开局版本',t=>{
   const second={...example.runs[0],id:'retry',build:example.build,startedAt:instant+30000,endedAt:null,won:null};
   const newer={...example,exportedAt:instant+31000,exportDay:'2020-12-11',

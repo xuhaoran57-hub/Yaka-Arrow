@@ -105,6 +105,10 @@ function runTrialMetricChecks(){
     reload();equal(sample().build,build,'跨档后版本不变');
   }
   newRun(13);equal([sample().build,bossRulesVersion],[trialBuild,currentBossRules],'独立新航次采用新版');
+  equal(sample().launchedAt,null,'中转舱未出航');
+  reload();passDoor(hallDoors[0]);
+  const launched=sample().launchedAt;check(launched>=sample().startedAt,'出航以穿门为准');
+  reload();equal(sample().launchedAt,launched,'恢复航次不重计出航');
   requestNewVoyage(9,0,true,4,'标准','2026-12-11.5');
   document.getElementById('slot-accept').click();
   equal([seed,sample().build,bossRulesVersion],[9,'2026-12-11.5',4],'覆盖提示保留重开参数');

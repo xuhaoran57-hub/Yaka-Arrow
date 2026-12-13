@@ -151,6 +151,13 @@ function observation(sample,asOf,now){
 }
 // Retention follows the player across upgrades. Keep the denominator and all
 // gameplay metrics in the build where the visit or defeat actually occurred.
+function launchTime(row){
+  if(row.launchedAt!==undefined)return row.launchedAt;
+  // Before launch timestamps existed, only an unchosen launch door proves a base-only visit.
+  const first=row.doors?.[0];
+  if(row.endedAt===null && row.doors?.length===1 && first.chosen===null && first.options[0]?.kind==='出航')return null;
+  return row.startedAt;
+}
 function playerActivity(samples,asOf,now){
   const activity=new Map();
   for(const sample of samples){
@@ -160,7 +167,10 @@ function playerActivity(samples,asOf,now){
       activity.set(sample.playerId,player);
     }
     for(const day of sample.days)player.days.add(day);
-    for(const row of sample.runs)player.starts.set(row.id,row.startedAt);
+    for(const row of sample.runs){
+      const at=launchTime(row);
+      if(at!==null)player.starts.set(row.id,at);
+    }
     const observed=observation(sample,asOf,now);
     if(sample.exportedAt>player.exportedAt || (sample.exportedAt===player.exportedAt && observed.time>player.observed.time)){
       player.exportedAt=sample.exportedAt;
@@ -186,13 +196,17 @@ function summarize(samples,activity){
     for(const day of sample.days)player.days.add(day);
     if(sample.answer!==undefined)player.answer=sample.answer;
   }
-  let runs=0,trained=0,offered=0,active=0,passive=0,system=0;
+  let runs=0,baseOnly=0,estimated=0,trained=0,offered=0,active=0,passive=0,system=0;
   let restarts=0,losses=0,restartPending=0,returns=0,eligibleDays=0,dayPending=0;
   let gold=0,bossArrivals=0,dualPicked=0,dualAvailable=0,threatTaken=0,threatOffered=0;
   for(const player of players.values()){
     const intro=[...player.training.values()].filter(t=>!t.practice).sort((a,b)=>a.startedAt-b.startedAt)[0];
     if(intro){offered++;if(intro.result==='completed')trained++;}
-    const ordered=[...player.runs.values()].sort((a,b)=>a.startedAt-b.startedAt || a.id.localeCompare(b.id));
+    for(const [id,row] of player.runs){
+      if(launchTime(row)===null){player.runs.delete(id);baseOnly++;}
+      else if(row.launchedAt===undefined)estimated++;
+    }
+    const ordered=[...player.runs.values()].sort((a,b)=>launchTime(a)-launchTime(b) || a.id.localeCompare(b.id));
     runs+=ordered.length;
     for(const row of ordered.slice(2)){
       active+=row.recalls.active;passive+=row.recalls.passive;system+=row.recalls.system;
@@ -219,6 +233,7 @@ function summarize(samples,activity){
     }
   }
   return ['试玩者 '+players.size+' 人 · 航次 '+runs+' 趟',
+    '仅到中转舱 '+baseOnly+' 趟（不计航次） · 按旧版创建时间估算出航 '+estimated+' 趟',
     '首次引导训练完成 '+rate(trained,offered),
     '第 3 局起主动收箭 '+rate(active,active+passive)+' · 另有系统收箭 '+system+' 次（主动指可续跳、可继续去程或被夹持时手动召回）',
     '战败后 30 秒内重开 '+rate(restarts,losses)+' · 观察未满 30 秒 '+restartPending+' 趟',
@@ -226,7 +241,75 @@ function summarize(samples,activity){
     '观察截止 · '+[...players.values()].filter(p=>p.activity.observed.extended).length+' 人按收集截止时间延长观察，其余截至本机导出',
     '抵达外环首领前见过传说 '+rate(gold,bossArrivals),
     '双频可选时选取 '+rate(dualPicked,dualAvailable)+' · 威胁可避开时进入 '+rate(threatTaken,threatOffered),
-    ...doorReport(players)].join('\n');
+    ...betaReport(players),...doorReport(players)].join('\n');
+}
+
+function betaReport(players){
+  const cards=new Map(),causes=new Map(),specials=new Map(),refits=new Map();
+  let first=0,kills=0,open=0,full=0,exits=0,settled=0,withOffers=0,reserved=0,delivered=0,expired=0;
+  let next=0,hard=0,noNext=0;
+  const card=name=>{
+    if(!cards.has(name))cards.set(name,{seen:0,available:0,picked:0,uses:0,carry:0,clears:0});
+    return cards.get(name);
+  };
+  for(const player of players.values()){
+    const runs=[...player.runs.values()].sort((a,b)=>launchTime(a)-launchTime(b));
+    const outer=runs.flatMap(r=>r.doors??[]).find(d=>d.sector==='外环' && d.options[d.chosen]?.kind==='首领');
+    if(outer?.battle){first++;kills+=Number(outer.battle.won);}
+    else if(outer)open++;
+    const cleared=runs.findIndex(row=>row.completed===true);
+    if(cleared>=0){
+      const again=runs[cleared+1];
+      if(again?.silenceLevel!=null){next++;hard+=Number(again.silenceLevel>0);}
+      else noNext++;
+    }
+    for(const row of runs){
+      if(row.completed!==undefined){
+        settled++;full+=Number(row.completed);exits+=Number(row.won && !row.completed);
+        for(const name of new Set(row.finalBuild)){const c=card(name);c.carry++;c.clears+=Number(row.completed);}
+      }
+      if(row.offers && !row.offersPartial){
+        withOffers++;
+        for(const offer of row.offers){
+          if(!offer.closed)continue;
+          for(const name of new Set(offer.offered))card(name).seen++;
+          for(const name of new Set(offer.available))card(name).available++;
+          for(const name of new Set(offer.picked))card(name).picked++;
+        }
+      }
+      for(const item of row.uses??[])card(item.name).uses+=item.count;
+      if(row.refit){
+        const r=refits.get(row.refit)??{runs:0,rooms:0,triggers:0};
+        r.runs++;
+        for(const d of row.doors??[])if(d.battle?.refitUses!==undefined){r.rooms++;r.triggers+=d.battle.refitUses;}
+        refits.set(row.refit,r);
+      }
+      for(const d of row.doors??[]){
+        for(const {special} of d.options)if(special){
+          const k=specials.get(special)??[0,0,0];k[0]++;
+          if(d.chosen!==null){k[1]++;if(d.options[d.chosen].special===special)k[2]++;}
+          specials.set(special,k);
+        }
+        if(d.reserved)reserved++;
+        if(d.hold==='兑现')delivered++;
+        if(d.hold==='失效')expired++;
+        if(d.battle?.won===false && (d.battle.fatal || d.battle.phase)){
+          const key=(d.room??d.sector)+(d.battle.phase?' 第 '+d.battle.phase+' 阶段':'')+' · '+(d.battle.fatal??'原因未知');
+          causes.set(key,(causes.get(key)??0)+1);
+        }
+      }
+    }
+  }
+  return ['外环首领首次交手击破 '+rate(kills,first)+' · 未结算 '+open+' 人',
+    '完整通关 '+rate(full,settled)+' · 提前返航 '+exits+' 趟（有结算明细）',
+    '首次完整通关后下一趟启用静默 '+rate(hard,next)+' · 尚无可判断后续 '+noNext+' 人（同版本）',
+    ...[...causes].map(([name,n])=>'战败 · '+name+' '+n+' 次'),
+    ...[...specials].map(([name,[seen,choices,picked]])=>'特殊门 · '+name+' 出现 '+seen+' 次 · 已选分岔中进入 '+rate(picked,choices)),
+    ...[...refits].map(([name,r])=>'改装 · '+name+' 购入 '+r.runs+' 趟 · 已结算 '+r.rooms+' 战 · 触发 '+r.triggers+' 次'),
+    '留货 · 带出 '+reserved+' 次 · 到店兑现 '+delivered+' 次 · 失效 '+expired+' 次',
+    '完整选牌记录 '+withOffers+' 趟 · 每个已关闭牌面只计一次，触发为可计数效果累计，携带胜率仅按终局配装统计',
+    ...[...cards].map(([name,c])=>'模块 · '+name+' 展示 '+c.seen+' 屏 · 可选时选取 '+rate(c.picked,c.available)+
+      ' · 触发 '+c.uses+' 次 · 携带完整通关 '+rate(c.clears,c.carry))];
 }
 
 function readSample(file){
@@ -238,10 +321,15 @@ function parseSample(s){
   const day=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s+'T00:00:00Z'));
   const attempt=r=>r && typeof r.id==='string' && time(r.startedAt) && (r.endedAt===null || time(r.endedAt));
   const count=n=>Number.isSafeInteger(n) && n>=0;
+  const name=s=>typeof s==='string' && s.length>0 && s.length<=80;
+  const names=(list,limit)=>Array.isArray(list) && list.length<=limit && list.every(name);
+  const offer=o=>o && count(o.sector) && o.sector<=3 && count(o.layer) && name(o.source) && typeof o.closed==='boolean' &&
+    names(o.offered,4) && names(o.available,4) && names(o.picked,4) &&
+    o.available.every(item=>o.offered.includes(item)) && o.picked.every(item=>o.available.includes(item));
   const validBuild=b=>typeof b==='string' && /^[A-Za-z0-9._-]{1,64}$/.test(b);
   const rowBuild=r=>r.build==null || validBuild(r.build);
   const purchase=p=>p && ['商店','隐藏商人','整备','事件','舱室奖励'].includes(p.source) &&
-    ['购买模块','传说专柜','修理包','重新进货','精炼','拆卸','预购航标','截获航标','乘客日志','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'].includes(p.kind) &&
+    ['购买模块','传说专柜','修理包','重新进货','精炼','拆卸','神秘商人预付','预购航标','截获航标','乘客日志','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'].includes(p.kind) &&
     count(p.amount) && p.amount>0 && count(p.balance) &&
     (p.module===undefined || (typeof p.module==='string' && p.module.length>0 && p.module.length<=64));
   function validRecallWindows(w){
@@ -258,7 +346,10 @@ function parseSample(s){
       tide.hit<=tide.taken && tide.taken<=tide.offered && tide.offered<=w.casts);
   }
   const door=d=>d && typeof d.sector==='string' && count(d.layer) && count(d.hp) && Array.isArray(d.options) &&
-    d.options.length>=1 && d.options.length<=3 && d.options.every(o=>o && typeof o.kind==='string' && (o.threat===null || typeof o.threat==='string')) &&
+    d.options.length>=1 && d.options.length<=3 && d.options.every(o=>o && typeof o.kind==='string' && (o.threat===null || typeof o.threat==='string') && (o.special===undefined || name(o.special))) &&
+    (d.reserved===undefined || d.reserved===true) && (d.hold===undefined || ['兑现','失效'].includes(d.hold)) &&
+    (d.battle?.fatal===undefined || name(d.battle.fatal)) && (d.battle?.phase===undefined || [1,2,3].includes(d.battle.phase)) &&
+    (d.battle?.refitUses===undefined || count(d.battle.refitUses)) &&
     (d.chosen===null || (count(d.chosen) && d.chosen<d.options.length)) &&
     (d.entryCrystals===undefined || count(d.entryCrystals)) &&
     (d.room===undefined || (d.chosen!==null && typeof d.room==='string' && d.room.length>0 && d.room.length<=64)) &&
@@ -285,6 +376,12 @@ function parseSample(s){
     !s.training.every(t=>attempt(t) && rowBuild(t) && typeof t.practice==='boolean' && (t.endedAt===null?t.result===null:['completed','skipped'].includes(t.result))) ||
     !Array.isArray(s.runs) || !s.runs.every(r=>attempt(r) && rowBuild(r) && (r.endedAt===null?r.won===null:typeof r.won==='boolean') &&
       (r.bossRulesVersion===undefined || count(r.bossRulesVersion)) &&
+      (r.completed===undefined || (typeof r.completed==='boolean' && r.endedAt!==null && (!r.completed || r.won) && names(r.finalBuild,60))) &&
+      (r.offers===undefined || (Array.isArray(r.offers) && r.offers.every(offer) && typeof r.offersPartial==='boolean')) &&
+      (r.uses===undefined || (Array.isArray(r.uses) && r.uses.every(item=>item && name(item.name) && count(item.count)))) &&
+      (r.refit===undefined || name(r.refit)) &&
+      (r.launchedAt===undefined || (r.launchedAt===null?r.endedAt===null:
+        time(r.launchedAt) && r.launchedAt>=r.startedAt)) &&
       (r.doors===undefined || (Array.isArray(r.doors) && r.doors.length<=25 && r.doors.every(door) && typeof r.doorsPartial==='boolean')) &&
       r.recalls && ['active','passive','system'].every(k=>count(r.recalls[k])) && (r.choices===undefined || choices(r.choices)))){
     throw Error('文件格式不符合随机试玩导出格式');
@@ -308,6 +405,12 @@ if(require.main===module){
   const inputs=process.argv.slice(2);
   try{
     const now=Date.now();
+    const html=inputs.indexOf('--html');
+    let output;
+    if(html!==-1){
+      output=inputs.splice(html,2)[1];
+      if(!output?.endsWith('.html'))throw Error('--html 需要新的 .html 文件名');
+    }
     let asOf;
     const position=inputs.indexOf('--as-of');
     if(position!==-1){
@@ -332,7 +435,9 @@ if(require.main===module){
       builds.get(sample.build).push(sample);
     }
     const activity=playerActivity(samples,asOf,now);
-    console.log([...builds].map(([build,cohort])=>'试玩版本 '+(build??'未标版本')+'\n'+summarize(cohort,activity)).join('\n\n'));
+    const reports=[...builds].map(([build,cohort])=>({build:build??'未标版本',report:summarize(cohort,activity)}));
+    if(output)fs.writeFileSync(output,require('./playtest-dashboard.cjs').dashboard(reports),{flag:'wx'});
+    console.log(reports.map(({build,report})=>'试玩版本 '+build+'\n'+report).join('\n\n'));
   }catch(error){console.error(error.message);process.exitCode=1;}
 }
 module.exports={parseSample};

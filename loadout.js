@@ -33,6 +33,36 @@ function buildLinks(){
   }
   return {ready,near};
 }
+// Diagnostics stay in memory only. Measure consecutive active frames and
+// the first action in a frame through completion of the canvas draw call.
+const runTiming={frames:[],actions:[],last:null,pending:null};
+function sampleFlightFrame(now,active,drawnAt){
+  const stats=runTiming;
+  if(active && stats.last!==null && now>stats.last){
+    stats.frames.push(now-stats.last);
+    if(stats.frames.length>120)stats.frames.shift();
+  }
+  if(active && stats.pending!==null && drawnAt>=stats.pending){
+    stats.actions.push(drawnAt-stats.pending);
+    if(stats.actions.length>24)stats.actions.shift();
+  }
+  stats.last=active?now:null;
+  stats.pending=null;
+}
+function flightDiagnostics(){
+  const {frames,actions}=runTiming,heap=performance.memory?.usedJSHeapSize;
+  const report=reportNode('details','loadout-note performance-log');
+  const fps=frames.length?(frames.length*1000/frames.reduce((x,y)=>x+y,0)).toFixed(1)+' FPS':'等待采样';
+  const sorted=[...actions].sort((x,y)=>x-y);
+  const response=sorted.length?sorted[Math.ceil(.95*sorted.length)-1].toFixed(1)+' 毫秒':'等待操作';
+  const mib=bytes=>(bytes/1048576).toFixed(1)+' MiB';
+  const replaySize=replayFrames.reduce((sum,f)=>sum+f.image.width*f.image.height*4,0);
+  report.append(reportNode('summary','','本机性能 · '+fps),
+    reportNode('p','','最近 '+frames.length+' 帧 · 超过 33 毫秒 '+frames.filter(ms=>ms>33).length+' 帧。'),
+    reportNode('p','','最近 '+actions.length+' 次操作到绘制完成的 P95 估算 '+response+'，不含屏幕显示延迟。'),
+    reportNode('p','','JS 堆 '+(Number.isFinite(heap)?mib(heap):'浏览器未提供')+' · 复盘像素约 '+mib(replaySize)+'。仅本页采样。'));
+  return report;
+}
 function showLoadout(){
   const {ready,near}=buildLinks(),host=instruments.panel;
   panel(equippedArrowName()+'　·　'+owned.length+' 件模块　·　'+ready.length+' 组联动',[
@@ -48,8 +78,9 @@ function showLoadout(){
   }
   area.append(stats,reportNode('p','loadout-note','单箭 · 零频能 · 主动回程。距离按格，速度按格/秒，未计临时增益和敌方防御。'));
   if(rewardHistory.refit){
-    const [name,effect]=refits[rewardHistory.refit];
-    area.append(reportNode('p','loadout-note','航程改装 · '+name+'（每舱一次）　'+effect));
+    const id=rewardHistory.refit,extra=bossRulesVersion>=8 && advancedRefits[id] && !!encounter;
+    const progress=extra?' 本舱追加 '+(m.advancedUses??0)+'/2。':'';
+    area.append(reportNode('p','loadout-note','航程改装 · '+refits[id][0]+'　'+refitEffect(id)+progress));
   }
   if(rewardHistory.reserved!==undefined)area.append(reportNode('p','loadout-note','下家流动商店留货 · '+moduleCatalog[rewardHistory.reserved].name));
   const rack=reportNode('div','loadout-rack');
@@ -70,6 +101,7 @@ function showLoadout(){
   if(near.length)area.append(reportNode('h3','','本区可补齐'));
   for(const {pair,missing} of near)addPair(pair,missing);
   area.append(reportNode('p','loadout-note','回程夹角　金色表示当前直伤预计可击破，红色表示首领破绽。移动会改变命中结果。'));
+  area.append(flightDiagnostics());
   host.append(area);host.scrollTop=0;
   host.querySelector('button').focus({preventScroll:true});
 }

@@ -28,6 +28,9 @@ const sound = (() => {
  button.onclick=()=>{changePreferences({muted:!preferences.muted});preview();};
  applyPreferences();
  const cues={
+  precision1:[[523,784,.10]],precision2:[[659,988,.10],[988,1175,.08,.065]],
+  precision3:[[784,1175,.1],[1046,1318,.09,.06],[1318,1568,.12,.12]],
+  graze:[[590,1320,.09]],
   hatch:[[285,385,.11],[490,650,.13,.10]],
   launch:[[860,1250,.16],[1190,1330,.10,.12]],recall:[[1190,615,.21]],catch:[[440,440,.095]],
   chord:[[523.25,523.25,.18],[659.25,659.25,.2],[783.99,783.99,.24]],

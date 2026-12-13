@@ -137,6 +137,8 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
     if(!entry.trialText.includes(trialDoorText()))throw Error('归档缺少实际选门与结算结果');
     if(trialMode==='random'){
       const sample=randomTrialSample().runs.find(run=>run.id===voyageId);
+      if(sample?.completed!==true || !sample.launchedAt || sample.finalBuild.join()!==owned.map(id=>moduleCatalog[id].name).join() ||
+        sample.offersPartial || !sample.offers.length || sample.offers.some(row=>!row.closed))throw Error('完整通关的出航、配装或牌面不完整');
       if(!sample?.won || sample.build!==trialBuild || sample.doorsPartial || sample.doors.length!==doors.length ||
         sample.doors.some((d,i)=>d.options[d.chosen]?.kind!==nodeKinds[doors[i].options.find(o=>o.key===doors[i].chosen).kind].label) ||
         sample.doors.reduce((sum,d)=>sum+d.after.echoes,0)!==entry.earned)throw Error('试玩 JSON 的实选门与整趟结算不符');
