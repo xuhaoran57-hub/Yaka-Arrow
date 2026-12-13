@@ -1,3 +1,27 @@
+function runWeeklyChecks(){
+  let checks=0;
+  const check=(ok,label)=>{if(!ok)throw Error(label);checks++;};
+  const monday=Date.parse('2026-12-13T16:00:00Z');
+  check(todayDailySeed(monday-1)===20261207 && todayDailySeed(monday)===20261214,'周一北京时间轮换');
+  const arrows=new Set();
+  for(let i=0;i<15;i++){
+    const key=todayDailySeed(monday+604800000*i),profile=weeklyProfile(key);
+    arrows.add(profile.arrow);
+    newRun(key);
+    check(owned[0]===profile.module && voyageArrow===profile.arrow && !retuneTargets(owned[0]).length,'锁定周配装');
+    check(writeVoyage() && restoreVoyage(readVoyage()),'出发前存读 '+profile.arrow);
+    passDoor(hallDoors[0]);check(writeVoyage() && restoreVoyage(readVoyage()),'战中重载 '+profile.arrow);
+    const slot=readVoyage();
+    check(!validVoyage({...slot.data,owned:[]}) && !validVoyage({...slot.data,weeklyVersion:undefined}),'拒绝缺失变异与混档');
+    const code=dailyTrailCode({seed,bossRoster,trails:[route]});
+    check(readDailyTrail(code,seed,dailyCharts(seed))[0][0]===chart.start,'周航迹互通');
+    let rejected=false;try{readDailyTrail(code.replace('WEEK1','YAKA2'),seed,dailyCharts(seed));}catch{rejected=true;}
+    check(rejected,'不接受每日码');
+    finish();check(pendingReward.options?.length===3,'周挑战首舱三根频段');
+  }
+  check(arrows.size===5 && !archiveEnabled && [...testStorage.keys()].every(k=>k.startsWith('whistle-arrow.weekly.')),'挑战隔离');
+  return checks+' 项通过 · 15 周变异、五箭与独立航迹';
+}
 function runDailyRegressions(){
   const originalNow=Date.now,day=20261207,midnight=Date.parse('2026-12-07T16:00:00Z');
   let now=midnight-60000,checks=0;

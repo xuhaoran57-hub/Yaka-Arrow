@@ -4,6 +4,31 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {createCollector}=require('../tools/playtest-collector.cjs');
+const sendChunks=require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname,'../trial-transfer.js'),'utf8')+
+  '\nsendTrialChunks',{Blob,newLocalId:()=>'22-33-44-55'});
+
+test('大样本跨 UTF-8 分片，断传或乱序不覆盖旧数据，重新上传后只写完整记录',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'yaka-chunks-')),server=createCollector({dir});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();server.closeAllConnections();fs.rmSync(dir,{recursive:true,force:true});});
+  const url='http://127.0.0.1:'+server.address().port+'/api/playtest';
+  const post=options=>fetch(url,{method:'POST',...options});
+  const build='2026-12-13.2',playerId='1-2-3-4',day='2026-12-13';
+  const old={format:'whistle-arrow-random-v2',build,playerId,exportedAt:1,exportDay:day,visits:[{build,day}],training:[],runs:[],doorAnswers:[]};
+  const saved=()=>JSON.parse(fs.readFileSync(path.join(dir,playerId+'.json'),'utf8'));
+  await sendChunks(JSON.stringify(old),true,post);
+  const big=JSON.stringify({...old,exportedAt:2,runs:Array.from({length:8000},(_,i)=>({id:'航程-'+i,build,startedAt:1,endedAt:2,
+    won:false,recalls:{active:1,passive:0,system:0},finalBuild:['跃频','标频','截频']}))});
+  assert.ok(Buffer.byteLength(big)>1048576);
+  await assert.rejects(sendChunks(big,false,options=>{
+    if(options.headers['X-Playtest-Part']==='1')options.headers['X-Playtest-Part']='2';
+    return post(options);
+  }),e=>e.status===409);
+  assert.equal(saved().exportedAt,1);
+  assert.equal(await sendChunks(big,false,post),true);
+  assert.deepEqual(saved().runs,JSON.parse(big).runs);
+  await assert.rejects(sendChunks('x'.repeat(8388609),false,post),e=>e.status===413);
+});
 
 test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留最新一份',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'yaka-collect-'));
@@ -22,7 +47,7 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   const discovery=await fetch(url,{method:'HEAD'});
   assert.equal(discovery.status,204);
   assert.equal(discovery.headers.get('X-Playtest-Collector'),'1');
-  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-13.1');
+  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-13.2');
   assert.deepEqual(fs.readdirSync(dir),[],'确认收集服务不产生试玩记录');
   assert.equal(await post(sample('1-2-3-4',10)),204);
   const before=Date.now();

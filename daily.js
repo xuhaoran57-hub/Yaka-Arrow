@@ -1,7 +1,21 @@
 // Daily rules v1 use the calendar date as a readable seed and the original, unupgraded loadout.
 const dailyPoolVersion=5;
+const challengeName=weeklyMode?'每周变异':'每日挑战';
+const challengeStart=weeklyMode?'开始本周变异':'开始今日挑战';
+function weeklyProfile(key){
+  const date=dailyDate(key);
+  if(!date)return null;
+  const monday=new Date(date+'T00:00:00Z');
+  if(monday.getUTCDay()!==1)return null;
+  const week=Math.floor(monday.getTime()/604800000);
+  const arrow=['标准','双生','重鸣','共振','静默'][((week%5)+5)%5];
+  const choices=arrow==='静默'?[19,20]:[18,19,20];
+  return {arrow,module:choices[Math.abs(week)%choices.length]};
+}
 function todayDailySeed(now=Date.now()){
-  const date=new Date(now+8*3600000).toISOString().slice(0,10);
+  const local=new Date(now+8*3600000);
+  if(weeklyMode)local.setUTCDate(local.getUTCDate()-(local.getUTCDay()+6)%7);
+  const date=local.toISOString().slice(0,10);
   return Number(date.replaceAll('-',''));
 }
 function dailyDate(value){
@@ -18,19 +32,19 @@ function validDailyTrails(maps,trails){
     validChartTrail(maps[i],trail) && trail.length>0 && (i===trails.length-1 || trail.at(-1)===maps[i].boss));
 }
 function dailyTrailCode(entry){
-  return [entry.bossRoster?'YAKA2':'YAKA1',entry.seed,...entry.trails.map(trail=>trail.join('.'))].join('/');
+  return [weeklyMode?'WEEK1':entry.bossRoster?'YAKA2':'YAKA1',entry.seed,...entry.trails.map(trail=>trail.join('.'))].join('/');
 }
 function readDailyTrail(code,runSeed,maps){
   const parts=code.trim().split('/');
   const format=parts.shift();
-  if(code.length>128 || !['YAKA1','YAKA2'].includes(format))throw Error('请粘贴完整的每日航迹码。');
+  if(code.length>128 || !(weeklyMode?format==='WEEK1':['YAKA1','YAKA2'].includes(format)))throw Error('请粘贴完整的'+challengeName+'航迹码。');
   const date=parts.shift();
   if(!dailyDate(Number(date)) || date!==String(Number(date)))throw Error('航迹码的日期无效。');
-  if(Number(date)!==runSeed)throw Error('两趟出航日期不同，请选择同一天的记录。');
+  if(Number(date)!==runSeed)throw Error(weeklyMode?'请选同一周的航迹。':'两趟出航日期不同，请选择同一天的记录。');
   if(!parts.every(s=>/^(?:0|[1-9]\d?)(?:\.(?:0|[1-9]\d?)){0,7}$/.test(s)))throw Error('航迹码的舱室编号无效。');
   const trails=parts.map(s=>s.split('.').map(Number));
   if(!validDailyTrails(maps,trails))throw Error('这条航迹没有沿当日航图的舱门相连。');
-  if((format==='YAKA2')!==(maps[0].rotationRoom!==undefined))throw Error('两条航迹的首领规则版本不同。');
+  if((format!=='YAKA1')!==(maps[0].rotationRoom!==undefined))throw Error('两条航迹的首领规则版本不同。');
   return trails;
 }
 function describeDailyTrails(maps,own,other){
@@ -85,14 +99,22 @@ function refreshDailyDate(){
   clearTimeout(dailyDateTimer);
   if($('#daily-view').hidden)return;
   const now=Date.now(),dayLength=86400000;
-  $('#daily-date').textContent=dailyDate(todayDailySeed(now))+' · 北京时间零点更新';
+  const key=todayDailySeed(now);
+  $('#daily-date').textContent=dailyDate(key)+(weeklyMode?' 起 · 北京时间周一零点更新':' · 北京时间零点更新');
+  if(weeklyMode){
+    const profile=weeklyProfile(key),card=moduleCatalog[profile.module];
+    $('#daily-title').textContent=challengeName;
+    $('#daily-rules').textContent=profile.arrow+'箭 · '+card.name+'（锁定）　'+card.description+' 固定航图，独立存档，可跨周续玩。';
+    const label=document.querySelector('label[for="daily-peer"]');
+    if(label)label.textContent='另一趟同周航迹码';
+  }
   dailyDateTimer=setTimeout(refreshDailyDate,dayLength-(now+8*3600000)%dayLength);
 }
 function showDailySetup(selectedId){
   fromPause=false;displayMenu($('#daily-view'));
   const slot=readVoyage(),start=$('#daily-start'),resume=$('#daily-resume');
   refreshDailyDate();
-  start.textContent='开始今日挑战';resume.hidden=slot.state!=='ready';
+  start.textContent=challengeStart;resume.hidden=slot.state!=='ready';
   if(slot.state==='ready')resume.textContent='继续 '+dailyDate(slot.data.seed)+' · '+placeName(slot.data);
   start.onclick=()=>{
     if(readVoyage().raw!==slot.raw){showDailySetup();return;}

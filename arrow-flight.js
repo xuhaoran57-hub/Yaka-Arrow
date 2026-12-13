@@ -173,6 +173,12 @@ const wakeColors=[
   ['#b05b55','#ed875d','#ffb66d','#ffde86']
 ];
 const outfitWakes={
+  金羽:[['#924325','#dd7a25','#ffd968','#fffaea'],['#a8612c','#ffad59','#fff096','#fffdec']],
+  霜焰:[['#255782','#24a0ba','#9ff7f0','#fbffff'],['#8e4367','#e774a5','#ffc0ca','#fff7dc']],
+  铜辉:[['#72373a','#ce5847','#f9ac76','#fff3c0'],['#653c39','#c9775b','#ffc698','#fff2d6']],
+  弦光:[['#682f8c','#a446ae','#e580e6','#f7f0ff'],['#24558c','#599bdb','#9fffdc','#f0fff8']],
+  靛星:[['#292565','#494ab3','#938dff','#dfeaff'],['#26357b','#3a7acd','#81d9ff','#f4ffff']],
+  五色弧:[['#512e91','#df549e','#ffb966','#fff6c1'],['#394280','#4991d2','#71e6d7','#eafff8']],
   星雨:[['#293c76','#495dcb','#59cbff','#dcffff'],['#484190','#757bff','#86deff','#ffffff']],
   月轮:[['#522c70','#9f55af','#efa1eb','#ffecff'],['#67378b','#c96dbc','#ffb1cc','#fff5f5']],
   曙光:[['#9b3a41','#ed6b41','#ffa538','#ffffab'],['#ac4255','#fa696f','#ffbf54','#ffffff']],
@@ -256,6 +262,7 @@ function drawArrowImpacts(now){
   const intensity=reducedMotion.matches?Math.min(preferences.effects,1):preferences.effects;
   for(const burst of arrowBursts){
     const u=(now-burst.at)/burstLifetime,fade=1-u;
+    if(['hit','boost','return'].includes(burst.kind))drawArrowSignature(burst,u,intensity);
     if(burst.kind==='shield'){
       // A cyan hexagon breaks outwards. Keep the centre clear for damage sparks.
       const spread=intensity===2?.48*(1-fade*fade):0;
@@ -321,6 +328,7 @@ function drawArrowImpacts(now){
       continue;
     }
     if(burst.kind==='shatter'){
+      drawLiveryBurst(burst,u);
       if(burst.halo && u<.72){
         const r=.18+u*.82;
         for(const sign of [-1,1]){

@@ -1,0 +1,138 @@
+// One activation of each equipped finale per encounter. No rolls or frame-driven timers.
+const finaleCards={
+  silent:['静海贯星','持箭 0.75 秒蓄满，直线穿过一敌后对后续首个存活的非首领追加 3 点。'],
+  relay:['星印连锁','引爆时传向 3 格内其他带标小怪，每跳追加 2 点，最多两跳，保留标记。'],
+  counter:['截频震荡','4 秒内再次打断，对 3 格内最多三名其他小怪各追加 2 点。'],
+  rhythm:['重奏蓄能','三连完美接箭后储存 3 层，每层为一次去程主命中追加 2 点，限非首领。'],
+  trace:['回声复奏','主动回程穿伤第二个目标，0.3 秒后在原位对 3 格内两名小怪各追加 2 点。'],
+  fork:['星群分裂','第 5 跳向 4 格内两名其他小怪各分裂 2 点。']
+};
+function finaleReady(id){
+  return bossRulesVersion>=10 && !training && !sparring && !m.finals?.[id] &&
+    (id==='silent'?voyageArrow==='静默' && has(moduleEffects.silentLine):rewardHistory.refit===id);
+}
+function openFinale(id,at){
+  const row=(m.finals??={})[id]={damage:0};
+  fx.push({x:at.x,y:Math.max(1,at.y-1.15),msg:'✦ '+finaleCards[id][0],end:t+.85});
+  sound.play('link');
+  return row;
+}
+function finaleTargets(center,radius){
+  return live().filter(e=>e!==center && !e.boss && !e.part && !e.elite && !e.ward && !e.pillar &&
+    !e.prism && !e.relayPost && !tetherProtected(e) && !(e.shieldUntil>t) && !reflectsArrow(e) &&
+    dist(center,e)<=radius).sort((x,y)=>dist(center,x)-dist(center,y));
+}
+function finaleStrike(row,from,target,amount){
+  if(target.hp<=0)return;
+  const hp=target.hp;
+  loseEnemyHealth(target,amount);
+  if(target.hp>=hp)return;
+  row.damage=roundDamage(row.damage+hp-Math.max(0,target.hp));
+  if(from!==target)recordArrowRay(from.x,from.y,target,'splitRay');
+  arrowImpact(target,'echo');
+}
+function forkFinale(source){
+  if(!finaleReady('fork'))return;
+  const others=finaleTargets(source,4).slice(0,2);
+  if(!others.length)return;
+  const row=openFinale('fork',source);
+  for(const target of others)finaleStrike(row,source,target,2);
+}
+function traceFinale(source){
+  if(!finaleReady('trace'))return;
+  openFinale('trace',source).echo={x:source.x,y:source.y,at:t+.3};
+}
+function tickTraceFinale(){
+  const row=m.finals?.trace,echo=row?.echo;
+  if(!echo || t<echo.at)return;
+  delete row.echo;
+  arrowImpact(echo,'detonate');
+  for(const target of finaleTargets(echo,3).slice(0,2))finaleStrike(row,echo,target,2);
+}
+function rhythmFinale(enemy){
+  const row=m.finals?.rhythm;
+  if(!row?.charges || enemy.hp<=0 || enemy.boss || enemy.part || enemy.ward || enemy.shieldUntil>t)return;
+  const before=row.damage;
+  finaleStrike(row,enemy,enemy,2);
+  if(row.damage>before)row.charges--;
+}
+function counterFinale(source){
+  if(!finaleReady('counter'))return;
+  const targets=finaleTargets(source,3).slice(0,3);
+  if(!targets.length)return;
+  const row=openFinale('counter',source);
+  arrowImpact(source,'detonate');
+  for(const target of targets)finaleStrike(row,source,target,2);
+}
+// Capture the links before paired-mark and spread can remove or create seals.
+function relayPath(source){
+  if(!finaleReady('relay'))return;
+  const path=[source];
+  while(path.length<=2){
+    const next=finaleTargets(path.at(-1),3).find(e=>e.knot>t && !path.includes(e));
+    if(!next)break;
+    path.push(next);
+  }
+  return path.length>1?path:null;
+}
+function relayFinale(path){
+  if(!path.slice(1).some(e=>e.hp>0))return;
+  const row=openFinale('relay',path[0]);
+  for(let i=1;i<path.length;i++)finaleStrike(row,path[i-1],path[i],2);
+}
+function silentCharged(){
+  return finaleReady('silent') && t-(m.silentRest??0)>=.75;
+}
+function silentFinale(arrow,enemy){
+  if(!arrow.chargedLine || !arrow.piercedCount || !finaleReady('silent') || enemy.hp<=0 ||
+     enemy.boss || enemy.part || enemy.ward || enemy.shieldUntil>t || tetherProtected(enemy))return;
+  finaleStrike(openFinale('silent',enemy),enemy,enemy,3);
+  delete arrow.chargedLine;
+}
+function finaleHint(id){
+  const card=finaleCards[id];
+  if(!(bossRulesVersion>=10) || !card || training || sparring)return '';
+  return ' 终极 · '+card[0]+'（每舱一次）'+card[1];
+}
+function drawFinaleMeter(){
+  if(!preferences.hints || !(bossRulesVersion>=10) || training || sparring)return;
+  const charges=m.finals?.rhythm?.charges??0;
+  const ready=voyageArrow==='静默' && finaleReady('silent') && a.state==='hand';
+  if(!ready && !charges)return;
+  const x=Math.max(.52,Math.min(15.48,p.x)),y=p.y>1.1?p.y-.78:p.y+.78;
+  const filled=ready?Math.min(3,Math.floor((t-(m.silentRest??0))*4)):charges;
+  for(let i=0;i<3;i++)mirrorGem(x+(i-1)*.23,y,.085,i<filled?(ready?'#86fdec':'#ffe08d'):'#435776');
+}
+function collectFinales(){
+  for(const [id,row] of Object.entries(m.finals??{})){
+    const total=(voyageStats.finals??={})[id]??={count:0,damage:0};
+    total.count++;total.damage=roundDamage(total.damage+row.damage);
+  }
+}
+function finaleReport(rows){
+  return Object.entries(rows??{}).map(([id,row])=>finaleCards[id][0]+' ×'+(row.count??1)+' · 直伤 '+row.damage+
+    (row.charges?' · 剩余 '+row.charges+' 层':'')).join('　');
+}
+function validFinales(rows,stats){
+  return rows===undefined || !!(rows && typeof rows==='object' && !Array.isArray(rows) &&
+    Object.entries(rows).every(([id,row])=>Object.hasOwn(finaleCards,id) && row &&
+      Number.isFinite(row.damage) && row.damage>=0 && row.damage<=1e9 &&
+      (stats?Number.isInteger(row.count) && row.count>0 && row.count<=stats.fights:row.count===undefined)));
+}
+function validFinaleBattle(data,battle,type,refit){
+  const {finals,silentRest}=battle.metrics;
+  const charged=battle.arrow?.chargedLine;
+  if(finals===undefined && silentRest===undefined && charged===undefined)return true;
+  if(!(data.bossRulesVersion>=10) || !validFinales(finals))return false;
+  const silent=type==='静默' && data.owned.includes(moduleEffects.silentLine);
+  if(charged!==undefined && (charged!==true || !silent || finals?.silent || battle.arrow.state==='hand'))return false;
+  if(silentRest!==undefined && (!silent || finals?.silent || battle.arrow?.state!=='hand' ||
+      !Number.isFinite(silentRest) || silentRest<0 || silentRest>data.time))return false;
+  return Object.entries(finals??{}).every(([id,row])=>{
+    if(id==='silent'?!silent:id!==refit)return false;
+    const q=row.echo;
+    if(q!==undefined && (id!=='trace' || !q || ![q.x,q.y,q.at].every(Number.isFinite) ||
+        Math.abs(q.x)>20 || Math.abs(q.y)>14 || q.at<data.time-1e-8 || q.at>data.time+.3+1e-8))return false;
+    return id==='rhythm'?Number.isInteger(row.charges) && row.charges>=0 && row.charges<=3:row.charges===undefined;
+  });
+}

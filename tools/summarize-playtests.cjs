@@ -185,23 +185,30 @@ function summarize(samples,activity){
   for(const sample of [...samples].sort((a,b)=>a.exportedAt-b.exportedAt)){
     let player=players.get(sample.playerId);
     if(!player){
-      player={runs:new Map(),training:new Map(),days:new Set(),activity:activity.get(sample.playerId)};
+      player={runs:new Map(),training:new Map(),drills:new Map(),days:new Set(),activity:activity.get(sample.playerId)};
       players.set(sample.playerId,player);
     }
-    for(const name of ['runs','training']){
-      for(const row of sample[name]){
+    for(const name of ['runs','training','drills']){
+      for(const row of sample[name]??[]){
         if(player[name].get(row.id)?.endedAt==null)player[name].set(row.id,row);
       }
     }
     for(const day of sample.days)player.days.add(day);
-    if(sample.answer!==undefined)player.answer=sample.answer;
+    if(sample.answer!==undefined){player.answer=sample.answer;player.agreement=sample.agreement;}
   }
+  const lessons=['连跳','召回','回程穿靶','侧移躲弹'].map(name=>({name,seen:0,done:0,ms:0,retries:0,skips:0,open:0}));
   let runs=0,baseOnly=0,estimated=0,trained=0,offered=0,active=0,passive=0,system=0;
   let restarts=0,losses=0,restartPending=0,returns=0,eligibleDays=0,dayPending=0;
   let gold=0,bossArrivals=0,dualPicked=0,dualAvailable=0,threatTaken=0,threatOffered=0;
   for(const player of players.values()){
     const intro=[...player.training.values()].filter(t=>!t.practice).sort((a,b)=>a.startedAt-b.startedAt)[0];
     if(intro){offered++;if(intro.result==='completed')trained++;}
+    intro?.steps?.forEach((step,i)=>{
+      const row=lessons[i];row.seen++;row.retries+=step.retries;
+      if(step.passed){row.done++;row.ms+=step.ms;}
+      else if(intro.result==='skipped')row.skips++;
+      else row.open++;
+    });
     for(const [id,row] of player.runs){
       if(launchTime(row)===null){player.runs.delete(id);baseOnly++;}
       else if(row.launchedAt===undefined)estimated++;
@@ -235,6 +242,8 @@ function summarize(samples,activity){
   return ['试玩者 '+players.size+' 人 · 航次 '+runs+' 趟',
     '仅到中转舱 '+baseOnly+' 趟（不计航次） · 按旧版创建时间估算出航 '+estimated+' 趟',
     '首次引导训练完成 '+rate(trained,offered),
+    ...lessons.filter(s=>s.seen).map(s=>'首训步骤 · '+s.name+' '+rate(s.done,s.seen)+' · 重试 '+s.retries+
+      ' · 跳过 '+s.skips+' · 未结束 '+s.open+' · 通过平均用时 '+(s.done?(s.ms/s.done/1000).toFixed(1)+' 秒':'暂无')),
     '第 3 局起主动收箭 '+rate(active,active+passive)+' · 另有系统收箭 '+system+' 次（主动指可续跳、可继续去程或被夹持时手动召回）',
     '战败后 30 秒内重开 '+rate(restarts,losses)+' · 观察未满 30 秒 '+restartPending+' 趟',
     '次日回访 '+rate(returns,eligibleDays)+' · 观察未满次日 '+dayPending+' 人',
@@ -245,6 +254,9 @@ function summarize(samples,activity){
 }
 
 function betaReport(players){
+  const ratings=[...players.values()].map(p=>p.agreement).filter(Number.isInteger);
+  const bands=new Map(['跃频','标频','截频'].map(b=>[b,0]));
+  let classified=0,mixed=0,drills=0,finished=0,practiceKills=0,followed=0,followKills=0,waiting=0;
   const cards=new Map(),causes=new Map(),specials=new Map(),refits=new Map();
   let first=0,kills=0,open=0,full=0,exits=0,settled=0,withOffers=0,reserved=0,delivered=0,expired=0;
   let next=0,hard=0,noNext=0;
@@ -254,6 +266,23 @@ function betaReport(players){
   };
   for(const player of players.values()){
     const runs=[...player.runs.values()].sort((a,b)=>launchTime(a)-launchTime(b));
+    const latest=new Map();
+    for(const d of player.drills.values()){
+      drills++;
+      if(d.endedAt===null)continue;
+      finished++;practiceKills+=Number(d.won);
+      if((latest.get(d.room)??-1)<d.endedAt)latest.set(d.room,d.endedAt);
+    }
+    for(const [room,end] of latest){
+      const door=runs.filter(r=>launchTime(r)>=end).flatMap(r=>r.doors??[])
+        .find(d=>d.room===room && d.options[d.chosen]?.kind==='首领');
+      if(!door?.battle){waiting++;continue;}
+      followed++;followKills+=Number(door.battle.won);
+    }
+    for(const r of runs)if(r.completed && r.bands?.length){
+      classified++;mixed+=Number(r.bands.length>1);
+      for(const b of r.bands)bands.set(b,bands.get(b)+1/r.bands.length);
+    }
     const outer=runs.flatMap(r=>r.doors??[]).find(d=>d.sector==='外环' && d.options[d.chosen]?.kind==='首领');
     if(outer?.battle){first++;kills+=Number(outer.battle.won);}
     else if(outer)open++;
@@ -286,9 +315,10 @@ function betaReport(players){
       }
       for(const d of row.doors??[]){
         for(const {special} of d.options)if(special){
-          const k=specials.get(special)??[0,0,0];k[0]++;
+          const label=row.guided && d.sector==='外环'?special+'（保底航次外环）':special;
+          const k=specials.get(label)??[0,0,0];k[0]++;
           if(d.chosen!==null){k[1]++;if(d.options[d.chosen].special===special)k[2]++;}
-          specials.set(special,k);
+          specials.set(label,k);
         }
         if(d.reserved)reserved++;
         if(d.hold==='兑现')delivered++;
@@ -301,6 +331,11 @@ function betaReport(players){
     }
   }
   return ['外环首领首次交手击破 '+rate(kills,first)+' · 未结算 '+open+' 人',
+    '选门有依据同意率 '+rate(ratings.filter(n=>n>=4).length,ratings.length)+' · 4–5 分 / 已作答玩家',
+    '练习击破 '+rate(practiceKills,finished)+' · 选填进入 '+drills+' 次 · 未结算 '+(drills-finished)+' 次',
+    '练习后同首领首次正式击破 '+rate(followKills,followed)+' · 每人每首领取最后一次已结算练习 · 待观察 '+waiting,
+    '通关主频段 · '+[...bands].map(([b,n])=>b+' '+(classified?(100*n/classified).toFixed(1)+'%':'暂无')).join(' · ')+
+      ' · 已分类 '+classified+' 趟 · 并列平分 '+mixed+' 趟 · 未知 '+(full-classified)+' 趟',
     '完整通关 '+rate(full,settled)+' · 提前返航 '+exits+' 趟（有结算明细）',
     '首次完整通关后下一趟启用静默 '+rate(hard,next)+' · 尚无可判断后续 '+noNext+' 人（同版本）',
     ...[...causes].map(([name,n])=>'战败 · '+name+' '+n+' 次'),
@@ -368,14 +403,22 @@ function parseSample(s){
   const legacy=s?.format==='whistle-arrow-random-v1';
   const visitData=legacy?Array.isArray(s.days) && s.days.every(day):s?.format==='whistle-arrow-random-v2' &&
     validBuild(s.build) && Array.isArray(s.visits) && s.visits.every(v=>v && rowBuild(v) && day(v.day)) &&
-    Array.isArray(s.doorAnswers) && s.doorAnswers.every(a=>a && validBuild(a.build) && typeof a.text==='string' && a.text.length<=300);
+    Array.isArray(s.doorAnswers) && s.doorAnswers.every(a=>a && validBuild(a.build) && typeof a.text==='string' && a.text.length<=300 &&
+      (a.agreement===undefined || [1,2,3,4,5].includes(a.agreement)));
   if(!visitData || typeof s.playerId!=='string' || !s.playerId || !time(s.exportedAt) ||
     (s.collectedAt!==undefined && !time(s.collectedAt)) ||
     (s.utcOffsetMinutes!==undefined && (!Number.isInteger(s.utcOffsetMinutes) || Math.abs(s.utcOffsetMinutes)>840)) ||
     !day(s.exportDay) || !Array.isArray(s.training) ||
-    !s.training.every(t=>attempt(t) && rowBuild(t) && typeof t.practice==='boolean' && (t.endedAt===null?t.result===null:['completed','skipped'].includes(t.result))) ||
+    (s.drills!==undefined && !(Array.isArray(s.drills) && s.drills.every(d=>attempt(d) && validBuild(d.build) && name(d.room) &&
+      (d.endedAt===null?d.won===null:typeof d.won==='boolean' && d.endedAt>=d.startedAt)))) ||
+    !s.training.every(t=>attempt(t) && rowBuild(t) && typeof t.practice==='boolean' && (t.endedAt===null?t.result===null:['completed','skipped'].includes(t.result)) &&
+      (t.steps===undefined || (Array.isArray(t.steps) && t.steps.length>=1 && t.steps.length<=4 &&
+        (t.result!=='completed' || t.steps.length===4) && t.steps.every((r,i)=>r && count(r.ms) && count(r.retries) &&
+          r.passed===(i<t.steps.length-1 || t.result==='completed'))))) ||
     !Array.isArray(s.runs) || !s.runs.every(r=>attempt(r) && rowBuild(r) && (r.endedAt===null?r.won===null:typeof r.won==='boolean') &&
       (r.bossRulesVersion===undefined || count(r.bossRulesVersion)) &&
+      (r.guided===undefined || typeof r.guided==='boolean') &&
+      (r.bands===undefined || (names(r.bands,3) && r.bands.every(b=>['跃频','标频','截频'].includes(b)) && new Set(r.bands).size===r.bands.length)) &&
       (r.completed===undefined || (typeof r.completed==='boolean' && r.endedAt!==null && (!r.completed || r.won) && names(r.finalBuild,60))) &&
       (r.offers===undefined || (Array.isArray(r.offers) && r.offers.every(offer) && typeof r.offersPartial==='boolean')) &&
       (r.uses===undefined || (Array.isArray(r.uses) && r.uses.every(item=>item && name(item.name) && count(item.count)))) &&
@@ -392,12 +435,12 @@ function parseSample(s){
   function group(build){
     build??=null;
     if(!groups.has(build))groups.set(build,{build,playerId:s.playerId,exportedAt:s.exportedAt,exportDay:s.exportDay,
-      collectedAt:s.collectedAt,utcOffsetMinutes:s.utcOffsetMinutes,days:[],runs:[],training:[]});
+      collectedAt:s.collectedAt,utcOffsetMinutes:s.utcOffsetMinutes,days:[],runs:[],training:[],drills:[]});
     return groups.get(build);
   }
   for(const v of s.visits)group(v.build).days.push(v.day);
-  for(const kind of ['training','runs'])for(const row of s[kind])group(row.build)[kind].push(row);
-  for(const a of s.doorAnswers)group(a.build).answer=a.text;
+  for(const kind of ['training','runs','drills'])for(const row of s[kind]??[])group(row.build)[kind].push(row);
+  for(const a of s.doorAnswers)Object.assign(group(a.build),{answer:a.text,agreement:a.agreement});
   return [...groups.values()];
 }
 

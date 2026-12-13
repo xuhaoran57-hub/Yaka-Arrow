@@ -1263,7 +1263,7 @@ function runCombatRegressions() {
       ];
       for(const fixture of fixtures){
         newRun(fixture.seed);
-        roomVersion=0;bossRoster=null;chart=voyageChart(0);rewardHistory=newRewardHistory();
+        roomVersion=0;bossRoster=null;bossRulesVersion=0;chart=voyageChart(0);rewardHistory=newRewardHistory();
         hallDoors[0].button.click();arrive();
         voyagePoolVersion=2;threatVersion=0; // Published 53-card routes and their original reward odds.
         for(const [step,pick] of fixture.picks.entries()){
@@ -2111,7 +2111,8 @@ function runCombatRegressions() {
 
     function boardShipyard(s,arrow='标准',build=[],legacy=false){
       newRun(s);voyageArrow=arrow;
-      if(legacy){roomVersion=0;bossRoster=null;}
+      // Match restoreVoyage: an unversioned roster cannot emit new battle metrics.
+      if(legacy){roomVersion=0;bossRoster=null;bossRulesVersion=0;chart=voyageChart(0);}
       if(arrow==='静默' || arrow==='共振')voyagePoolVersion=currentPoolVersion;
       completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
       owned=[...build];route=[chart.start];nodeId=chart.start;
@@ -2372,6 +2373,7 @@ function runCombatRegressions() {
       input(' ',true);tickUntil(()=>jammer.hp<=0,'再次发射击破装置');
       equal([a.hops,a.state,a.goal===gun,a.x],[1,'out',true,jammer.x],'击破的同一步已经选中 3.5 格外的后排');
       writeVoyage();const slot=readVoyage();equal(slot.state,'ready','可保存刚恢复的远跳');restoreVoyage(slot);
+      equal([bossRulesVersion,m.catches,m.returnDamage],[0,undefined,undefined],'旧船坞不包含新规则的箭术和直伤统计');
       equal([es[0].hp<=0,a.goal===es[1],jumpReach(false,a)],[true,true,4],'读档沿原远跳继续');
       tickUntil(()=>a.visited.has(es[1]),'恢复的续跳确实命中后排');
     });

@@ -276,7 +276,7 @@ function runRoomTemplateRegressions(){
     }
   }
   const sample=samples[0].get('0,0');
-  newRun(sample.seed);roomVersion=0;bossRoster=null;chart=voyageChart(0);
+  newRun(sample.seed);roomVersion=0;bossRoster=null;bossRulesVersion=0;chart=voyageChart(0);
   const path=chartRoutes(chart).find(trail=>trail.includes(sample.id)),oldRoom=chart.nodes[sample.id].room;
   route=path.slice(0,path.indexOf(sample.id));enterNode(sample.id);
   const legacy=JSON.parse(readVoyage().raw);delete legacy.roomVersion;

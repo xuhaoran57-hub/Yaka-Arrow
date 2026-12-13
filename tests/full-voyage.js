@@ -157,6 +157,28 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
   showMainMenu();document.getElementById('menu-journal').click();
   if(document.querySelectorAll('#journal-map svg').length!==4)throw Error('结算战报缺少星区航图');
   const totals=voyageStatsText(entry.stats,entry.grade);
+  if(archiveEnabled){
+    const table=readMeta().bestRuns;
+    if(rules>=10){
+      const ledger=readMeta().career;
+      if(entry.stats.bossResults?.length!==4 || !entry.bossRoster.every(room=>ledger.byBoss[room]?.wins===1) ||
+        ledger.byArrow[entry.arrow]?.best!==entry.elapsed || ledger.longest!==entry.stats.longest)
+        throw Error('整航四区首领、最快通关或最长连跳与战报不一致');
+      if(!entry.stats.kills || ledger.kills!==entry.stats.kills || ledger.precise!==(entry.stats.precise??0))
+        throw Error('整航击破或精准收箭统计丢失');
+      const clear={...entry,stats:{...entry.stats,finals:{trace:{count:1,damage:3},rhythm:{count:1,damage:0}}}};
+      if(addCareer(addCareer(emptyCareer(),clear),clear).styles.join()!=='trace')
+        throw Error('流派通关需完成整航并造成有效伤害，重复流派不多计');
+    }
+    if(table[difficulty]?.id!==entry.id || !document.querySelector('#best-voyages')?.textContent.includes(bestLabel(table[difficulty])))
+      throw Error('完整航次个人最佳缺失');
+    if(updateBest(table,{...entry,won:false}) || updateBest(table,{...entry,trails:entry.trails.slice(0,3)}) ||
+      updateBest(table,{...entry,elapsed:entry.elapsed+1}))throw Error('战败、提前返航或更慢的航次覆盖了最佳');
+    const faster={...entry,id:'faster',elapsed:entry.elapsed-1};
+    if(!updateBest(table,faster) || !bestComparison(entry,table).includes('慢 1 秒') ||
+      bestTable(table,[])[difficulty]?.id!=='faster' || bestTable(undefined,[entry])[difficulty]?.id!==entry.id)
+      throw Error('最佳记录的对照、迁移或战报滚动保留失败');
+  }
   if(!document.getElementById('journal-summary').textContent.includes(totals))throw Error('结算统计与主菜单回看不同');
   return ['25 舱全部通关 · 种子 3'+(difficulty?' · 静默 '+difficulty:'')+' · 中途读档 '+resumes+' 次 · 战斗 '+entry.elapsed+' 秒 · 航迹 4 张',totals,...trail].join('\n');
 }

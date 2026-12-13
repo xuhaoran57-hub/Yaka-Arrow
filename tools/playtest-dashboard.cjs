@@ -3,14 +3,14 @@ function dashboard(reports){
   const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const sections=reports.map(({build,report},i)=>{
     const lines=report.split('\n');
-    const charts=lines.filter(s=>/^(首次引导训练|第 3 局|战败后 30|次日回访|外环首领首次|完整通关 |首次完整通关后|抵达外环首领前)/.test(s)).map(s=>{
+    const charts=lines.filter(s=>/^(首训步骤|选门有依据|练习击破|练习后同首领|首次引导训练|第 3 局|战败后 30|次日回访|外环首领首次|完整通关 |首次完整通关后|抵达外环首领前)/.test(s)).map(s=>{
       const match=s.match(/^(.*?) (\d+)\/(\d+)（([^）]+)）(.*)$/);
       if(!match)return '';
       const [,title,n,d,ratio,note]=match;
       const width=Number(d)?Math.min(100,100*n/d):0;
       return '<article><span>'+esc(title)+'</span><b>'+esc(ratio)+'</b><div><i style="width:'+width+'%"></i></div><small>'+n+' / '+d+esc(note)+'</small></article>';
     }).join('');
-    const groups=[['选牌和构筑','模块 · '],['特殊门和消费',/^(特殊门 · |改装 · |留货 · |晶币消费)/],['战败复盘','战败 · ']];
+    const groups=[['选牌和构筑',/^(模块 · |通关主频段 · )/],['特殊门和消费',/^(特殊门 · |改装 · |留货 · |晶币消费)/],['战败复盘','战败 · ']];
     const extras=groups.map(([title,test])=>{
       const rows=lines.filter(line=>typeof test==='string'?line.startsWith(test):test.test(line));
       return rows.length?'<details><summary>'+title+' · '+rows.length+'</summary><pre>'+esc(rows.join('\n'))+'</pre></details>':'';

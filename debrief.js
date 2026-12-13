@@ -17,6 +17,7 @@ function positionHullPiece({x,y},piece){
   ctx.closePath();ctx.clip();ctx.translate(-x,-y);
 }
 function drawHullBreakup(enemy,progress){
+  drawFinalStrike(enemy,progress);
   const hull={...enemy,hp:1,charge:false,flashUntil:0,breach:0};
   if(progress<.78)for(const side of [-1,1])for(const vertical of [-1,1]){
     const u=clampUnit((progress-(vertical<0?.1:.19))/.58);
@@ -218,12 +219,29 @@ function showDebrief(won,kept){
   }
   if(voyageStats.partial)body.append(reportNode('small','','以下仅统计续航后的操作'));
   body.append(stats);
+  const bestRoom=voyageStats.moment;
+  if(bestRoom){
+    const moment=reportNode('section','voyage-moment');
+    moment.style.setProperty('--sector-ink',sectorInks[bestRoom.zone]);
+    moment.append(reportNode('b','',bestRoom.won?'代表战斗':'本次交战'),
+      reportNode('strong','',momentTitle(bestRoom)),reportNode('span','',momentFacts(bestRoom)));
+    body.append(moment);
+  }
+  const entry=full && meta.journal.find(e=>e.id===voyageId);
+  const best=entry && bestComparison(entry,meta.bestRuns);
+  if(best)body.append(reportNode('p','report-next',best));
+  if(voyageStats.returnDamage!==undefined)body.append(reportNode('p','report-next',returnReport(voyageStats)));
+  if(!won && bossPhase && encounter?.type==='boss' && bossRulesVersion>=9 && preferences.hints)
+    body.append(reportNode('p','report-next','练习目标 · '+practiceFocus(n,bossPhase,m)));
   if(!won)appendReplay(body);
-  if(!won && boss?.type===tideBoss && !m.bossMoves)body.append(reportNode('p','report-next','反潮练习 · 先让箭越过透镜，横移对准球心，金线出现就松手。'));
+  if(!won && boss?.type===tideBoss && !m.bossMoves && bossRulesVersion<9 && preferences.hints)body.append(reportNode('p','report-next','反潮练习 · 先让箭越过透镜，横移对准球心，金线出现就松手。'));
   body.append(reportRoute());
-  if(full)body.append(voyageTimeline());
+  if(route.length || completedRoutes.length)body.append(voyageTimeline());
   body.append(reportBuild());
+  if(rewardHistory.refit && bossRulesVersion>=9)body.append(reportNode('p','report-next',
+    refitStyle(rewardHistory.refit)+' · '+refitContribution(voyageStats)));
   const highlights=moduleHighlights(voyageStats);
+  if(voyageStats.finals)body.append(reportNode('p','report-next','终极 · '+finaleReport(voyageStats.finals)));
   if(highlights.length)body.append(reportNode('p','report-next','模块触发次数 · '+highlights.join('　')));
   addUnlocks(body,voyageStats.unlocks??[]);
   if(archiveEnabled && roomVersion){
@@ -232,6 +250,8 @@ function showDebrief(won,kept){
     if(bossRulesVersion>=7 && meta.rival)body.append(reportNode('p','report-next',
       '复仇目标 · '+bossTitle(meta.rival.room)+' 第 '+meta.rival.phase+' 阶段。再次遇见并击破，航次残响 +5。'));
     const pending=unclaimedAchievements(meta);
+    const milestones=pendingCareer(meta);
+    if(milestones.length)body.append(reportNode('p','report-next','航海日志 · 长期任务有 '+careerAmount(milestones)+' 残响可领取。'));
     const duties=stationMarket()?pendingCommissions(meta):[];
     if(duties.length)body.append(reportNode('p','report-next','镜舱 · 领航委托有 '+commissionValue(duties)+' 残响可领取。'));
     if(pending.length)body.append(reportNode('p','report-next','航海日志 · '+pending.length+' 项成就可领取，共 '+achievementPayout(pending)+' 残响。'));

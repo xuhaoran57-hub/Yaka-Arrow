@@ -1,0 +1,59 @@
+.career-section { text-align:left; }
+#journal-archive .career-section > summary { width:100%; padding-block:5px; }
+.career-card {
+  --tint:#87ead9; padding:10px 12px; margin:7px 0; color:#f7eddb;
+  background:linear-gradient(100deg,#2c2745,#211e36); border-inline-start:3px solid var(--tint);
+}
+.career-line { display:flex; gap:.45em; align-items:baseline; justify-content:space-between; flex-wrap:wrap; }
+.career-line b { color:var(--tint,#92f1de); font-size:15px; }
+.career-line span,.career-card small,.career-muted { color:#d4cce7; font-size:13px; }
+.career-line span { font-variant-numeric:tabular-nums; }
+.career-earned { color:#94eccb; }
+.career-meter { display:block; width:100%; height:7px; margin:6px 0; border:0; appearance:none; background:#120f21; accent-color:var(--tint); }
+.career-meter::-webkit-progress-bar { background:#120f21; }
+.career-meter::-webkit-progress-value { background:var(--tint); }
+.career-meter::-moz-progress-bar { background:var(--tint); }
+.career-steps { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; color:#d4cce7; font-size:13px; }
+.career-steps span { flex:1 0 auto; text-align:center; padding:4px; background:#19182b; border:1px solid #615b7c; }
+.career-steps .career-earned { border-color:#509482; }
+#claim-career { margin:6px 0; color:#92f1de; }
+.style-grid { display:grid; gap:9px; grid-template-columns:repeat(auto-fit,minmax(min(238px,100%),1fr)); margin:8px 0; }
+.style-grid .style-badge { margin:0; }
+.style-name { display:flex; gap:8px; align-items:center; color:var(--tint); }
+.style-name .pixel-badge { width:33px; height:33px; image-rendering:pixelated; }
+.style-name small { margin-left:auto; color:var(--tint); }
+.style-badge.gilded { box-shadow:inset 0 0 0 1px #caa460; background:linear-gradient(130deg,#48323c,#271f39); }
+.style-badge small { line-height:1.45; }
+.career-highs { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.career-highs b { display:block; margin-top:3px; font:700 20px/1.25 system-ui; color:#ffdf96; }
+.lifetime-table { border-collapse:collapse; width:100%; font-size:clamp(12px,1.55cqw,15px); font-variant-numeric:tabular-nums; }
+.lifetime-table caption { margin-top:12px; padding:6px; text-align:left; color:#99e7da; font-weight:700; }
+.lifetime-table th,.lifetime-table td { padding:6px 4px; text-align:right; border-bottom:1px solid #55496280; }
+.lifetime-table thead th { color:#cfc3d8; font-weight:400; }
+.lifetime-table th:first-child { text-align:left; }
+.lifetime-table tbody tr:nth-child(odd) { background:#39345080; }
+.lifetime-table td { white-space:nowrap; }
+#panel .livery-choice { border-left-color:var(--tint); background:linear-gradient(110deg,#38324e,#211e35); }
+#panel .livery-choice span { display:block; font-size:.82em; color:var(--tint); }
+#panel .livery-choice:focus-visible { outline:2px solid var(--tint); outline-offset:1px; }
+.pilot-preview { float:right; width:clamp(30px,3.8cqw,52px); height:auto; image-rendering:pixelated; }
+body[data-theme="极光湾"] {
+  --tide:#98ebd8; --tide-edge:#4abdb1; --tide-filter:hue-rotate(-71deg) saturate(1.18);
+  --horizon:linear-gradient(100deg,#0b1928f5 0%,#0d283ed1 24%,#08696921 68%),linear-gradient(176deg,#16d6a237,transparent 60%);
+}
+body[data-theme="落日港"] {
+  --tide:#ffd1a1; --tide-edge:#ff805f; --tide-filter:sepia(.28) hue-rotate(94deg) saturate(1.48);
+  --horizon:linear-gradient(96deg,#221428fa 0%,#3d1a2bd1 25%,#ff814509 70%),linear-gradient(10deg,#d13f4d49,transparent 64%);
+}
+body[data-theme="紫夜航线"] {
+  --tide:#dfc2ff; --tide-edge:#cb86ff; --tide-filter:hue-rotate(39deg) saturate(1.45);
+  --horizon:linear-gradient(100deg,#170d2dfc 0%,#231638d9 30%,#7b288721 67%),linear-gradient(145deg,#ad78ff38,transparent 63%);
+}
+body[data-theme]:not([data-theme="寂静轨道"]) #front::before { filter:var(--tide-filter); }
+body[data-theme]:not([data-theme="寂静轨道"]) #front::after { background:var(--horizon); }
+body[data-theme]:not([data-theme="寂静轨道"]) .game-title span { color:var(--tide); }
+body[data-theme]:not([data-theme="寂静轨道"]) .game-title span::before,
+body[data-theme]:not([data-theme="寂静轨道"]) .game-title span::after { background:var(--tide-edge); }
+body[data-theme]:not([data-theme="寂静轨道"]) #menu-home .primary:not(:disabled,:hover,:focus-visible) {
+  background:var(--tide); border-left-color:var(--tide-edge);
+}

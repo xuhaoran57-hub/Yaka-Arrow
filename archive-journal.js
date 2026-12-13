@@ -92,6 +92,7 @@ function recoverJournalArchive(entries){
     if(entry.trails[2]?.length)discover('arrival/core');
     const cleared=s+Number(entry.won && map.boss!=null && entry.trails[s].at(-1)===map.boss);
     recoverArchive(entry.arrow,entry.owned,cleared,entry.logs,entry.silenceLevel??0,entry.bossRoster);
+    if(entry.won && entry.stats?.finals)recordStyleBadges(entry.stats.finals);
     if(entry.stats?.longest>=12)discover('achievement/chain');
     if(cleared && entry.stats?.partial===false && entry.stats.hurt===0)discover('achievement/clean');
   }
@@ -133,6 +134,12 @@ function renderArchive(entries){
   const host=document.getElementById('journal-archive');host.hidden=!archiveEnabled;
   if(!archiveEnabled)return;
   retryDiscoveries();recoverJournalArchive(entries);
+  eventIndex(host);
+  bestIndex(host,(readMeta()??meta).bestRuns??{});
+  const collection=document.getElementById('zone-collection')??reportNode('p','','');
+  collection.id='zone-collection';
+  collection.textContent=atlasProgress()+' · 五箭技巧 '+arrowTaskCount()+'/5'+(arrowTaskCount()===5?' · 五色弧已入衣柜':'');
+  host.prepend(collection);
   const stories=[...sectorStories.map((row,i)=>['sector/'+i,...row]),
     ...Object.entries(arrowStories).map(([arrow,row])=>['memory/'+arrow,...row]),
     ...loreLines.map((line,i)=>['passenger/'+i,'乘客的录音 · '+(i+1),line.replace(/^日志：/,'')]),['ending',...trueEnding],
@@ -180,4 +187,5 @@ function renderArchive(entries){
     list.replaceChildren();for(const [,name,copy] of seen)archiveRow(list,name,copy);
   };
   select.onchange();renderAchievements();
+  renderCareer(host);
 }

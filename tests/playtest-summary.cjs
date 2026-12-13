@@ -20,6 +20,50 @@ const example={format:'whistle-arrow-random-v2',playerId:'A',build:'2026-12-12.4
   runs:[{id:'a',build:'2026-12-11.5',bossRulesVersion:4,startedAt:instant-1000,endedAt:instant,won:false,
     recalls:{active:1,passive:1,system:0}}]};
 
+test('首训分步计时，重试、跳过、未结束与旧样本分开',t=>{
+  const vm=require('node:vm'),js=fs.readFileSync(require.resolve('../playtest-metrics.js'),'utf8');
+  const first={id:'lesson',practice:false,build:example.build,startedAt:instant-23000,endedAt:null,result:null};
+  const ctx={training:{sample:first,step:2},t:0,storeSample(){},queueTrialUpload(){},autoSaveTrialJson(){}};
+  const [step,end]=vm.runInNewContext(js.slice(js.indexOf('function recordTrainingStep'),js.indexOf('function storeTrialRun'))+
+    '\n[recordTrainingStep,finishTrainingSample]',ctx);
+  step(0);ctx.t=2;step(0,true);ctx.t=5;step(1);ctx.t=6;step(2);ctx.t=9;step(2,true);
+  const open=structuredClone(first);
+  ctx.t=12;end(first,'skipped');
+  assert.deepEqual(Array.from(first.steps,r=>r.ms),[5000,1000,6000]);
+  const samples=[first,open,{...first,steps:undefined}].map((a,i)=>({...example,playerId:'p'+i,training:[a],runs:[]}));
+  const text=sampleReport(t,[...samples,samples[0]])();
+  assert.match(text,/首训步骤 · 连跳 2\/2.*重试 2.*5.0 秒/);
+  assert.match(text,/首训步骤 · 回程穿靶 0\/2.*重试 2 · 跳过 1 · 未结束 1/);
+  first.steps[0].ms=-5;assert.throws(()=>parseSample(samples[0]));
+  const skipped={...first,steps:undefined,endedAt:null,result:null};
+  ctx.training={sample:skipped,step:3};step(0);step(3);end(skipped,'skipped');
+  assert.equal(skipped.steps,undefined);assert.equal(skipped.result,'skipped');
+  assert.doesNotThrow(()=>parseSample({...example,training:[skipped]}));
+});
+
+test('可选问卷、混合主频段与独立练习在多次导出时按人去重',t=>{
+  const build='2026-12-13.2',room='裂刃守卫';
+  const door={sector:'外环',layer:6,hp:4,options:[{kind:'首领',threat:null}],chosen:0,room,after:null,
+    battle:{won:true,hurt:0,seconds:12,reward:''}};
+  const one={...example,build,visits:[{build,day:example.exportDay}],doorAnswers:[{build,text:'地图',agreement:5}],
+    drills:[{build,id:'p',room,startedAt:10,endedAt:20,won:true},{build,id:'u',room,startedAt:21,endedAt:null,won:null}],
+    runs:[{...example.runs[0],build,launchedAt:instant-900,doors:[door],doorsPartial:false,won:true,completed:true,
+      finalBuild:['跃频','标频'],bands:['跃频','标频']}]};
+  const two={...one,playerId:'B',drills:[],doorAnswers:[{build,text:'随便'}],runs:[{...one.runs[0],bands:undefined}]};
+  const get=sampleReport(t,[one,one,two]);
+  const result=get();
+  assert.match(result,/选门有依据同意率 1\/1/);
+  assert.match(result,/跃频 50.0% · 标频 50.0% · 截频 0.0% · 已分类 1 趟 · 并列平分 1 趟 · 未知 1 趟/);
+  assert.match(result,/练习击破 1\/1.*进入 2 次 · 未结算 1 次/);
+  assert.match(result,/练习后同首领首次正式击破 1\/1/);
+  assert.throws(()=>parseSample({...one,doorAnswers:[{build,text:'',agreement:0}]}));
+  assert.throws(()=>parseSample({...one,drills:[{...one.drills[0],endedAt:0}]}));
+  assert.throws(()=>parseSample({...one,runs:[{...one.runs[0],bands:['跃频','跃频']}]}));
+  const guided={...one,runs:[{...one.runs[0],guided:true,doors:[{...door,battle:null,
+    options:[{kind:'事件',threat:null,special:'藏宝舱'},{kind:'商店',threat:null}]}]}]};
+  assert.match(sampleReport(t,[guided])(),/藏宝舱（保底航次外环） 出现 1 次 · 已选分岔中进入 1\/1/);
+});
+
 test('三门按实际选择计一次，待选不计，拒绝非法第四扇门',t=>{
   const door={sector:'船坞',layer:3,hp:4,options:['战斗','事件','商店'].map(kind=>({kind,threat:null})),chosen:1,battle:null,after:null};
   const sample={...example,runs:[{...example.runs[0],doors:[door,{...door,chosen:null}],doorsPartial:false}]};

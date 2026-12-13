@@ -37,6 +37,15 @@ function validBossRoster(rooms,voyageSeed){
   return Array.isArray(rooms) && rooms.length===expected.length && expected.every((room,i)=>rooms[i]===room);
 }
 function bossTitle(room){return rotationRoom(room)?.name??sectorPlans.find(plan=>plan.bossRoom===room)?.bossName;}
+function bossOpening(room){
+  if(room===firstRotationRoom+tideBoss-firstRotationType)return '箭过透镜后横移，金线穿过球心就松手。';
+  return rotationRoom(room)?.notes[0]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[0]??'';
+}
+function practiceFocus(room,phase,metrics){
+  const avoid=metrics?.dodgeTip??'';
+  const tactic=phase===1?bossOpening(room):bossHint(room,phase).split('。')[0]+'。';
+  return '第 '+phase+' 阶段 · '+(metrics?.fatalHit??bossTitle(room))+'　'+avoid+tactic;
+}
 function bossHint(room,phase=1){
   const hint=rotationRoom(room)?.notes[phase-1]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[phase-1]??'';
   if(bossRulesVersion>=3 && room===firstRotationRoom+tideBoss-firstRotationType)return hint+' 反潮露核，同一发连续命中可穿甲。';

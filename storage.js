@@ -2,16 +2,21 @@ const requestedTrial=new URLSearchParams(location.search).get('trial');
 const trialMode=['recall','random'].includes(requestedTrial)?requestedTrial:null;
 const comparisonMode=requestedTrial==='compare';
 let sparring=null;
-const dailyMode=!requestedTrial && new URLSearchParams(location.search).has('daily');
-const progressPrefix=dailyMode?'whistle-arrow.daily.':comparisonMode?'whistle-arrow.compare-trial.':trialMode?'whistle-arrow.'+trialMode+'-trial.':'whistle-arrow.';
+const weeklyMode=!requestedTrial && new URLSearchParams(location.search).has('weekly');
+const dailyMode=weeklyMode || (!requestedTrial && new URLSearchParams(location.search).has('daily'));
+const requestedTour=new URLSearchParams(location.search).get('tour');
+const tourMode=!requestedTrial && !dailyMode && ['lab','trader','trial','distortion'].includes(requestedTour)?requestedTour:null;
+const progressPrefix=weeklyMode?'whistle-arrow.weekly.':tourMode?'whistle-arrow.tour.':dailyMode?'whistle-arrow.daily.':comparisonMode?'whistle-arrow.compare-trial.':trialMode?'whistle-arrow.'+trialMode+'-trial.':'whistle-arrow.';
 const voyageKey=progressPrefix+'voyage.1', preferencesKey='whistle-arrow.preferences.1';
 const newLocalId=()=>Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-const preferences={muted:false,volume:100,hints:true,shake:2,effects:2,stickRight:false,stickSize:100,stickOpacity:100,skipSeen:false,replay:true};
+const preferences={muted:false,volume:100,musicVolume:75,hints:true,shake:2,effects:2,stickRight:false,stickSize:100,stickOpacity:100,skipSeen:false,replay:true};
 try {
   preferences.muted=localStorage.getItem('loom-muted')==='1';
   const saved=JSON.parse(localStorage.getItem(preferencesKey));
   if(saved && typeof saved.muted==='boolean')preferences.muted=saved.muted;
-  if(saved && Number.isInteger(saved.volume) && saved.volume>=0 && saved.volume<=100)preferences.volume=saved.volume;
+  for(const key of ['volume','musicVolume']){
+    if(Number.isInteger(saved?.[key]) && saved[key]>=0 && saved[key]<=100)preferences[key]=saved[key];
+  }
   if(saved && typeof saved.hints==='boolean')preferences.hints=saved.hints;
   if(typeof saved?.shake==='boolean')preferences.shake=saved.shake?2:0;
   for(const key of ['shake','effects'])if([0,1,2].includes(saved?.[key]))preferences[key]=saved[key];
@@ -47,6 +52,7 @@ function availableOutfits(slot,styles){
   const earned=slot==='trail' && archiveEnabled?Object.keys(masteryAwards).map(arrowMastery)
     .filter(m=>m.count>=3).map(m=>m.award.trail):[];
   if(slot==='trail' && archiveEnabled){
+    for(const [arrow,[,,trail]] of Object.entries(expertTrials))if(archiveFacts.has('expert/'+arrow))earned.push(trail);
     for(const [key,[name]] of Object.entries(dutyStyles))if(archiveFacts.has('watch-style/'+key))earned.push(name);
   }
   return [...outfitOptions[slot],...voyageStyles.filter(s=>s.slot===slot && styles.includes(s.name)).map(s=>s.name),...earned];
@@ -88,6 +94,7 @@ function captureVoyage() {
     ...(bossRoster?{bossRoster:[...bossRoster]}:{}),sector,dockLayout,coreLayout,roomVersion,threatVersion,voyageTunings,voyageMirror,voyageArrow,voyageForm,voyagePerfect,standardExclusives,voyagePoolVersion,route,completedRoutes,node:nodeId,crystals,echoCharges,exitsEcho,runEchoes,rewardHistory,pilot:p,time:t,facingLeft:pilotFacingLeft};
   if(bossRoster && bossRulesVersion)data.bossRulesVersion=bossRulesVersion;
   if(dailyMode)data.dailyVersion=1;
+  if(weeklyMode)data.weeklyVersion=1;
   if(trialDraft)data.trialDraft=trialDraft;
   if(stage==='hub'){
     data.hall={target:hall.target?.key??null,entering:hall.entering?.key??null,entryTime:hall.entryTime};
@@ -132,12 +139,16 @@ function validVoyage(data) {
   const point=v=>v && Number.isFinite(v.x)&&Number.isFinite(v.y);
   const list=(v,limit,valid)=>Array.isArray(v)&&v.length<=limit&&v.every(valid);
   if(!data || !validTunings(data.voyageTunings??[]))return false;
+  if(!weeklyMode && data.weeklyVersion!==undefined)return false;
   if(dailyMode){
+    const profile=weeklyMode?weeklyProfile(data.seed):null;
+    if(weeklyMode && (!profile || !data.bossRoster || data.weeklyVersion!==1 || !Array.isArray(data.owned) ||
+      data.owned[0]!==profile.module))return false;
     if(data.dailyVersion!==1 || !dailyDate(data.seed) || data.roomVersion!==1 || data.dockLayout!==2 || data.coreLayout!==2 ||
       data.threatVersion!==1 || data.voyagePoolVersion!==dailyPoolVersion || data.standardExclusives!==true ||
-      data.rewardHistory?.version!==1 || data.silenceLevel!==0 || data.voyageArrow!=='标准' ||
+      data.rewardHistory?.version!==1 || data.silenceLevel!==0 || data.voyageArrow!==(profile?.arrow??'标准') ||
       data.voyageForm!==0 || data.voyageMirror?.length!==0 || data.voyageTunings?.length!==0)return false;
-    if(data.node===null && (data.health!==6 || data.crystals!==0 || data.owned?.length!==0))return false;
+    if(data.node===null && (data.health!==6 || data.crystals!==0 || data.owned?.length!==(weeklyMode?1:0)))return false;
   }else if(data.dailyVersion!==undefined)return false;
   const {voyageArrow:type='标准',voyagePoolVersion:version=1}=data;
   if(!between(version,1,currentPoolVersion))return false;
@@ -154,6 +165,8 @@ function validVoyage(data) {
     !point(data.pilot) || typeof data.facingLeft!=='boolean')return false;
   if(!validMirror(data.voyageMirror??[]))return false;
   if(data.voyageStats!==undefined && !validVoyageStats(data.voyageStats))return false;
+  if(['finals','moment','kills','precise','bossResults'].some(key=>data.voyageStats?.[key]!==undefined) && !(data.bossRulesVersion>=10))return false;
+  if(data.voyageStats?.bossResults?.some(row=>!row.won || !data.bossRoster?.includes(row.room)))return false;
   const versionedRooms=data.roomVersion??0,variant=rotationRoom(data.room);
   const composed=data.room>=templateRoomStart && !variant;
   if(!validBossRoster(data.bossRoster,data.seed) || (data.bossRoster && !versionedRooms))return false;
@@ -170,7 +183,8 @@ function validVoyage(data) {
     typeof history.prepClaimed!=='boolean' || !list(history.activated,cards.filter(c=>c.quality==='legendary').length,id=>playableModuleIds.has(id) && inPoolVersion(id,version) && moduleCatalog[id].quality==='legendary') ||
     new Set(history.activated).size!==history.activated.length))return false;
   if(history?.version!==undefined && history.version!==1)return false;
-  if(history?.contract!==undefined && (!(data.bossRulesVersion>=8) || !['lab','trader'].includes(history.contract)))return false;
+  if(history?.contract!==undefined && (!(data.bossRulesVersion>=8) || !(data.bossRulesVersion>=9?
+    Object.hasOwn(fieldDeals,history.contract):['lab','trader'].includes(history.contract))))return false;
   if(history?.refit!==undefined && (!(data.bossRulesVersion>=7) || !supportsRefit(history.refit,type,data.owned)))return false;
   if(!(data.bossRulesVersion>=5) && data.voyageMirror?.some(id=>id!=='hull' && id!=='crystal'))return false;
   for(const key of ['redraw','discount']){
@@ -295,8 +309,26 @@ function validVoyage(data) {
     (b.metrics.refitUsed!==undefined && (!history?.refit || b.metrics.refitUsed!==true)) ||
     (b.metrics.advancedReady!==undefined && (!(data.bossRulesVersion>=8) || !b.metrics.refitUsed ||
       !advancedRefits[history.refit] || !positive(b.metrics.advancedReady) || b.metrics.advancedReady>data.time+2+1e-8)) ||
-    (b.metrics.advancedUses!==undefined && (!b.metrics.advancedReady || !between(b.metrics.advancedUses,1,2))) ||
+    (b.metrics.advancedUses!==undefined && (!between(b.metrics.advancedUses,1,2) || (!b.metrics.advancedReady &&
+      (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || !['trace','counter','rhythm'].includes(history.refit))))) ||
+    (b.metrics.counterUntil!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || history.refit!=='counter' ||
+      !positive(b.metrics.counterUntil) || b.metrics.counterUntil>data.time+4+1e-8)) ||
+    (b.metrics.rhythmUntil!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || history.refit!=='rhythm' ||
+      !positive(b.metrics.rhythmUntil) || b.metrics.rhythmUntil>data.time+3+1e-8)) ||
+    (b.metrics.residue!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || history.refit!=='trace' ||
+      !point(b.metrics.residue) || !positive(b.metrics.residue.next) || b.metrics.residue.next>data.time+.5+1e-8 || b.metrics.advancedUses===2)) ||
+    (b.metrics.refitDamage!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || !positive(b.metrics.refitDamage) || b.metrics.refitDamage>1e9)) ||
+    (b.metrics.refitBlocks!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || history.refit!=='trace' || b.metrics.refitBlocks!==1)) ||
+    (b.metrics.refitMarks!==undefined && (!(data.bossRulesVersion>=9) || history?.refit!=='relay' || !between(b.metrics.refitMarks,1,b.metrics.advancedUses??0))) ||
     (b.metrics.precision!==undefined && (!(data.bossRulesVersion>=8) || !between(b.metrics.precision,0,3))) ||
+    !validReturnStats(b.metrics) ||
+    (!(data.bossRulesVersion>=9) && returnFields.some(key=>b.metrics[key]!==undefined)) ||
+    (b.metrics.catches!==undefined && (!(data.bossRulesVersion>=9) || !uint(b.metrics.catches))) ||
+    (b.metrics.precisionSlow!==undefined && (!(data.bossRulesVersion>=10) || !positive(b.metrics.precisionSlow) || b.metrics.precisionSlow>precisionDuration)) ||
+    (b.metrics.series!==undefined && (!(data.bossRulesVersion>=10) || !validSeries(b.metrics.series,data.time))) ||
+    !validFinaleBattle(data,b,type,history?.refit) ||
+    (b.metrics.lineHits!==undefined && (!(data.bossRulesVersion>=9) || type!=='静默' || !uint(b.metrics.lineHits))) ||
+    (b.metrics.lessonUntil!==undefined && (!(data.bossRulesVersion>=9) || !positive(b.metrics.lessonUntil) || b.metrics.lessonUntil>data.time+3.2+1e-8)) ||
     (b.metrics.grazeReady!==undefined && (!(data.bossRulesVersion>=8) || !positive(b.metrics.grazeReady) || b.metrics.grazeReady>data.time+1.2+1e-8)) ||
     (b.metrics.coverReady!==undefined && (!cover || !positive(b.metrics.coverReady) || b.metrics.coverReady>data.time+coverRecharge+1e-8)) ||
     (b.metrics.trace!==undefined && (!b.metrics.refitUsed || history?.refit!=='trace' || !point(b.metrics.trace) ||
@@ -334,6 +366,7 @@ function validVoyage(data) {
       (e.rests===undefined||(data.owned.includes(moduleEffects.rest) && list(e.rests,512,(at,i)=>positive(at) &&
         at>=data.time-1e-8 && at<=data.time+2+1e-8 && (!i || at>=e.rests[i-1])))) &&
       (e.elite===undefined || (versionedRooms?eliteAffixes:originalAffixes).includes(e.elite)) &&
+      (e.finalHeading===undefined || (e.boss && e.hp<=0 && Number.isFinite(e.finalHeading))) &&
       (e.silenceWing===undefined || (e.silenceWing===true && silence>=3 && e.type===0 && !e.bay && !e.elite && !e.boss)) &&
       (e.flanking===undefined || (e.flanking===true && e.type===0 && outerOpening===outerFlankWave && (b.wave===1 || e.hp<=0))) &&
       (e.crossfireLane===undefined || (e.type===0 && outerOpening===crossfireWave && index(e.crossfireLane,crossfireWave.reserve.length) && (b.wave===1 || e.hp<=0))) &&
@@ -355,7 +388,8 @@ function validVoyage(data) {
       (e.attack===undefined || ['点射','扇射','扫射','重炮','回声齐射','弹幕'].includes(e.attack)) &&
       (e.reflected===undefined || (e.reflected===true && (cover?.zone===2 ||
         (data.bossRulesVersion>=2 && data.room===firstRotationRoom+tideBoss-firstRotationType && e.speed===7))))) ||
-    !list(b.fx,256,e=>point(e)&&typeof e.msg==='string'&&positive(e.end)) ||
+    !list(b.fx,256,e=>point(e)&&typeof e.msg==='string'&&positive(e.end) &&
+      (e.refit===undefined || (data.bossRulesVersion>=9 && e.refit===history?.refit))) ||
     !list(b.wake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))) ||
     !list(b.bursts,24,e=>point(e)&&Number.isFinite(e.at)&&Number.isFinite(e.heading) &&
       (!['splitRay','starRay'].includes(e.kind)||(Number.isFinite(e.fromX)&&Number.isFinite(e.fromY)))))return false;
@@ -495,6 +529,7 @@ function validVoyage(data) {
       (arrow.silentEnd!==undefined && (type!=='静默' || !point(arrow.silentEnd) || arrow.silentEnd.x<0 || arrow.silentEnd.x>16 || arrow.silentEnd.y<0 || arrow.silentEnd.y>10)) ||
       (type==='静默' && (arrow.state==='out' || arrow.state==='held') && !arrow.silentEnd) ||
       (arrow.piercedCount!==undefined && (type!=='静默' || !between(arrow.piercedCount,0,arrow.visited?.length??0))) ||
+      (arrow.chargedLine!==undefined && arrow!==b.arrow) ||
       (arrow.pairedUsed!==undefined && (arrow.pairedUsed!==true || !data.owned.includes(moduleEffects.pairedMark))) ||
       (arrow.chasing!==undefined && (arrow.chasing!==true || !data.owned.includes(moduleEffects.chase) || !['out','wait'].includes(arrow.state))) ||
       (arrow.momentum!==undefined && (arrow.momentum!==true || !data.owned.includes(moduleEffects.momentum) || !['out','wait'].includes(arrow.state))) ||
@@ -558,6 +593,7 @@ function claimVoyageSlot() {
   saveIssue='';
 }
 function writeVoyage(remove=false) {
+  if(tourMode)return false;
   if(training || sparring)return false;
   nextAutosave=t+8;
   if(!remove && (!p || (!['hub','play','paused','end'].includes(phase) && !Object.hasOwn(baseFacilities,phase)) || (phase==='end'&&!pendingReward)))return false;
@@ -630,10 +666,18 @@ function settleVoyageEchoes(earned,won){
     // Persist the next target in the same receipt as the voyage payout.
     receipt.rival=rivalAfterSettlement(balance.rival,won);
     receipt.journal=[journalEntry(won,earned),...(balance.journal??[])].slice(0,12);
+    if(archiveEnabled && balance.lastPaid!==voyageId){
+      receipt.career=addCareer(balance.career??emptyCareer(),receipt.journal[0]);
+    }
+    if(archiveEnabled && won){
+      receipt.bestRuns={...balance.bestRuns};
+      updateBest(receipt.bestRuns,receipt.journal[0]);
+    }
   }
   Object.assign(meta,receipt);
   try{localStorage.setItem(metaKey,JSON.stringify(receipt));}
   catch{saveIssue=comparisonMode?'本场对照记录暂存在本页。':'残响暂存于本页，航次存档已保留。';return paid;}
+  try{localStorage.setItem(progressPrefix+'settled.'+voyageId,'1');}catch{}
   writeVoyage(true);return paid;
 }
 function restoreVoyage(slot) {
@@ -702,7 +746,7 @@ function restoreVoyage(slot) {
     arrowWake.push(...b.wake);if(b.twinWake)twinWake.push(...b.twinWake);arrowBursts.push(...b.bursts);endEffectTime=b.endEffectTime;
     prepareRoomDeck(n);updateRoomHud();activateScene();resizeArcadeSurface();
     frameRemainder=b.remainder;
-    navigationHint.textContent=encounterHint();
+    navigationHint.textContent=m.lessonUntil>t && preferences.hints?sweepLesson:encounterHint();
     draw();
   }
   renderRouteMap();

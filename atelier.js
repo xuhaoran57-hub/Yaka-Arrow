@@ -171,6 +171,7 @@ function drawEnemy(e,now=t,piece=null) {
     const angle=e.type===3?Math.round(e.angle*16/Math.PI)*Math.PI/16:0;
     drawJointedEnemy(e,pose,x,y+(hover?-.065+.055*pose.idle:0),size,angle,facing,now);
   }
+  if(e.type<6)drawUnitFittings(e,pose,size,now);
   if(e.type<6 || e.elite)drawHullWear(e,pose,size,now);
   drawFiringPorts(e,pose,now);
   if(e.elite)drawEliteMotion(e,pose,now);
@@ -182,7 +183,7 @@ function drawPilot(moving=keys.size>Number(keys.has(' '))) {
   const frame=moving?pilotStride[Math.floor(t*9)%pilotStride.length]:12;
   ctx.save();screenAxes();groundShadow(p.x,p.y+.60,.34,.066);
   if(inv>t)ctx.globalAlpha=Math.floor(t*12)%2?.58:.92;
-  sprite(frame,p.x,p.y,1.53,0,pilotFacingLeft);
+  sprite(frame,p.x,p.y,1.53,0,pilotFacingLeft,pilotSheet());
   const scarf=outfitOptions.scarf.indexOf(outfit.scarf);
   if(scarf>0 && scarfSprites.naturalWidth){
     ctx.translate(snap(p.x),snap(p.y));if(pilotFacingLeft)ctx.scale(-1,1);
@@ -419,9 +420,16 @@ function drawMirrorReplay(echo){
 function paintCombat(effectTime) {
   beginArcadeFrame();
   drawSectorLights(sector,effectTime);
+  if(!training && !comparisonMode && nodeId===chart?.start && t<.85)
+    drawSectorTransit(sector,{x:8,y:5},t/.85,false);
   if(deckPlan)drawDeckCover();
   if(roomTerrain.length)drawRoomTerrain();
+  if(encounter?.type==='boss' && boss && bossRulesVersion>=5){
+    if(phase==='play' && boss.phase===1 && t<1.2 && !skipOpening())drawBossBackdrop(n,sector,t);
+    if(phase==='end' && p.hp>0 && boss.hp<=0)drawBossWreck(boss,sector,n,1-clearTimeLeft/bossClearTime);
+  }
   if(m.trace?.until>t)dial(m.trace.x,m.trace.y,.85,'#8aeccc');
+  drawRefitSignals(effectTime);
   if(rotationActor(boss))drawBossArena(boss);
   const wall=mirrorWallAt(t);
   if(wall)drawMirrorWall(wall);
@@ -479,8 +487,12 @@ function paintCombat(effectTime) {
   }
   for(const e of es){
     if(e.hp<=0){
+      if(e.elite && Number.isFinite(e.defeatedAt))drawEliteCrest(e,enemySize(e)*.41,effectTime-e.defeatedAt);
       if(e===boss && phase==='end' && p.hp>0 && bossRulesVersion>=7 && preferences.effects===2 && !reducedMotion.matches){
         if(clearTimeLeft>0)drawHullBreakup(e,1-clearTimeLeft/bossClearTime);
+      }
+      else if(e===boss && clearTimeLeft>0 && bossRulesVersion>=7 && p.hp>0 && preferences.effects===1){
+        drawFinalStrike(e,1-clearTimeLeft/bossClearTime);
       }
       else if(Number.isFinite(e.defeatedAt) && effectTime-e.defeatedAt<.22)drawEnemy(e,effectTime);
       continue;
@@ -510,6 +522,7 @@ function paintCombat(effectTime) {
       ctx.beginPath();ctx.arc(e.x,e.y,r+.04,e.angle-1.1,e.angle+1.1);ctx.strokeStyle='#a0eee4';ctx.lineWidth=.064;ctx.stroke();
     }
     drawEnemyStatus(e,elite,r);
+    if(e.elite)drawEliteCrest(e,r);
   }
   if(boss?.type===craneBoss)drawCraneDrop(boss);
   const banner=encounter?.type==='boss' && boss && bossRulesVersion>=5;
@@ -518,9 +531,13 @@ function paintCombat(effectTime) {
   if(twinArrow)drawArrowWake(effectTime,twinWake);
   drawWhistleArrow();if(twinArrow)drawWhistleArrow(twinArrow);
   drawArrowImpacts(effectTime);
+  drawFinaleMeter();
   for(const b of shots)enemyBolt(b);
   drawCombatCoaching(target);
   for(const f of fx){
+    if(f.kind==='chainTier'){drawChainTier(f,effectTime);continue;}
+    if(f.kind==='cutArc'){drawCutArc(f,effectTime);caption(f.msg,f.x,Math.max(.65,f.y-.62),.29,'#abffea',12);continue;}
+    if(f.kind==='series'){caption(f.msg,8,9.42,.32,'#9bffe5',13);continue;}
     caption(f.msg,f.x,f.y-.62,Math.max(.27,12/arcadeView.cssUnit),'#ffdb8a');
   }
   drawCombatEdges(effectTime);

@@ -67,6 +67,7 @@ const moduleCatalog = [
 ].map(([name,quality,kind,roots,description,arrow],id)=>({id,name,quality,kind,roots,description,arrow}));
 
 function moduleDescription(card){
+  if(card.id===moduleEffects.silentLine)return card.description+finaleHint('silent');
   return card.id===12 && usesLegacyPiercingTip()?'每级去程伤害 +1。':card.description;
 }
 

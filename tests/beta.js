@@ -1,3 +1,21 @@
+function runTourChecks(){
+  const click=prefix=>[...instruments.panel.querySelectorAll('button')].find(b=>b.textContent.startsWith(prefix)).click();
+  click('进入'+eventTours[tourMode]);
+  if(currentNode().title!==eventTours[tourMode] || archiveEnabled || trialDraft || writeVoyage())throw Error('定向体验隔离');
+  if(tourMode==='trial'){
+    if(phase!=='play' || encounter.type!=='challenge')throw Error('试炼实战');
+    p.hp=0;finish();
+  }else if(tourMode==='distortion')click('离开');
+  else{
+    click(tourMode==='lab'?'无伤校准':'限时快递');
+    if(phase!=='play' || !rewardHistory.contract)throw Error('体验续战');
+    finish();
+    if(rewardHistory.contract || !pendingReward.note.includes('兑现'))throw Error('体验兑现');
+    afterReward();
+  }
+  if(!instruments.panel.textContent.includes('不保存奖励') || [...testStorage.keys()].some(k=>k.startsWith('whistle-arrow.')))throw Error('体验写入存储');
+  return '通过 · '+eventTours[tourMode]+' · 临时体验无存储';
+}
 function runBetaChecks(){
   let checks=0;
   const check=(ok,label)=>{if(!ok)throw Error(label);checks++;};
@@ -14,6 +32,7 @@ function runBetaChecks(){
   check(!canPractice(chart.nodes[chart.boss].room),'初见前练习锁定');
   visit(0,chart.boss);
   const room=n;
+  check(medalRooms.length===12 && medalRooms.every(id=>bossOpening(id)) && encounterHint().includes('初遇'),'十二首领初遇战术');
   setHealth(1);hurt(null,'点射',2);finish();
   check(canPractice(room) && !archiveFacts.has('achievement/boss'+room),'首败开放练习，未发击破奖励');
   if(trialMode==='random'){
@@ -24,6 +43,7 @@ function runBetaChecks(){
   const original=snapshot();
   byName('练习此首领').click();
   check(sparring && phase==='play' && n===room && !trialDraft,'战败面板直达');
+  check(sparring.focus.includes('点射') && encounterHint().includes('第 1 阶段'),'练习带入致命攻击与阶段');
   boss.hp=0;t=26;finish();
   check(bestChallenge(room,'标准').includes('最佳 S / 26.0'),'练习成绩保存');
   bestChallenge(room,'标准',{hurt:1,time:5});bestChallenge(room,'标准',{hurt:0,time:28});
@@ -152,6 +172,99 @@ function runBetaChecks(){
   showPause();showLoadout();
   const diag=$('.performance-log').textContent;
   check(diag.includes('50.0 FPS') && diag.includes('120 帧') && diag.includes('24 次') && diag.includes('9.0 毫秒') && diag.includes('JS 堆'),'性能窗口与输入延迟');
+  start();
+  const oldHints=preferences.hints;
+  preferences.hints=false;recordReturnStrike(2,1,true);
+  check(!m.lessonUntil && !archiveFacts.has('lesson/sweep'),'关闭提示不消耗首见教学');
+  preferences.hints=true;recordReturnStrike(1,-2,true);
+  const deadline=m.lessonUntil;
+  t+=.2;recordReturnStrike(0,-1,true);recordReturnStrike(4,2,true);
+  check(deadline===3.2 && deadline===m.lessonUntil && m.returnKills===1 && m.returnDamage===4 && m.sweeps===3,'一次教学、有效直伤与击破去重');
+  reload();check(m.returnKills===1 && m.returnDamage===4,'回程收益读档');
+  preferences.hints=oldHints;
+  if(trialMode==='random'){
+    check(leadingBands([0,0,3]).join('/')==='跃频/标频','重复卡不重复计票');
+    const option=$('#option-drills'),attempt={room};
+    check(!option.checked && !randomTrialSample().drills.length,'练习默认不记录');
+    option.click();recordDrill(attempt);recordDrill(attempt,true);option.click();recordDrill({room});
+    check(randomTrialSample().drills.length===1 && randomTrialSample().drills[0].won,'练习选填后关闭');
+    const rating=$('#door-rating');rating.value='4';rating.onchange();
+    check(randomTrialSample().doorAnswers.some(row=>row.agreement===4),'问卷导出');
+  }
+  check(new Set(Object.values(refitStyles)).size===6,'六种流派');
+  for(const rules of [8,9])for(const id of ['counter','trace','twins','rhythm']){
+    start(0,rules);owned=[6];rewardHistory.refit=id;
+    t=1;const [x,y]=es;
+    es.forEach(e=>e.spawn=10);
+    Object.assign(x,{x:6,y:5,spawn:0,hp:40,maxHp:40});
+    Object.assign(y,{x:7,y:5,spawn:0,hp:40,maxHp:40});
+    const deep=rules===9;
+    if(id==='counter'){
+      counterRefit(x);t=4;counterRefit(x);t=7;counterRefit(x);counterRefit(x);
+      check(x.hp===(deep?32:38),'连续打断与上限 '+rules);reload();
+      check((m.refitDamage??0)===(deep?8:0),'反击有效伤害续档');
+    }else if(id==='trace'){
+      returnRefit(x,{deliberate:true});refitAbsorbs(x,x);t=1.5;tickResidue();
+      check(!m.trace && y.hp===(deep?39:40),'消弹后仍有余波 '+rules);
+      reload();t=2;tickResidue();tickResidue();
+      check(!m.residue && (m.refitDamage??0)===(deep?4:0),'余波续档两次封顶');
+    }else if(id==='twins'){
+      voyageArrow='双生';twinArrow={...a,hit:new Set([x])};
+      returnRefit(x,a);returnRefit(x,a);
+      check(x.hp===37 && y.hp===(deep?38:40),'交汇仅一次 '+rules);
+    }else{
+      rhythmRefit();t=2;rhythmHit(x);t=4;rhythmHit(x);
+      check(inv===1.8 && x.hp===(deep?39:40),'首个三连 3 秒截止 '+rules);
+      reload();check(!deep || m.rhythmUntil===4,'强奏读档');
+    }
+  }
+  check(!rareDue([]) && !rareDue([{bossRulesVersion:8,stats:{fights:9}}]),'保底不追溯旧航次');
+  const misses=Array.from({length:2},()=>({bossRulesVersion:9,stats:{fights:2}}));
+  check(rareDue(misses) && !rareDue([{bossRulesVersion:9,stats:{fights:2,rareSeen:true}},...misses]),'连续两趟未遇门才保底');
+  for(let level=0;level<=silenceRules.length;level++){
+    check([0,1].some(key=>outerSpecial(key,level,rareStops)),'保底回退航图可达 '+level);
+  }
+  for(const [key,id,ok] of [[1,'flawless',false],[0,'express',true]]){
+    guidedSeed=key;start(key);crystals=10;setHealth(5);
+    const deal=fieldDeals[id],special=outerSpecial(key,0,[deal.room]);
+    check(voyageStats.guided && onRarePath(chart.nodes[chart.threeWay]),'保底入口 '+id);
+    visit(0,special.node.id);
+    check(voyageStats.rareSeen && archiveFacts.has('event/'+deal.room+'/entered'),'遇见并进入 '+id);
+    const sign=byName(deal.title);sign.click();sign.onclick();reload();
+    check(rewardHistory.contract===id,'进阶合约读档 '+id);
+    visit(0,chart.boss);m.hurt=1;t=30;boss.hp=0;finish();
+    check(!rewardHistory.contract && pendingReward.note.includes(ok?'兑现':'未达成'),'风险合约判定 '+id);
+    if(id==='express'){t=30.01;check(!deal.passed(),'超时不兑现');}
+    const paid=crystals;reload();finish();check(crystals===paid,'进阶合约防重 '+id);
+  }
+  renderArchive([]);check($('#event-index').querySelectorAll('a').length===4 && $('#event-index').textContent.includes('已兑现'),'特殊事件图鉴');
+  const weekTest=Date.parse('2031-01-05T18:00:00Z');
+  for(const i of [0,1,2]){start(i);recordDutyClear(weekTest);recordDutyClear(weekTest);}
+  const periods=dutyPeriods(weekTest),later=dutyPeriods(weekTest+86400000*7);
+  check(rotatingGoals(periods).every((g,i)=>g.task!==rotatingGoals(later)[i].task),'跨日跨周轮换任务');
+  check(pendingCommissions(meta).filter(r=>r.id.includes('2031-01-06') && ['day','week'].includes(r.id.split('/')[1]))
+    .reduce((n,r)=>n+r.amount,0)===20,'三战和三航次可重复领日周奖励');
+  newRun(3);instruments['mirror-open'].click();byName('领航委托').click();
+  const claim=byName('领取'),before=readMeta().echoes,amount=commissionValue(pendingCommissions(readMeta()));
+  claim.click();claim.onclick();
+  check(readMeta().echoes===before+amount && !pendingCommissions(readMeta()).length,'跨期奖励领取一次，重复点击无效');
+  const proofs={标准:{sweeps:1},双生:{dividedCasts:2},重鸣:{returnKills:2},共振:{catches:2},静默:{lineHits:2}};
+  for(const [arrow,evidence] of Object.entries(proofs)){
+    start();voyageArrow=arrow;
+    check(Object.entries(arrowTasks).filter(([,task])=>task[1](evidence)).length===1,'独立箭术 '+arrow);
+    Object.assign(m,evidence);recordDutyClear();recordDutyClear();
+  }
+  check(arrowTaskCount()===5 && availableOutfits('trail',[]).includes('五色弧') && atlasProgress().includes('4/4'),'五箭收藏和四区奖励');
+  for(const id of Object.keys(refitStyles)){
+    start();rewardHistory.refit=id;announceRefit(id);
+    check($('#link-earned').textContent.includes(refitStyles[id]) && $('#link-earned canvas').width===32,'成型徽记 '+id);
+    clearLinkNotice();triggerRefit(id,p);const state=JSON.stringify([m,p,rng]);
+    for(const intensity of [0,1,2]){
+      preferences.effects=intensity;drawRefitSignals(t+.1);drawRefitSignals(t+.45);
+    }
+    check(state===JSON.stringify([m,p,rng]) && fx.some(e=>e.refit===id),'三档触发不干扰战斗 '+id);
+  }
+  preferences.effects=previous;
   let exposure='';
   if(trialMode==='random'){
     const totals=[{count:0,seen:0},{count:0,seen:0}];

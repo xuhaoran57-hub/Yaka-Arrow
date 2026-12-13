@@ -119,3 +119,14 @@
   body[data-effects="2"] .voyage-timeline[open] section { animation:route-arrival .35s ease-out var(--delay) both; }
   @keyframes route-arrival { from { opacity:0; transform:translateX(-6px); } }
 }
+.voyage-moment {
+  display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:1.15em; row-gap:.24em;
+  border-left:3px solid var(--sector-ink); padding:.68em 1em; background:linear-gradient(90deg,#262443ed,#141326cc);
+  font-size:clamp(14px,1.24cqw,18px); line-height:1.5; text-align:left;
+}
+.voyage-moment b { grid-row:span 2; align-self:center; color:var(--sector-ink); letter-spacing:.1em; }
+.voyage-moment span { color:#e6dbfa; font-size:.94em; }
+@media (max-height:460px) { .voyage-moment { padding:.35em .66em; column-gap:.75em; } }
+@media (prefers-reduced-motion:no-preference) {
+  body[data-effects="2"] .voyage-moment { animation:route-arrival .36s .16s ease-out both; }
+}

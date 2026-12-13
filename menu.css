@@ -50,6 +50,9 @@ body:not([data-phase="end"]) #to-menu { display: none; }
 #journal-title { margin: 0; }
 #journal-archive { margin: 4px 0 16px; border-block: 1px solid #554962; }
 #journal-archive details { padding: 5px 0; }
+.event-index-row { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; }
+.event-index-row a { color:#8decd8; padding:6px 0; }
+#door-rating { display:block; background:#272137; color:#fff1d5; font:inherit; margin:4px 0 8px; padding:6px; }
 #journal-archive summary { width: fit-content; color: #ffe4aa; cursor: pointer; font-weight: 700; }
 #journal-archive p { margin: 4px 0; line-height: 1.5; font-size: 14px; }
 #journal-archive select, .silence-settings select { padding: 4px 8px; background: #272137; color: #fff1d5; border: 1px solid #8a798f; font: inherit; }
@@ -98,7 +101,14 @@ button.trial-link { padding: 0; border: 0; background: transparent; font-family:
 .compare-fields select { display: block; width: 100%; min-height: 33px; margin-top: 3px; background: #262038; border: 1px solid #827799; color: #fff0ce; font: inherit; }
 #comparison-view #compare-hint { margin: 10px 0; }
 .compare-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-#practice-view .compare-fields { margin-bottom:14px; }
+.front-content:has(#practice-view:not([hidden])) { width:min(536px,88cqw); }
+.front-content:has(#practice-view:not([hidden])) .game-title { display:none; }
+#practice-view .compare-fields { margin-bottom:12px; }
+#practice-single { grid-column:1/-1; }
+#practice-view [hidden] { display:none; }
+#rush-route { border-block:1px solid #82779980; padding-block:10px; }
+#practice-start:disabled { opacity:.6; cursor:default; }
+#practice-view option { color:#fff0ce; background:#262038; }
 #practice-view #practice-goals { white-space:pre-line; color:#ffdea1; }
 #practice-start { width:100%; }
 #compare-start { background: #e7d1a8; color: #261e33; }
@@ -129,7 +139,14 @@ button.trial-link { padding: 0; border: 0; background: transparent; font-family:
 .volume-row output { color: #c8f6dc; font: bold 14px var(--mono); }
 .volume-row input { grid-column: 1/-1; width: 100%; height: 22px; margin: 0; accent-color: #96e4c0; cursor: pointer; }
 #options-back { width: 100%; margin-top: 12px; }
+#track-row { flex-wrap: wrap; gap: 6px; }
+#option-track { max-width:100%; min-height:36px; padding:4px 6px; border:1px solid #827799; background:#262038; color:#c8f6dc; font:inherit; font-size:14px; }
+#option-track:disabled { opacity:.55; }
 #stick-settings { border-top:1px solid #4c425f; padding-block:4px; }
+#backup-panel { border-top:1px solid #4c425f; padding:10px 0; line-height:1.55; }
+#backup-panel summary { font-weight:650; cursor:pointer; }
+#backup-panel p { color:#c6bedf; font-size:14px; }
+#backup-panel #backup-status { color:#ffdea1; }
 #stick-settings summary { padding:10px 0; font-weight:650; }
 #stick-summary { margin-left:.65em; color:#c8f6dc; font-size:14px; }
 #stick-reset { width:100%; margin:0 0 8px; }
@@ -146,5 +163,47 @@ button.trial-link { padding: 0; border: 0; background: transparent; font-family:
   #front:has(.front-panel:not([hidden])) .game-title { display: none; }
   .front-panel { padding: 12px 16px; }
   .front-panel h2 { margin-bottom: 8px; font-size: 19px; }
+  #front:has(#practice-view:not([hidden])) { padding-block:5px; }
+  #practice-view { padding:8px 14px; }
+  #practice-view .journal-heading { margin-bottom:4px; }
+  #practice-title { margin:0; }
+  #practice-view > p { font-size:13px; margin-block:0 6px; line-height:1.35; }
+  #practice-view .compare-fields { margin-bottom:6px; gap:5px 12px; }
+  #practice-view .compare-fields label { display:flex; align-items:center; gap:5px; white-space:nowrap; }
+  #practice-view .compare-fields label[hidden] { display:none; }
+  #practice-view select { min-width:0; margin:0; min-height:35px; }
+  #rush-route { padding-block:6px; }
+  #practice-start { min-height:38px; }
   .option-row, .volume-row { padding-block: 6px; }
 }
+@container (max-width: 660px) {
+  #front:has(#practice-view:not([hidden])) { padding-inline:4cqw; justify-items:center; }
+  .front-content:has(#practice-view:not([hidden])) { width:min(536px,90cqw); }
+}
+.orbit-sky { position:absolute; inset:0; z-index:-1; width:100%; height:100%; pointer-events:none; overflow:hidden; }
+.orbit-stars { animation:orbit-twinkle 3.4s steps(9) alternate infinite; }
+.orbit-stars.distant { animation-delay:-2.4s; animation-duration:4.8s; }
+.orbit-dart {
+  offset-path:path("M 529.4 272.3 A 340 176 -24 1 0 1150.6 -4.3 A 340 176 -24 1 0 529.4 272.3 Z");
+  offset-anchor:0 0; offset-distance:14%; animation:orbit-pass 12s linear infinite;
+}
+@keyframes orbit-pass { to { offset-distance:114%; } }
+@keyframes orbit-twinkle { from {opacity:.18} to {opacity:1;transform:translateY(-3px)} }
+body[data-effects="0"] .orbit-sky, #front:has(#menu-home[hidden]) .orbit-sky { display:none; }
+body[data-effects="1"] .orbit-stars { animation:none; opacity:.6; }
+@media (prefers-reduced-motion:reduce) {
+  .orbit-dart,.orbit-stars { animation:none; }
+}
+@supports not (offset-path:path("M 0 0 L 1 1")) { .orbit-dart { display:none; } }
+.soundtrack { border-block:1px solid #554c70; padding:8px 0 12px; margin:3px 0 8px; font-size:13px; }
+.soundtrack-heading,.track-controls { display:flex; justify-content:space-between; gap:5px; align-items:center; flex-wrap:wrap; }
+.soundtrack-heading strong { color:#97f4dc; }
+.soundtrack-heading span,.track-time { color:#d4cce7; }
+.soundtrack progress { width:100%; height:8px; display:block; margin:6px 0 9px; accent-color:#8dffdc; }
+.track-controls button { background:#2a253f; border:1px solid #776e96; color:#f8ebd6; font:inherit; min-height:34px; flex:1; padding:4px; white-space:nowrap; cursor:pointer; }
+.track-controls button:focus-visible,.track-controls button:hover:enabled { color:#17182d; background:#c0f7d4; }
+.track-controls button:disabled { opacity:.55; cursor:default; }
+.track-time { flex:auto; text-align:right; font-variant-numeric:tabular-nums; }
+#front:has(#menu-options:not([hidden])) .front-content { width:min(460px,100%); }
+#front:has(#menu-options:not([hidden])) .game-title { display:none; }
+@media(max-height:460px){ .track-controls button { min-height:32px; } }

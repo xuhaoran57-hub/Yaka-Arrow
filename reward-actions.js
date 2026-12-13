@@ -102,8 +102,10 @@ function rewardToolbar(choice,mode,offer){
   const bar=document.createElement('div');
   bar.className='reward-tools';bar.setAttribute('role','group');bar.setAttribute('aria-label','构筑操作');
   const wallet=document.createElement('strong');wallet.textContent='晶币 '+crystals;bar.append(wallet);
+  wallet.prepend(serviceIcon('crystal'));
   function button(key,text,action,disabled=false){
     const b=document.createElement('button');b.type='button';b.dataset.rewardAction=key;b.textContent=text;b.disabled=disabled;
+    if(serviceGlyphs[key])b.prepend(serviceIcon(key));
     b.onclick=()=>{if(bar.isConnected && pendingReward===choice)action();};bar.append(b);
   }
   function selectMode(next){

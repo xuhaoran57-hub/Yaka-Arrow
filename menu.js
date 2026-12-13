@@ -4,6 +4,7 @@ let fromPause=false,journalAtBase=false,slotAction='load',displayedSlot=null,rep
 const focusButton=button=>button?.focus({preventScroll:true});
 
 function displayMenu(view){
+  musicPreview='';musicPreviewPaused=false;
   phase='menu';document.body.dataset.phase='menu';
   clearControlInputs();setBookOpen(false);
   for(const page of [homeView,slotView,optionsView,journalView,$('#comparison-view'),$('#daily-view'),$('#practice-view')])page.hidden=page!==view;
@@ -85,6 +86,10 @@ function showJournal(){
     const rooms=entry.trails.reduce((n,trail)=>n+trail.length,0);
     const stats=entry.stats?voyageStatsText(entry.stats,entry.grade):'早期战报未记录整趟战斗统计';
     $('#journal-summary').textContent='第 '+rooms+' 舱 · '+entry.elapsed+' 秒 · 残响 +'+entry.earned+' · 种子 '+entry.seed+'\n'+stats;
+    const room=entry.stats?.moment;
+    if(room)$('#journal-summary').textContent+='\n'+momentTitle(room)+'　'+momentFacts(room);
+    const best=bestComparison(entry,(readMeta()??meta).bestRuns);
+    if(best)$('#journal-summary').textContent+='\n'+best;
     host.innerHTML=entry.trails.map((trail,i)=>sectorDiagram(generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion),trail,true,trail.at(-1))).join('');
   };
   journalSelect.onchange();renderArchive(entries);
@@ -103,12 +108,12 @@ function showSlot(action,slot,runSeed,...launch){
   slotAction=action;displayedSlot=slot.raw;replacementSeed=runSeed;replacementLaunch=launch;
   displayMenu(slotView);
   const replace=action==='replace',ready=slot.state==='ready';
-  $('#slot-title').textContent=replace?(dailyMode?'开始今日挑战':'开始新航次'):'读取存档';
+  $('#slot-title').textContent=replace?(dailyMode?challengeStart:'开始新航次'):'读取存档';
   const accept=$('#slot-accept');
-  accept.textContent=replace?(dailyMode?'替换每日存档并出航':'覆盖存档并开始'):'继续航次';
+  accept.textContent=replace?(dailyMode?'替换'+challengeName+'存档并出航':'覆盖存档并开始'):'继续航次';
   accept.disabled=!replace&&!ready;
   $('#slot-message').textContent=replace?'开始后，新的航次会覆盖本机存档。':ready?'':slotMessages[slot.state];
-  if(dailyMode && replace)$('#slot-message').textContent='开始 '+dailyDate(runSeed)+' 的每日挑战，将替换未完成的挑战存档。';
+  if(dailyMode && replace)$('#slot-message').textContent='开始 '+dailyDate(runSeed)+' 的'+challengeName+'，将替换未完成的挑战存档。';
   const summary=$('#save-summary');summary.replaceChildren();
   if(ready){
     const d=slot.data;
@@ -142,6 +147,12 @@ function refreshOptions(){
   $('#option-sound').checked=!preferences.muted;
   $('#option-volume').value=preferences.volume;
   $('#volume-value').textContent=preferences.volume+'%';
+  $('#option-music').value=preferences.musicVolume;
+  $('#music-value').textContent=preferences.musicVolume+'%';
+  $('#track-row').hidden=fromPause;
+  $('#option-track').value=musicPreview;
+  $('#option-track').disabled=preferences.muted || !preferences.volume || !preferences.musicVolume;
+  soundtrack.refresh(fromPause);
   $('#option-hints').checked=preferences.hints;
   $('#option-skipSeen').checked=preferences.skipSeen;
   $('#option-replay').checked=preferences.replay;
@@ -164,6 +175,7 @@ function refreshOptions(){
 }
 function openOptions(paused=false){
   fromPause=paused;displayMenu(optionsView);refreshOptions();
+  voyageBackup.reset();
   $('#options-status').textContent='';
   $('#options-back').textContent=paused?'返回暂停菜单':'返回主菜单';
   focusButton($('#option-sound'));
@@ -176,6 +188,8 @@ $('#menu-settings').onclick=()=>openOptions();
 $('#option-sound').onchange=event=>{applyOption({muted:!event.target.checked});sound.preview();};
 $('#option-volume').oninput=event=>applyOption({volume:Number(event.target.value)});
 $('#option-volume').onchange=()=>sound.preview();
+$('#option-music').oninput=event=>applyOption({musicVolume:Number(event.target.value)});
+$('#option-track').onchange=event=>soundtrack.select(event.target.value);
 $('#option-hints').onchange=event=>applyOption({hints:event.target.checked});
 $('#option-skipSeen').onchange=event=>applyOption({skipSeen:event.target.checked});
 $('#option-replay').onchange=event=>{
@@ -192,6 +206,7 @@ $('#options-back').onclick=()=>{
   }else showMainMenu('menu-settings');
 };
 function leaveVoyage(){
+  if(tourMode){tourResult('已结束体验');return;}
   if(sparring){showPractice();return;}
   if((phase==='end'&&!pendingReward) || writeVoyage()){showMainMenu();return;}
   panel(saveIssue,[
@@ -233,14 +248,16 @@ window.addEventListener('storage',event=>{
   if(event.key===silentArrowKey || event.key===null)coreVictory=event.key===silentArrowKey && event.newValue==='1';
   if(phase==='smith' && [heavyArrowKey,twinArrowKey,silentArrowKey,catchKey,null].includes(event.key))showSmith();
   if(event.key===metaKey || event.key===null){
-    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[],mirror:[],styles:[],journal:[],claimed:[],rival:null});
+    Object.assign(meta,readMeta()??{echoes:0,lastPaid:null,unlocked:[],mirror:[],styles:[],journal:[],claimed:[],rival:null,bestRuns:{},career:emptyCareer()});
     if(phase==='tuning'){showTuning();draw();}
     if(phase==='mirror'){showMirror();draw();}
   }
   if(event.key===outfitKey || event.key===metaKey || event.key===null){
     Object.assign(outfit,readOutfit());
   }
-  if(phase==='wardrobe' && (event.key===null || event.key===outfitKey || event.key===metaKey || event.key?.startsWith(archivePrefix)))showWardrobe();
+  const liveryChanged=event.key===null || event.key===liveryKey || event.key===metaKey || event.key?.startsWith(archivePrefix);
+  if(liveryChanged)applyLivery(readLivery());
+  if(phase==='wardrobe' && (liveryChanged || event.key===outfitKey))showWardrobe();
   if(phase!=='menu'||(event.key!==voyageKey&&event.key!==metaKey&&event.key!==null))return;
   if(dailyMode && !$('#daily-view').hidden)showDailySetup();
   else if(comparisonMode && !$('#comparison-view').hidden)showComparisonSetup(false);
@@ -248,7 +265,7 @@ window.addEventListener('storage',event=>{
   else if(!slotView.hidden)showSlot(slotAction,readVoyage(),replacementSeed,...replacementLaunch);
   else if(!journalView.hidden)showJournal();
 });
-$('#menu-daily').hidden=!!trialMode || comparisonMode;
+$('#menu-weekly').hidden=$('#menu-daily').hidden=!!trialMode || comparisonMode;
 $('#menu-compare').hidden=!trialMode && !new URLSearchParams(location.search).has('dev');
 if(dailyMode)window.addEventListener('focus',refreshDailyDate);
-showMainMenu();
+if(tourMode)startEventTour();else showMainMenu();

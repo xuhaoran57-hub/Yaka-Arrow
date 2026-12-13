@@ -142,6 +142,61 @@ function drawDrive(e,pose,size){
   }
   ctx.restore();
 }
+// Small pixel fittings follow the same socket, recoil and heading as the body.
+// No aim lines, rings or other shapes used by interactive warnings.
+function drawUnitFittings(e,pose,size,now){
+  if(!preferences.effects || e.elite || e.hp<=0 || e.type>5 || training || e.flashUntil>now)return;
+  const active=preferences.effects===2 && !quietEnemyMotion.matches && arcadeView.cssUnit>=28;
+  const light=pose.cut?'#73819a':e.charge?'#fff2b9':e.hp<=e.maxHp*.5?'#ff926b':
+    ['#ffe198','#ffc894','#ffd298','#ff9ab4','#7dfcdf','#a1fcf0'][e.type];
+  const dark='#251930',steel='#a48ea8';
+  ctx.save();ctx.translate(snap(e.x),snap(e.y));
+  if(e.type===3)ctx.rotate(Math.round(e.angle*16/Math.PI)*Math.PI/16);
+  if([0,1,4].includes(e.type) && Math.cos(e.angle)<0)ctx.scale(-1,1);
+  ctx.scale(size/32,size/32);
+  const plate=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
+  const lit=(x,y,w,h)=>{plate(x-1,y-1,w+2,h+2,dark);plate(x,y,w,h,light);};
+  const shift=active?Math.round(pose.idle):0;
+  switch(e.type){
+    case 0:
+      ctx.translate(0,shift-1);
+      plate(-7,0,2,4,dark);plate(-4,-1,1,4,dark);
+      lit(2,-8,1,2);plate(3,-9,1,1,light);plate(6,1,2,1,'#fff6d9');break;
+    case 1:
+      ctx.translate(0,active?Math.round(pose.step):0);
+      plate(-10,-5,5,3,dark);plate(-10,-6,5,1,steel);
+      for(let j=0;j<3;j++)plate(-10+j*2,-5,1,2,j<=Math.round(2*e.hp/e.maxHp)?light:steel);
+      lit(5,-13,2,1);break;
+    case 2:
+      for(const sign of [-1,1]){
+        const x=sign*9-1;
+        plate(x-1,-5,4,8,dark);plate(x,-5,2,7,steel);
+        for(let j=0;j<3;j++)plate(x,1-j*3,2,1,j<=pose.wind*3?light:dark);
+      }
+      break;
+    case 3:
+      for(const sign of [-1,1]){
+        for(let i=0;i<4;i++)plate(-9+i*2,sign*(7-i),3,1,i<2?light:steel);
+        if(active && pose.dash)plate(-15,sign*3,6,1,'#ffd398');
+      }
+      lit(2,0,4,1);break;
+    case 4:
+      for(const sign of [-1,1]){
+        plate(6,sign*7,5,2,dark);plate(7,sign*7,3,1,steel);
+        lit(11,sign*6,1,1);
+      }
+      plate(-11,1,3,1,light);break;
+    case 5:
+      ctx.translate(0,shift-1);
+      for(const sign of [-1,1]){
+        const x=sign*(10+(active?Math.round(pose.wind*2):0));
+        plate(x-2,-3,4,6,dark);plate(x-1,-4,2,8,steel);
+        lit(x-1,-1,2,2);
+      }
+      break;
+  }
+  ctx.restore();
+}
 const plateLights={加固:'#ffcf89',迅捷:'#fc8d73',召集:'#ffe9a4',共鸣:'#91eaff',静默:'#d7bcff'};
 const mountSockets=[[.17,-.055],[.23,-.15],[.22,-.04],[.13,-.14],[.22,-.14],[.22,-.01]];
 const mountSheets=new Map();

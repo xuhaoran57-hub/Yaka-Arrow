@@ -47,6 +47,7 @@ function leaveTraining(){
 trainingSkip.onclick=leaveTraining;
 
 function setTrainingStep(step,missed=null){
+  recordTrainingStep(step,missed!==null);
   training.step=step;training.targets=[];training.missed=missed;
   // The second instruction starts with the very same arrow hovering over the third bee.
   if(step!==1){
@@ -75,6 +76,7 @@ function tickDodgeLesson(){
     training.inFlight=false;
     gun.next=t+.55;
     if(training.wasHit){
+      recordTrainingStep(3,true);
       training.missed=1;
       sound.play('hurt');
       return;

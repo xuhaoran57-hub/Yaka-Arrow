@@ -28,7 +28,8 @@ function drawReturnCue(spot,r,cue){
 }
 function returnContactFeedback(arrow,enemy){
   arrow.passes=(arrow.passes??0)+1;
-  if(arrow.deliberate && arrow.passes===2)precisionReturn();
+  precisionBreak(enemy,arrow);
+  if(arrow.deliberate && arrow.passes===2){traceFinale(enemy);precisionReturn();}
   if(enemy.hp<=0)arrow.finishes=(arrow.finishes??0)+1;
   const multi=enemy.hp<=0 && arrow.finishes>=2;
   if(arrow.passes>=2)sound.pierce(arrow.passes,multi);
@@ -40,9 +41,31 @@ function returnContactFeedback(arrow,enemy){
   fx.push({kind,x:enemy.x,y:Math.max(1.1,enemy.y-.6),msg:'回程 '+arrow.finishes+' 连杀',end:t+.55});
 }
 // One precise return per volley. A catch is a separate timing action.
+const sweepLesson='双穿成功 · 松手让回程穿过两名敌人，第二名额外受伤。';
+const returnFields=['returnDamage','returnKills','sweeps'];
+function validReturnStats(row){
+  return returnFields.every(key=>row[key]===undefined || (Number.isFinite(row[key]) && row[key]>=0 &&
+    row[key]<=1e9 && (key==='returnDamage' || Number.isInteger(row[key]))));
+}
+function returnReport(row){
+  return '主动回程直伤 '+(row.returnDamage??0)+' · 击破 '+(row.returnKills??0)+' · 双穿加伤 '+(row.sweeps??0)+' 次';
+}
+function recordReturnStrike(before,after,second){
+  if(bossRulesVersion<9 || training || before<=0 || before<=after)return;
+  m.returnDamage=roundDamage((m.returnDamage??0)+before-Math.max(0,after));
+  if(after<=0)m.returnKills=(m.returnKills??0)+1;
+  if(!second)return;
+  m.sweeps=(m.sweeps??0)+1;
+  if(preferences.hints && discover('lesson/sweep')){
+    m.lessonUntil=t+3.2;
+    navigationHint.textContent=sweepLesson;
+    noteUnlock('主动双穿 · 回程第二名敌人额外受伤');
+  }
+}
 function precisionReturn(){
   if(bossRulesVersion<8 || training || a.precise)return;
   a.precise=true;
+  if(archiveEnabled && !sparring && bossRulesVersion>=10)voyageStats.precise=(voyageStats.precise??0)+1;
   const streak=m.precision=Math.min(3,(m.precision??0)+1);
   fx.push({x:p.x,y:Math.max(.9,p.y-.75),msg:['','精准收箭','精准二连','精准三连'][streak],end:t+.54});
   sound.play('precision'+streak);

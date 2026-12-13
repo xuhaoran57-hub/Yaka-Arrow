@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="station.css">
   <link rel="stylesheet" href="menu.css">
   <link rel="stylesheet" href="debrief.css">
+  <link rel="stylesheet" href="career.css">
   <link rel="preload" as="image" href="art/arcade/title-orbit.webp">
   <link rel="preload" as="image" href="art/arcade/deck-preview.webp">
   <link rel="preload" as="image" href="art/arcade/observation.png" fetchpriority="low">
@@ -23,6 +24,33 @@
 <body data-phase="menu">
 <div id="game-screen">
 <main id="front" aria-label="游戏菜单">
+  <svg class="orbit-sky" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+    <defs>
+      <path id="orbit-spark" d="M-1-6h2v5h4v2H1v5h-2V1h-4v-2h4Z"/>
+      <linearGradient id="orbit-tail">
+        <stop stop-color="#ff6f70" stop-opacity="0"/><stop offset="1" stop-color="#ffca77"/>
+      </linearGradient>
+    </defs>
+    <g class="orbit-stars" fill="#c5ecff">
+      <use href="#orbit-spark" x="487" y="166"/><use href="#orbit-spark" x="695" y="68"/>
+      <use href="#orbit-spark" x="1095" y="189"/><use href="#orbit-spark" x="833" y="385"/>
+      <path d="M450 429h2v2h-2zM558 372h3v3h-3zM724 194h3v3h-3zM980 327h2v2h-2zM1212 25h3v3h-3z"/>
+    </g>
+    <g class="orbit-stars distant" fill="#ffe8ac">
+      <use href="#orbit-spark" x="598" y="271"/><use href="#orbit-spark" x="906" y="66"/>
+      <use href="#orbit-spark" x="1155" y="67"/><use href="#orbit-spark" x="683" y="504"/>
+      <path d="M504 482h3v3h-3zM738 351h3v3h-3zM943 355h2v2h-2zM589 36h2v2h-2z"/>
+    </g>
+    <g transform="rotate(-24 840 134)" fill="none" stroke="#a2eaff">
+      <ellipse cx="840" cy="134" rx="340" ry="176" opacity=".21"/>
+      <ellipse cx="840" cy="134" rx="346" ry="182" opacity=".31" stroke-dasharray="3 26"/>
+    </g>
+    <g class="orbit-dart">
+      <path d="M-104-8Q-58 0-5-2V2Q-66 2-104-8" fill="url(#orbit-tail)"/>
+      <path d="M-15-5h5l4 3H2v-5L16 0 2 7V2h-8l-4 3h-5l5-5Z" fill="#ffc065" stroke="#48264b" stroke-width="2"/>
+      <path d="M-9-1H4V-4L12 0H-9Z" fill="#fffad3"/>
+    </g>
+  </svg>
   <div class="front-content">
     <h1 class="game-title"><img src="art/arcade/title.png" alt="哨箭"><span>寂静轨道</span></h1>
     <section id="menu-home" aria-label="主菜单">
@@ -33,23 +61,25 @@
         <button class="menu-button" id="menu-journal" type="button"><i class="icon-journal" aria-hidden="true"></i>航海日志</button>
         <button class="menu-button" id="menu-settings" type="button"><i class="icon-gear" aria-hidden="true"></i>设置</button>
       </nav>
-      <div class="mode-links"><button id="menu-load" class="trial-link" type="button" hidden aria-describedby="slot-status">存档详情</button><button id="menu-practice" class="trial-link" type="button" hidden>首领挑战</button><a id="menu-daily" class="trial-link" href="?daily">每日挑战</a><a id="menu-compare" class="trial-link" href="?trial=compare" hidden>箭型对照试玩</a></div>
+      <div class="mode-links"><button id="menu-load" class="trial-link" type="button" hidden aria-describedby="slot-status">存档详情</button><button id="menu-practice" class="trial-link" type="button" hidden>首领挑战</button><a id="menu-daily" class="trial-link" href="?daily">每日挑战</a><a id="menu-weekly" class="trial-link" href="?weekly">每周变异</a><a id="menu-compare" class="trial-link" href="?trial=compare" hidden>箭型对照试玩</a></div>
       <p class="slot-status" id="slot-status" aria-live="polite"></p>
     </section>
     <section class="front-panel" id="practice-view" aria-labelledby="practice-title" hidden>
       <div class="journal-heading"><h2 id="practice-title">首领挑战</h2><button class="trial-link" type="button" id="practice-back">返回主菜单</button></div>
-      <p>击破首领或首战落败后可以练习。固定配装，可试用五种箭型。仅记录练习成绩和勋章，不影响航次和残响。</p>
+      <p>挑战已遇首领，五箭任选。连战逐区升级配装，不影响航次和残响。</p>
       <div class="compare-fields">
-        <label>练习首领<select id="practice-boss"></select></label>
+        <label>挑战方式<select id="practice-mode"></select></label>
         <label>出战箭型<select id="practice-arrow"></select></label>
+        <label id="practice-single">练习首领<select id="practice-boss"></select></label>
       </div>
+      <div class="compare-fields" id="rush-route" hidden></div>
       <p id="practice-goals" aria-live="polite"></p>
       <button id="practice-start" type="button" class="menu-button primary">开始挑战</button>
     </section>
     <section class="front-panel" id="daily-view" aria-labelledby="daily-title" hidden>
       <div class="journal-heading"><h2 id="daily-title">每日挑战</h2><a class="trial-link" href="index.html">返回正式游戏</a></div>
       <p id="daily-date"></p>
-      <p>标准箭原型，6 点体力，0 晶币，基础牌池。挑战单独存档，可跨日续玩。</p>
+      <p id="daily-rules">标准箭原型，6 点体力，0 晶币，基础牌池。挑战单独存档，可跨日续玩。</p>
       <div class="compare-actions"><button class="menu-back" id="daily-start" type="button">开始今日挑战</button><button class="menu-back" id="daily-resume" type="button" hidden>继续挑战</button></div>
       <details id="daily-history" hidden><summary>已结算航迹</summary>
         <label for="daily-record">本机最近 12 趟</label><select id="daily-record"></select>
@@ -86,6 +116,8 @@
       <div id="journal-feedback" hidden>
         <label for="door-reason">你上一次选门的依据是什么？（选填）</label>
         <textarea id="door-reason" rows="2" maxlength="300"></textarea>
+        <label for="door-rating">我知道自己为什么选这扇门（选填）</label>
+        <select id="door-rating"><option value="">暂不回答</option><option value="1">1 · 非常不同意</option><option value="2">2 · 不同意</option><option value="3">3 · 不确定</option><option value="4">4 · 同意</option><option value="5">5 · 非常同意</option></select>
         <small>随机试玩版本 <span id="trial-build"></span></small>
       </div>
       <button id="journal-sample" type="button" class="menu-back" hidden>导出本机随机试玩数据</button>
@@ -109,9 +141,26 @@
       <h2 id="options-title">设置</h2>
       <label class="option-row" for="option-sound">游戏声音<input id="option-sound" type="checkbox" role="switch"></label>
       <div class="volume-row">
-        <label for="option-volume">音量</label><output id="volume-value" for="option-volume"></output>
+        <label for="option-volume">总音量</label><output id="volume-value" for="option-volume"></output>
         <input type="range" id="option-volume" min="0" max="100" step="5">
       </div>
+      <div class="volume-row">
+        <label for="option-music">配乐音量</label><output id="music-value" for="option-music"></output>
+        <input type="range" id="option-music" min="0" max="100" step="5">
+      </div>
+      <label class="option-row" id="track-row" for="option-track">原声试听
+        <select id="option-track">
+          <option value="">跟随场景</option>
+          <option value="menu">主菜单 · 星港微光</option>
+          <option value="outer">外环 · 回声入轨</option>
+          <option value="dock">船坞 · 双炉脉冲</option>
+          <option value="inner">内核 · 镜轨潮汐</option>
+          <option value="final">终局 · 静默临界</option>
+          <option value="boss">首领战 · 越过红线</option>
+          <option value="victory">胜利 · 归航信号</option>
+          <option value="loss">战败 · 余音未尽</option>
+        </select>
+      </label>
       <label class="option-row" for="option-hints">舱门、战斗提示与连锁辅助线<input id="option-hints" type="checkbox" role="switch"></label>
       <div class="volume-row">
         <label for="option-shake">受击震屏</label><output id="shake-value" for="option-shake"></output>
@@ -138,7 +187,18 @@
         <button id="stick-reset" class="menu-back" type="button">恢复默认摇杆</button>
       </details>
       <label class="option-row" for="option-trial-json" hidden><span>自动保存试玩 JSON<br><small>随存档更新，结算时下载一次</small></span><input id="option-trial-json" type="checkbox" role="switch"></label>
+      <label class="option-row" for="option-drills" hidden><span>记录首领练习效果<br><small>选填，仅含首领、时间与结果，随试玩数据导出</small></span><input id="option-drills" type="checkbox" role="switch"></label>
       <label class="option-row" for="option-trial-upload" hidden><span>自动提交试玩数据<br><small>提交给组织者，不含姓名和设备信息</small></span><input id="option-trial-upload" data-collector="api/playtest" type="checkbox" role="switch"></label>
+      <details id="backup-panel">
+        <summary>航次备份与恢复</summary>
+        <p>仅迁移本模式未结算的航次。残响、藏品和设置留在本机。只导入自己的备份。</p>
+        <button type="button" id="backup-export" class="menu-back">导出</button>
+        <input type="file" id="backup-file" accept=".json,application/json" hidden>
+        <button type="button" id="backup-import" class="menu-back">导入</button>
+        <button type="button" id="backup-undo" class="menu-back" hidden>上一份</button>
+        <p id="backup-status" role="status"></p>
+        <button type="button" id="backup-apply" class="menu-back" hidden>确认恢复</button>
+      </details>
       <p id="options-status" class="slot-status" role="status"></p>
       <button class="menu-back" id="options-back" type="button">返回</button>
     </section>
@@ -217,8 +277,10 @@
 <script src="modules.js"></script>
 <script src="storage.js"></script>
 <script src="playtest.js"></script>
+<script src="trial-transfer.js"></script>
 <script src="playtest-metrics.js"></script>
 <script src="comparison.js"></script>
+<script src="music.js"></script>
 <script src="sound.js"></script>
 <script src="mirror-wall.js"></script>
 <script src="illustrated.js"></script>
@@ -227,6 +289,7 @@
 <script src="atelier.js"></script>
 <script src="arrow-flight.js"></script>
 <script src="flight-feedback.js"></script>
+<script src="combat-art.js"></script>
 <script src="hud.js"></script>
 <script src="reward-preview.js"></script>
 <script src="doors.js"></script>
@@ -245,7 +308,10 @@
 <script src="goals.js"></script>
 <script src="station.js"></script>
 <script src="refits.js"></script>
+<script src="ultimates.js"></script>
+<script src="career.js"></script>
 <script src="loadout.js"></script>
+<script src="special-events.js"></script>
 <script src="voyage.js"></script>
 <script src="debrief.js"></script>
 <script src="replay.js"></script>
@@ -254,6 +320,9 @@
 <script src="mobile.js"></script>
 <script src="archive-journal.js"></script>
 <script src="practice.js"></script>
+<script src="backup.js"></script>
+<script src="soundtrack.js"></script>
+<script src="livery.js"></script>
 <script src="menu.js"></script>
 </body>
 </html>

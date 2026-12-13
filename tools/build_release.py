@@ -1,7 +1,9 @@
 """Build the offline ZIP and the same static site with content-addressed assets."""
 
 import argparse
+import base64
 import hashlib
+import json
 import os
 import posixpath
 import re
@@ -19,9 +21,36 @@ SITE = DIST / "site"
 IMMUTABLE = "public, max-age=31536000, immutable"
 
 
+def verify(files, prefix, version):
+    if not files["参加试玩.txt"].decode("utf-8").splitlines()[0].endswith(" " + version):
+        raise ValueError("Mismatched playtest version")
+    for name, data in files.items():
+        if name.endswith(".html"):
+            links = re.findall(r"""\b(?:src|href)=["']([^"']+)["']""", data.decode("utf-8"))
+        elif name.endswith(".css"):
+            links = re.findall(r"""url\(\s*["']?([^)'"]+)""", data.decode("utf-8"))
+        else:
+            continue
+        for url in links:
+            ref = urlsplit(url)
+            if ref.scheme or ref.netloc or not ref.path:
+                continue
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(name), ref.path))
+            if target not in files:
+                raise ValueError(f"Missing resource {target} in {name}")
+    for cue in ("menu", "outer", "dock", "inner", "final", "boss", "victory", "loss"):
+        raw = files[prefix + "art/music/" + cue + ".js"]
+        score = json.loads(raw[raw.index(b"{"):raw.rindex(b"}") + 1])
+        expected = 4 if cue == "boss" else 1 if cue in ("menu", "victory", "loss") else 3
+        if len(score["stems"]) != expected or score["duration"] <= 0 or bool(score["guard"]) != (cue not in ("victory", "loss")):
+            raise ValueError("Invalid arrangement " + cue)
+        if not all(base64.b64decode(s, validate=True).startswith(b"ID3") for s in score["stems"]):
+            raise ValueError("Invalid MP3 " + cue)
+
+
 def build():
     assets = {}
-    for pattern in ("*.css", "*.js", "favicon.ico", "art/arcade/*", "tests/*.js"):
+    for pattern in ("*.css", "*.js", "favicon.ico", "art/arcade/*", "art/music/*.js", "tests/*.js"):
         for path in ROOT.glob(pattern):
             if path.is_file():
                 assets[path.relative_to(ROOT).as_posix()] = path.read_bytes()
@@ -46,6 +75,8 @@ def build():
         markup = re.sub(r"""\b(src|href)=(["'])([^"']+)\2""", rewrite, page.read_text(encoding="utf-8"))
         files[page_name] = markup.encode("utf-8")
     files["参加试玩.txt"] = (ROOT / "参加试玩.txt").read_bytes()
+    version = re.search(rb"const trialBuild='([\d.\-]+)'", assets["playtest-metrics.js"])[1].decode()
+    verify(files, prefix, version)
 
     # Complete the new asset tree before switching any entry page. Old tabs keep their asset URLs.
     for name, data in files.items():
@@ -58,7 +89,6 @@ def build():
         os.chmod(output.name, 0o644)
         os.replace(output.name, target)
 
-    version = re.search(rb"const trialBuild='([\d.\-]+)'", assets["playtest-metrics.js"])[1].decode()
     archive = DIST / f"whistle-arrow-playtest-{version}.zip"
     with tempfile.NamedTemporaryFile(dir=DIST, delete=False) as output:
         with ZipFile(output, "w", ZIP_DEFLATED) as bundle:
@@ -67,6 +97,9 @@ def build():
                 entry.compress_type = ZIP_DEFLATED
                 entry.external_attr = 0o100644 << 16
                 bundle.writestr(entry, data)
+    with ZipFile(output.name) as bundle:
+        if bundle.testzip() or any(bundle.read(name) != data for name, data in files.items()):
+            raise ValueError("Release archive verification failed")
     os.chmod(output.name, 0o644)
     os.replace(output.name, archive)
     print(archive, flush=True)

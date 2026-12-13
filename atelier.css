@@ -308,3 +308,14 @@ body[data-phase="paused"] #log-toggle, .console:has(#logbook:not([hidden])) .uti
 .route-caption { margin: 0 0 6px; color: #c9bfd6; font-size: 13px; text-align: center; }
 .route-caption:empty { display: none; }
 #stick { display: none; }
+#sector-intel[data-zone] { border-inline-start:3px solid var(--zone-ink); }
+#sector-intel[data-zone]::before {
+  content:attr(data-zone); color:var(--zone-ink); font:800 1.05em monospace;
+  padding-inline-end:.4em; border-inline-end:1px solid currentColor;
+}
+@media (max-height:460px) { #sector-intel[data-zone]::before { display:none; } }
+.action:not(.module-card) > .pixel-badge, .reward-tools .pixel-badge {
+  display:inline-block; width:1.28em; height:1.28em; image-rendering:pixelated;
+  margin-inline-end:.35em; vertical-align:-.27em;
+}
+@media (max-height:460px) { .reward-tools .pixel-badge { display:none; } }

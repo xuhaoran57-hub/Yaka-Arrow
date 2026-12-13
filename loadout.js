@@ -61,6 +61,7 @@ function flightDiagnostics(){
     reportNode('p','','最近 '+frames.length+' 帧 · 超过 33 毫秒 '+frames.filter(ms=>ms>33).length+' 帧。'),
     reportNode('p','','最近 '+actions.length+' 次操作到绘制完成的 P95 估算 '+response+'，不含屏幕显示延迟。'),
     reportNode('p','','JS 堆 '+(Number.isFinite(heap)?mib(heap):'浏览器未提供')+' · 复盘像素约 '+mib(replaySize)+'。仅本页采样。'));
+  report.append(reportNode('p','',sound.musicDiagnostics()));
   return report;
 }
 function showLoadout(){
@@ -79,9 +80,17 @@ function showLoadout(){
   area.append(stats,reportNode('p','loadout-note','单箭 · 零频能 · 主动回程。距离按格，速度按格/秒，未计临时增益和敌方防御。'));
   if(rewardHistory.refit){
     const id=rewardHistory.refit,extra=bossRulesVersion>=8 && advancedRefits[id] && !!encounter;
-    const progress=extra?' 本舱追加 '+(m.advancedUses??0)+'/2。':'';
-    area.append(reportNode('p','loadout-note','航程改装 · '+refits[id][0]+'　'+refitEffect(id)+progress));
+    const until=m?.counterUntil??m?.rhythmUntil;
+    let progress=extra?' 本舱追加 '+(m.advancedUses??0)+'/2。':'';
+    if(bossRulesVersion>=9 && encounter){
+      progress+=' 本舱'+refitContribution(m);
+      if(until>t && (m.advancedUses??0)<2)progress+=' · 余 '+(until-t).toFixed(1)+' 秒';
+    }
+    area.append(reportNode('p','loadout-note','航程改装 · '+refits[id][0]+(bossRulesVersion>=9?' · '+refitStyle(id):'')+'　'+refitEffect(id)+progress));
   }
+  if(voyageArrow==='静默' && has(moduleEffects.silentLine) && finaleHint('silent'))
+    area.append(reportNode('p','loadout-note',finaleHint('silent')+' 三格亮满后发箭。'));
+  if(encounter && m?.finals)area.append(reportNode('p','loadout-note','本舱终极 · '+finaleReport(m.finals)));
   if(rewardHistory.reserved!==undefined)area.append(reportNode('p','loadout-note','下家流动商店留货 · '+moduleCatalog[rewardHistory.reserved].name));
   const rack=reportNode('div','loadout-rack');
   for(const id of new Set(owned)){
@@ -108,6 +117,15 @@ function showLoadout(){
 let linkTimer;
 function clearLinkNotice(){
   clearTimeout(linkTimer);document.getElementById('link-earned')?.remove();
+}
+function announceRefit(id){
+  clearLinkNotice();
+  const box=reportNode('aside','link-earned legend-earned'),icon=document.createElement('canvas');
+  icon.width=icon.height=32;icon.getContext('2d').drawImage(refitTile(id),0,0);
+  box.id='link-earned';box.setAttribute('role','status');box.style.borderColor=refitArt[id][0];
+  box.append(icon,reportNode('small','','改装成型'),reportNode('b','',refitStyle(id)),reportNode('span','',refits[id][0]+' · 每舱重置'));
+  instruments.panel.parentNode.append(box);
+  linkTimer=setTimeout(clearLinkNotice,2400);
 }
 function announceLinks(pairs,id){
   clearLinkNotice();

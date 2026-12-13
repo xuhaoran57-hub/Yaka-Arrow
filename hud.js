@@ -67,34 +67,61 @@ document.addEventListener('keydown',event=>{
   else if (phase==='hub' || phase==='play' || phase==='paused') instruments.pause.click();
 });
 
-const moduleGlyphs={
-  0:['0011100','0000110','0001100','0011000','0111100','0001100','0011000'],
-  3:['0011100','0110110','1100011','1001001','1100011','0110110','0011100'],
-  6:['1100011','1000001','1011101','0011100','1011101','1000001','1100011'],
-  other:['0011100','0111110','1100011','1001001','1100011','0111110','0011100']
+// Seven rows, high bit at the left. Index is the permanent module ID.
+// Hue denotes the band, a split hue denotes a dual, corner dots denote quality.
+const moduleGlyphs=[
+  [28,6,12,24,60,12,24],[1,7,13,24,48,96,64],[7,3,21,8,20,32,96], // 跃频
+  [28,54,99,73,99,54,28],[8,42,85,93,85,42,8],[65,99,85,73,85,99,65], // 标频
+  [99,65,93,28,93,65,99],[8,28,42,73,8,28,62],[4,36,72,125,72,36,4], // 截频
+  [1,7,15,28,40,80,32],[2,7,2,20,42,42,20],[65,34,8,54,8,34,65],
+  [8,28,62,107,8,8,8],[0,36,18,9,18,36,0],[0,18,36,72,36,18,0],
+  [16,32,127,33,17,2,28],[12,12,8,24,56,124,2],[28,20,119,65,119,20,28],
+  [1,3,6,12,24,48,96],[8,42,42,127,42,42,8],[63,65,5,9,17,33,31],[8,28,42,73,85,34,8],
+  [14,3,38,76,30,70,36],[99,65,14,24,60,65,99],[99,93,34,42,34,93,99],
+  [7,3,13,120,13,3,7],[73,42,28,85,28,42,73],[65,93,50,42,38,93,65],
+  [8,28,62,8,8,42,73],[0,72,36,18,9,18,36],[28,34,65,65,5,6,7],
+  [0,54,54,54,0,28,62],[3,5,10,20,40,80,96],[28,14,83,33,83,14,28],
+  [28,42,73,79,65,34,28],[9,18,63,36,126,72,16],[56,68,84,68,58,7,2],
+  [31,17,125,85,95,68,124],[34,85,85,34,85,85,34],[127,34,20,8,28,54,127],
+  [65,74,20,46,20,74,65],[8,20,34,0,8,20,34],[1,19,54,108,54,19,1],
+  [99,65,16,63,16,65,99],[28,8,42,44,32,34,28],[8,28,54,34,99,127,8],
+  [65,34,20,127,20,34,65],[2,7,34,112,34,23,10],[99,65,36,18,36,65,99],
+  [8,42,42,42,127,62,8],[127,65,93,85,93,73,93],[24,12,24,48,28,6,12],
+  [1,3,39,12,24,48,0],[2,127,2,0,32,127,32],[99,54,28,8,28,54,99],
+  [65,34,20,8,8,28,8],[8,28,8,73,73,42,28],[62,65,93,93,93,65,62],
+  [7,5,5,5,29,59,16],[1,3,4,127,16,96,64],
+  [1,3,16,56,16,96,64],[8,28,8,85,42,85,42],[8,62,65,73,65,34,28]
+];
+const serviceGlyphs={
+  crystal:[28,54,107,107,54,28,8],heal:[28,28,127,127,127,28,28],
+  reroll:[29,35,71,0,113,98,92],lock:[28,34,34,127,119,119,127],
+  unlock:[28,34,32,127,119,119,127],banish:[28,34,69,73,81,34,28],
+  forged:[8,28,62,8,28,62,8],scrapped:[32,112,57,20,14,31,4],
+  refit:[34,34,62,28,8,8,28],hold:[127,65,65,65,73,85,99]
 };
-const legendGlyphs={
-  25:['0000111','0000011','0001101','1111000','0001101','0000011','0000111'],
-  26:['1001001','0100010','0011100','1010101','0011100','0100010','1001001'],
-  27:['1000001','1011101','0110010','0101010','0100110','1011101','1000001'],
-  33:['0011100','0001110','1010011','0100001','1010011','0001110','0011100'],
-  39:['1111111','0100010','0010100','0001000','0011100','0111110','1111111'],
-  45:['0001000','0011100','0110110','0100010','1100011','1111111','0001000'],
-  47:['0000010','0000111','0101010','1110000','0100010','0010111','0001010'],
-  51:['0011000','0001100','0011000','0110000','0011100','0000110','0001100']
-};
-function moduleIcon(card){
+function pixelBadge(rows,inks,quality){
   const icon=document.createElement('canvas');
-  const symbols=legendGlyphs[card.id]?[card.roots[0]]:card.roots.length?card.roots:['other'];
-  icon.width=symbols.length*9-2;icon.height=7;icon.setAttribute('aria-hidden','true');
+  icon.width=icon.height=11;icon.className='pixel-badge';icon.setAttribute('aria-hidden','true');
   const g=icon.getContext('2d');
-  symbols.forEach((root,index)=>{
-    g.fillStyle=bands.find(b=>b.root===root)?.color||'#b9d9da';
-    (legendGlyphs[card.id]||moduleGlyphs[root]).forEach((row,y)=>{
-      for(let x=0;x<row.length;x++)if(row[x]==='1')g.fillRect(index*9+x,y,1,1);
-    });
-  });
+  g.fillStyle='#18182e';g.fillRect(1,0,9,11);g.fillRect(0,1,11,9);
+  for(let y=0;y<7;y++)for(let x=0;x<7;x++){
+    if(!(rows[y] & (64>>x)))continue;
+    g.fillStyle=inks.length===2 && x+y>6?inks[1]:inks[0];g.fillRect(x+2,y+2,1,1);
+  }
+  const grade=quality==='legendary'?3:quality==='rare'?2:1;
+  g.fillStyle=['','#acd6d7','#cfaaff','#ffd480'][grade];
+  for(let i=0;i<grade;i++){g.fillRect(1+2*i,0,1,1);g.fillRect(9-2*i,10,1,1);}
   return icon;
+}
+function moduleIcon(card){
+  const inks=card.roots.map(root=>bands.find(b=>b.root===root).color);
+  if(!inks.length)inks.push(card.arrow?'#ffe1a3':card.kind==='distortion'?'#ff98ab':'#a8e9ec');
+  const icon=pixelBadge(moduleGlyphs[card.id],inks,card.quality);
+  icon.dataset.glyph=card.id;
+  return icon;
+}
+function serviceIcon(id){
+  return pixelBadge(serviceGlyphs[id],[({heal:'#94f7c8',banish:'#ff9eac',crystal:'#ffdf84',forged:'#ffdf84',refit:'#caa5ff'})[id]??'#99dff8']);
 }
 function renderModuleCard(button,card,options){
   const label=document.createElement('small'),icon=moduleIcon(card);
@@ -164,6 +191,8 @@ function panel(message,actions=[]) {
       const description=document.createElement('span'); description.textContent=label.slice(split+1);
       button.append(label.slice(0,split)+'　',description);
     }
+    if(options.badge)button.prepend(serviceIcon(options.badge));
+    if(options.glyph!==undefined)button.prepend(moduleIcon(moduleCatalog[options.glyph]));
     if(options.detail){
       const detail=document.createElement('small');detail.className='tuning-price';detail.textContent=options.detail;button.append(detail);
     }
@@ -192,7 +221,7 @@ function updateRoomHud() {
   const title=activeRoomTitle();
   pixelLabel('room',training?'训练舱':sector===2?'内核·'+title:sector===1?'船坞·'+title:sector===finaleSector && n>=0?'终局·'+title:title);
   const progress=node && chartProgress(chart,node);
-  pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:sparring?'练习':comparisonMode?'对照':progress?progress.step+'/'+progress.total:'');
+  pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:sparring?.rush?(sparring.zone+1)+'/4':sparring?'练习':comparisonMode?'对照':progress?progress.step+'/'+progress.total:'');
   pixelLabel('life-caption','体力');
   const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
   hudText('build',equippedArrowName()+' · 调音模块　'+(modules.join(' / ')||'无'));
@@ -224,11 +253,13 @@ function updateSectorIntel(){
   const name=sectorPlans[sector].name+'首领 · '+bossTitle(room)+'　'+bossHint(room);
   if(sectorIntel.lastElementChild.textContent!==name)sectorIntel.lastElementChild.textContent=name;
   if(sectorIntel.dataset.room===String(room))return;
+  sectorIntel.dataset.zone='0'+(sector+1);
+  sectorIntel.style.setProperty('--zone-ink',sectorInks[sector]);
   if(!(rotationRoom(room)?hullArt:actors).naturalWidth)return;
   const canvas=sectorIntel.firstElementChild,g=canvas.getContext('2d');
   g.clearRect(0,0,canvas.width,canvas.height);g.imageSmoothingEnabled=false;
   paintBossPortrait(g,room,sector);
-  g.globalCompositeOperation='source-in';g.fillStyle='#a3a1b7';g.fillRect(0,0,80,44);g.globalCompositeOperation='source-over';
+  g.globalCompositeOperation='source-in';g.fillStyle=sectorInks[sector];g.fillRect(0,0,80,44);g.globalCompositeOperation='source-over';
   sectorIntel.dataset.room=String(room);
 }
 function positionSwapTarget(button){
@@ -275,9 +306,9 @@ function updateBattleHud() {
     terrainChip.title=(terrain?terrain[0]+' · '+terrain[1]:'')+(cover?cover.name+' · '+cover.hint:'');
     terrainChip.setAttribute('aria-label',terrainChip.title);
   }
-  threatChip.hidden=!threat || phase!=='play';
+  threatChip.hidden=!(threat || sparring?.rush) || phase!=='play';
   if(!threatChip.hidden){
-    const label=threat==='限时'?'限时 · '+(t>threatTime?'已超时':Math.ceil(threatTime-t)+' 秒'):threatLabel(threat);
+    const label=sparring?.rush?rushHud():threat==='限时'?'限时 · '+(t>threatTime?'已超时':Math.ceil(threatTime-t)+' 秒'):threatLabel(threat);
     if(threatChip.textContent!==label)threatChip.textContent=label;
   }
   const max=capacity(), hp=Math.max(0,p.hp), pips=instruments['life-pips'];

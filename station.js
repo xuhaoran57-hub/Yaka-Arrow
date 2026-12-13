@@ -37,6 +37,11 @@ function pendingCommissions(wallet){
   for(let i=1;i<=silenceRules.length;i++){
     if(archiveFacts.has('clear/'+i))ready.push({id:'silence/'+i,amount:15+5*i});
   }
+  if(bossRulesVersion>=9)for(const id of archiveFacts){
+    if(!id.startsWith('bounty/'))continue;
+    const amount=dutyPrize(id);
+    if(amount)ready.push({id,amount});
+  }
   return ready.filter(row=>!wallet.claimed.includes(row.id));
 }
 const commissionValue=rows=>rows.reduce((sum,row)=>sum+row.amount,0);
@@ -124,7 +129,7 @@ function serviceAction(stop,key){
   const options=serviceTargets(stop,key);
   const detail=forge?(stop.kind==='prep'?'任选基础属性 +1 级':'已装基础模块升 1 级'):'移除一件进阶或失真模块';
   const info=stop[key]?'本舱已使用':!options.length?(forge?'暂无可升级的基础模块':'暂无可安全拆卸的模块'):detail+'（'+cost+' 晶币）';
-  return [name+'　'+info,()=>showService(stop,key),{disabled:stop[key] || !options.length || crystals<cost}];
+  return [name+'　'+info,()=>showService(stop,key),{badge:key,disabled:stop[key] || !options.length || crystals<cost}];
 }
 function showService(stop,key){
   if(stop!==pendingReward || stop[key] || !stationMarket())return;
@@ -139,7 +144,7 @@ function showService(stop,key){
       else owned.splice(owned.indexOf(id),1);
       spendCrystals(cost,forge?'精炼':'拆卸',id);stop[key]=true;
       sound.play('coin');showReward();writeVoyage();
-    }];
+    },{glyph:id}];
   });
   actions.push(['取消',showReward]);
   panel((forge?'精炼 · 选择基础模块':'拆卸 · 移除整件模块，效果和代价一并消失')+'　花费 '+cost+' / 持有 '+crystals+' 晶币。',actions);

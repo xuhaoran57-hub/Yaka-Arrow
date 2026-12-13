@@ -6,12 +6,16 @@ async function runControlLayoutChecks(){
   const apart=(a,b)=>a.bottom<=b.top || a.top>=b.bottom || a.left>=b.right || a.right<=b.left;
   const frame=document.createElement('iframe');
   frame.style.cssText='position:fixed;left:-3000px;top:0;border:0';
-  const loaded=new Promise(resolve=>frame.onload=resolve);
-  frame.srcdoc='<!DOCTYPE html>'+$('#controls-layout').innerHTML;
   document.body.append(frame);
-  await loaded;
   try{
     const doc=frame.contentDocument,body=doc.body;
+    // Populate the isolated frame in place. Wait for the actual stylesheets
+    // before measuring rather than navigating the frame to another document.
+    const fragment=doc.importNode($('#controls-layout').content,true);
+    const sheets=[...fragment.querySelectorAll('link')].map(link=>new Promise((resolve,reject)=>{
+      link.onload=resolve;link.onerror=()=>reject(Error('无法载入 '+link.href));
+    }));
+    body.append(fragment);await Promise.all(sheets);
     Object.assign(body.dataset,{input:'touch',phase:'hub',scene:'hub'});
     newRun(0);passDoor(hallDoors[0]);nodeId=chart.threeWay;openExits();
     const stick=instruments.stick.cloneNode(true),doors=doorLayer.cloneNode(true);
@@ -61,7 +65,24 @@ async function runControlLayoutChecks(){
       check(list.clientHeight>=64 && list.scrollWidth<=list.clientWidth+1 && visible(buttons) &&
         apart(rect(list),rect(buttons)),'委托阅读与操作区域 '+width+'×'+height+' '+list.clientHeight);
     }
-    return checks+' 项通过 · 小屏、旋转、平板、换边、摇杆大小、透明度、三门避让和委托阅读区';
+    if(archiveEnabled){
+      for(const room of medalRooms)discover('practice/'+room);
+      showPractice();body.dataset.phase='menu';body.dataset.input='touch';
+      const front=doc.createElement('main'),content=doc.createElement('div');
+      front.id='front';content.className='front-content';front.append(content);doc.querySelector('#game-screen').append(front);
+      for(const id of Object.keys(rushModes)){
+        practiceMode.value=id;updatePractice();
+        content.replaceChildren($('#practice-view').cloneNode(true));
+        const start=doc.querySelector('#practice-start');
+        for(const [width,height] of [[568,320],[640,320],[812,375],[1024,768]]){
+          frame.width=width;frame.height=height;void frame.offsetWidth;
+          const button=rect(start);
+          check(!start.disabled && button.height>=36 && button.bottom<=height && button.right<=width &&
+            front.scrollWidth<=front.clientWidth+1,'连战开始按钮可见 '+id+' '+width+'×'+height+' '+JSON.stringify(button));
+        }
+      }
+    }
+    return checks+' 项通过 · 小屏、旋转、平板、换边、摇杆大小、透明度、三门避让、委托与连战';
   }finally{frame.remove();}
 }
 

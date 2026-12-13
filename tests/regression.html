@@ -7,14 +7,26 @@
 <p><a href="../index.html?trial=recall">试玩宽轨与群星归线（种子 29）</a> · <a href="../index.html?trial=random">随机种子试玩</a> · <a href="arrow-comparison.html">箭型对照试玩</a> · <a href="?trial=compare">箭型试玩回归</a> · <a href="?voyage">25 舱实跑</a> · <a href="?balance">船坞、内核与终局战斗对照</a> · <a href="?rooms">精英、地形与编队</a> · <a href="?rewards">奖励与构筑</a> · <a href="regression.html">全部回归</a></p>
 <p><a href="?pacing">十二位首领构筑与时长</a> · <a href="?timing">收箭、首领与侧翼增援对照</a> · <a href="?economy">商店与精英路线对照</a> · <a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a> · <a href="?motion">敌人动作</a></p>
 <p><a href="boss-gallery.html">八位轮换首领 · 动作预览</a> · <a href="?trial=random&amp;metrics">航标、消费明细和跨版本重开</a> · <a href="?experience">战斗反馈与构筑体验</a> · <a href="?controls">摇杆与门牌布局</a> · <a href="?trial=random&amp;refits">改装、留货与特卖</a> · <a href="?trial=random&amp;decks">甲板与机关</a> · <a href="?trial=random&amp;beta">Beta 体验</a></p>
+<p><a href="?music">原声解码、分层与循环接缝</a> · <a href="?third">Beta 第三阶段</a> · <a href="?fifth">连战与长期成长</a> · <a href="?rush">四区连战实跑</a></p>
 <pre id="results">正在运行…</pre>
 <div hidden>
   <div id="menu-home"><button id="menu-continue"></button><button id="menu-start"><span id="menu-start-label"></span></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
-  <a id="menu-daily" href="?daily">每日挑战</a>
+  <a id="menu-weekly" href="?weekly">每周变异</a><a id="menu-daily" href="?daily">每日挑战</a>
   <button id="menu-practice" hidden></button>
-  <section id="practice-view" hidden><button id="practice-back"></button><select id="practice-boss"></select><select id="practice-arrow"></select><p id="practice-goals"></p><button id="practice-start"></button></section>
+    <section class="front-panel" id="practice-view" aria-labelledby="practice-title" hidden>
+      <div class="journal-heading"><h2 id="practice-title">首领挑战</h2><button class="trial-link" type="button" id="practice-back">返回主菜单</button></div>
+      <p>挑战已遇首领，五箭任选。连战逐区升级配装，不影响航次和残响。</p>
+      <div class="compare-fields">
+        <label>挑战方式<select id="practice-mode"></select></label>
+        <label>出战箭型<select id="practice-arrow"></select></label>
+        <label id="practice-single">练习首领<select id="practice-boss"></select></label>
+      </div>
+      <div class="compare-fields" id="rush-route" hidden></div>
+      <p id="practice-goals" aria-live="polite"></p>
+      <button id="practice-start" type="button" class="menu-button primary">开始挑战</button>
+    </section>
   <a id="menu-compare" href="?trial=compare" hidden>箭型对照试玩</a>
-  <section id="daily-view" hidden><p id="daily-date"></p><button id="daily-start"></button><button id="daily-resume" hidden></button>
+  <section id="daily-view" hidden><h2 id="daily-title"></h2><p id="daily-rules"></p><p id="daily-date"></p><button id="daily-start"></button><button id="daily-resume" hidden></button>
     <details id="daily-history" hidden><summary>已结算航迹</summary><select id="daily-record"></select><input id="daily-code"><button id="daily-copy"></button>
       <input id="daily-peer"><button id="daily-compare"></button><p id="daily-status"></p><div id="daily-map"></div></details>
   </section>
@@ -26,6 +38,7 @@
   <button id="journal-sample" hidden></button>
   <button id="journal-saved-sample" hidden></button><p id="trial-json-status"></p><p id="trial-upload-note" hidden></p>
   <div id="journal-feedback" hidden><span id="trial-build"></span><textarea id="door-reason" maxlength="300"></textarea></div>
+  <select id="door-rating"><option value=""></option><option value="4"></option></select><label hidden><input id="option-drills" type="checkbox"></label>
   <section id="comparison-view" hidden>
     <select id="compare-room"><option value="13">蜂群</option><option value="20">执政官</option></select>
     <select id="compare-arrow"><option>共振</option><option>静默</option></select><select id="compare-seed"></select>
@@ -34,7 +47,16 @@
     <details id="compare-history"><summary id="compare-history-title"></summary><button id="compare-export"></button><ol id="compare-rows"></ol></details>
   </section>
   <div id="menu-options"><input id="option-sound"><input id="option-volume"><output id="volume-value"></output><input id="option-hints"><input id="option-shake"><input id="option-effects"><output id="effects-value"></output><output id="shake-value"></output><p id="motion-note"></p><label for="option-trial-json" hidden><input type="checkbox" id="option-trial-json"></label><label for="option-trial-upload" hidden><input type="checkbox" id="option-trial-upload"></label><p id="options-status"></p><button id="options-back"></button></div>
+  <input id="option-music"><output id="music-value"></output><label id="track-row"><select id="option-track">
+    <option value="">跟随场景</option><option value="menu">主菜单</option><option value="outer">外环</option>
+    <option value="dock">船坞</option><option value="inner">内核</option><option value="final">终局</option>
+    <option value="boss">首领战</option><option value="victory">胜利</option><option value="loss">战败</option>
+  </select></label>
   <button id="to-menu"></button><button id="tuning-open" hidden>调音台</button><button id="smith-open" hidden>箭匠</button>
+  <details id="backup-panel"><button id="backup-export"></button><input id="backup-file" type="file">
+    <button id="backup-import"></button><button id="backup-undo"></button>
+    <p id="backup-status"></p><button id="backup-apply" hidden></button>
+  </details>
   <button id="mirror-open" hidden>镜舱</button><button id="wardrobe-open" hidden>衣柜</button>
   <section id="training-guide" hidden><p id="training-prompt"></p><button id="training-skip"></button></section>
   <button id="sound"></button><button id="pause"></button>
@@ -60,6 +82,7 @@
 </div>
 <template id="controls-layout">
   <link rel="stylesheet" href="../atelier.css"><link rel="stylesheet" href="../mobile.css"><link rel="stylesheet" href="../station.css">
+  <link rel="stylesheet" href="../menu.css"><link rel="stylesheet" href="../career.css">
   <div id="game-screen"><main class="console"><header class="battle-hud"><i></i><i></i><i></i><button id="pause">Ⅱ</button></header>
     <section class="arena"></section><p id="navigation-hint">三门分岔 · 中门通往隐藏航线。点门即可前往，长按预览。</p>
   </main></div>
@@ -81,8 +104,10 @@
 <script src="../modules.js"></script>
 <script src="../storage.js"></script>
 <script src="../playtest.js"></script>
+<script src="../trial-transfer.js"></script>
 <script src="../playtest-metrics.js"></script>
 <script src="../comparison.js"></script>
+<script src="../music.js"></script>
 <script src="../sound.js"></script>
 <script src="../mirror-wall.js"></script>
 <script src="../illustrated.js"></script>
@@ -91,6 +116,7 @@
 <script src="../atelier.js"></script>
 <script src="../arrow-flight.js"></script>
 <script src="../flight-feedback.js"></script>
+<script src="../combat-art.js"></script>
 <script src="../hud.js"></script>
 <script src="../reward-preview.js"></script>
 <script src="../doors.js"></script>
@@ -109,7 +135,10 @@
 <script src="../goals.js"></script>
 <script src="../station.js"></script>
 <script src="../refits.js"></script>
+<script src="../ultimates.js"></script>
+<script src="../career.js"></script>
 <script src="../loadout.js"></script>
+<script src="../special-events.js"></script>
 <script src="../voyage.js"></script>
 <script src="../debrief.js"></script>
 <script src="../replay.js"></script>
@@ -118,6 +147,9 @@
 <script src="../mobile.js"></script>
 <script src="../archive-journal.js"></script>
 <script src="../practice.js"></script>
+<script src="../backup.js"></script>
+<script src="../soundtrack.js"></script>
+<script src="../livery.js"></script>
 <script src="../menu.js"></script>
 <script>
   // Keep the regression runs out of the player's backup database, Downloads folder and the online collector.
@@ -145,10 +177,22 @@
 <script src="refits.js"></script>
 <script src="decks.js"></script>
 <script src="beta.js"></script>
+<script src="music.js"></script>
+<script src="third.js"></script>
+<script src="fifth.js"></script>
 <script>
   try {
-    if(dailyMode){
-      document.querySelector('#results').textContent=runDailyRegressions();
+    if(tourMode){
+      document.querySelector('#results').textContent=runTourChecks();
+      document.documentElement.dataset.status='passed';
+    }else if(dailyMode){
+      document.querySelector('#results').textContent=weeklyMode?runWeeklyChecks():runDailyRegressions();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('rush')){
+      document.querySelector('#results').textContent=runRushTrials();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('fifth')){
+      document.querySelector('#results').textContent=runFifthChecks();
       document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('beta')){
       document.querySelector('#results').textContent=runBetaChecks();
@@ -159,8 +203,10 @@
     }else if(new URLSearchParams(location.search).has('refits')){
       document.querySelector('#results').textContent=runRefitChecks();
       document.documentElement.dataset.status='passed';
-    }else if(new URLSearchParams(location.search).has('controls')){
-      runControlLayoutChecks().then(text=>{
+    }else if(['controls','music','third'].some(key=>new URLSearchParams(location.search).has(key))){
+      const params=new URLSearchParams(location.search);
+      const runChecks=params.has('third')?runThirdChecks:params.has('music')?runMusicChecks:runControlLayoutChecks;
+      runChecks().then(text=>{
         document.querySelector('#results').textContent=text;document.documentElement.dataset.status='passed';
       }).catch(error=>{
         document.querySelector('#results').textContent=error.stack;document.documentElement.dataset.status='failed';

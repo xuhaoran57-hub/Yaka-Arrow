@@ -1,7 +1,7 @@
 // Whistle phrases guide the arrow; short metallic transients mark physical contact.
 const sound = (() => {
  let context,master,lastStrike=-1,strikeIndex=0,metalClick;
- let musicBus,musicFilter,layers,musicMode='',nextBeat=0,beat=0,noiseBuffer;
+ let musicBus,musicFilter,layers,player,musicMode='',fallbackEnding='',nextBeat=0,beat=0,noiseBuffer;
  const musicNotes=new Set();
  const button=document.querySelector('#sound');
  function gain(){return preferences.muted?0:.26*preferences.volume/100;}
@@ -23,11 +23,14 @@ const sound = (() => {
    if(context.state==='suspended')context.resume().catch(()=>{})
   }catch{}
  }
- for(const event of ['pointerdown','keydown'])document.addEventListener(event,unlock,{capture:true});
+ for(const event of ['pointerdown','pointerup','keydown'])document.addEventListener(event,unlock,{capture:true});
  function preview(){unlock();play('catch');}
  button.onclick=()=>{changePreferences({muted:!preferences.muted});preview();};
  applyPreferences();
  const cues={
+  chainTier1:[[659,988,.09]],chainTier2:[[659,988,.09],[988,1319,.1,.052]],
+  chainTier3:[[784,1175,.12],[1175,1568,.1,.055],[1568,1976,.13,.115]],
+  chainTier4:[[988,1480,.14],[1480,1976,.1,.055],[1976,2349,.12,.11],[2349,2637,.15,.17]],
   precision1:[[523,784,.10]],precision2:[[659,988,.10],[988,1175,.08,.065]],
   precision3:[[784,1175,.1],[1046,1318,.09,.06],[1318,1568,.12,.12]],
   graze:[[590,1320,.09]],
@@ -64,10 +67,20 @@ const sound = (() => {
   if(dest!==master)musicNotes.add(osc);
   osc.onended=()=>{musicNotes.delete(osc);osc.disconnect();env.disconnect()}
  }
+ const launches={
+  标准:cues.launch,
+  双生:[[720,1050,.12],[930,1420,.125,.027],[1340,1650,.08,.08]],
+  重鸣:[[245,490,.21],[368,736,.15,.046]],
+  共振:[[554,831,.14],[831,1246,.16,.043],[1108,1662,.12,.084]],
+  静默:[[1640,680,.105]]
+ };
  function play(id){
   if(!gain()||!context||context.state!=='running')return;
   const at=context.currentTime,type=['hurt','wave','recall','launch'].includes(id)?'sine':'triangle';
-  for(const [lo,hi,len,delay=0] of cues[id])tone(at+delay,lo,hi,len,.32,type)
+  const arrow=id==='launch' && typeof voyageArrow!=='undefined'?voyageArrow:null;
+  const phrase=launches[arrow]??cues[id];
+  const volume=arrow==='静默' ? .14 : arrow && phrase.length>2 ? .23 : .32;
+  for(const [lo,hi,len,delay=0] of phrase)tone(at+delay,lo,hi,len,volume,arrow==='重鸣'?'triangle':type);
  }
  const pentatonic=[0,2,4,7,9];
  function hop(count,energy){
@@ -147,12 +160,16 @@ const sound = (() => {
    if(kind==='event' || kind==='repair')air(at,kind==='repair'?.3:.16,kind==='repair'?1350:3100);
   });
  }
+ function stopNotes(){
+  for(const note of musicNotes)try{note.stop(context.currentTime+.04);}catch{}
+  nextBeat=0;beat=0;
+ }
  function stopMusic(){
   if(!musicMode)return;
-  musicMode='';const now=context.currentTime;
-  musicBus.gain.setTargetAtTime(0,now,.015);
-  for(const note of musicNotes)try{note.stop(now+.04);}catch{}
-  nextBeat=0;beat=0;
+  musicMode='';
+  musicBus.gain.setTargetAtTime(0,context.currentTime,.015);
+  player?.stop();
+  stopNotes();
  }
  const scores=[
   {pulse:.3,roots:[130.81,110,146.83,164.81],notes:[2,0,3,0,2.5,0,3,4]},
@@ -161,21 +178,34 @@ const sound = (() => {
   {pulse:.34,roots:[110,130.81,98,82.41],notes:[4,0,3,0,0,2,0,0]},
   {pulse:.235,roots:[98,98,116.54,110],notes:[2,3,0,2,2.4,0,3,1.5]}
  ];
- function updateMusic(active,fight,chain,muffled,finale,zone=0,bossFight=false,secondPhase=false,danger=false){
-  if(!active || document.hidden || !gain() || context?.state!=='running'){stopMusic();return;}
+ function updateMusic(active,fight,chain,muffled,finale,zone=0,bossFight=false,secondPhase=false,danger=false,override='',audition=false){
+  const volume=(preferences.musicVolume??100)/100;
+  if(!active || document.hidden || !gain() || !volume || context?.state!=='running'){stopMusic();return;}
   if(!layers){
    musicBus=context.createGain();musicFilter=context.createBiquadFilter();musicFilter.type='lowpass';
    musicFilter.connect(musicBus);musicBus.connect(master);
    layers=Array.from({length:4},()=>{const layer=context.createGain();layer.gain.value=0;layer.connect(musicFilter);return layer;});
+   if(typeof gameMusic!=='undefined' && context.createBufferSource)player=gameMusic.create(context,layers);
   }
+  const id=override || (bossFight?'boss':player?gameMusic.zones[zone]??'outer':'outer');
+  const status=player?.update(id,audition)??'failed',sampled=status!=='failed' && status!=='waiting';
+  const ending=id==='loss' || id==='victory';
   const accent=bossFight && secondPhase && !danger && !finale;
-  const now=context.currentTime,mode=[fight,chain,muffled,finale,zone,bossFight,accent,danger].join('/');
+  const now=context.currentTime,mode=[id,sampled,volume,audition,fight,chain,muffled,finale,zone,bossFight,accent,danger].join('/');
   if(mode!==musicMode){
    musicMode=mode;
-   musicBus.gain.setTargetAtTime(finale?.025:danger?.36:1,now,.10);
-   musicFilter.frequency.setTargetAtTime(muffled?450:4200,now,.10);
-   [1,Number(fight),Number(chain),Number(accent)].forEach((level,i)=>layers[i].gain.setTargetAtTime(level,now,.12));
+   musicBus.gain.setTargetAtTime(volume*(finale?.025:danger?.36:1),now,.10);
+   musicFilter.frequency.setTargetAtTime(muffled?450:sampled?13500:4200,now,.10);
+   [1,Number(fight),Number(chain),Number(accent)].forEach((level,i)=>layers[i].gain.setTargetAtTime(audition?1:level,now,.12));
+   if((sampled || ending) && nextBeat)stopNotes();
+   if(fallbackEnding && fallbackEnding!==id){stopNotes();fallbackEnding='';}
+   if(!sampled && ending && !audition && fallbackEnding!==id){
+    fallbackEnding=id;
+    for(const [lo,hi,len,delay=0] of cues[id])tone(now+delay,lo,hi,len,.32,'triangle',layers[0]);
+   }
   }
+  if(sampled || audition || ending)return status;
+  // The original synthesizer remains playable when assets or the MP3 decoder are unavailable.
   if(nextBeat<now-.15)nextBeat=now;
   const score=scores[bossFight?4:zone]??scores[0];
   while(nextBeat<=now+.09){
@@ -193,5 +223,14 @@ const sound = (() => {
   }
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopMusic();});
- return {play,hop,pierce,strike,doors,updateMusic,stopMusic,applyPreferences,preview}
+ function musicDiagnostics(){
+  if(!gain() || !preferences.musicVolume)return '配乐已关闭';
+  const info=player?.diagnostics();
+  if(!info)return context?'配乐 · 合成器或等待载入':'配乐尚未启用';
+  const state=({ready:'已载入',loading:'载入中',failed:'合成器回退',ended:'已播完'})[info.status];
+  return '配乐 · '+info.title+' · '+state+(info.ms==null?'':' '+info.ms+' 毫秒')+
+    ' · 已解码音频约 '+(info.bytes/1048576).toFixed(1)+' MiB';
+ }
+ return {play,hop,pierce,strike,doors,updateMusic,stopMusic,applyPreferences,preview,musicDiagnostics,
+   musicPosition:()=>player?.position()}
 })();

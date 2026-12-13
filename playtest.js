@@ -106,7 +106,7 @@ function recordTrialBattle(won,reward){
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
   if(!won && m.fatalHit)row.battle.fatal=m.fatalHit;
   if(boss?.phase)row.battle.phase=boss.phase;
-  if(rewardHistory.refit)row.battle.refitUses=Number(!!m.refitUsed)+(m.advancedUses??0);
+  if(rewardHistory.refit)row.battle.refitUses=refitCount(m);
   if(trialDraft.startedAt)row.battle.recalls={active:m.active,passive:m.passive,system:m.system??0};
   if(m.recallWindows)row.battle.recallWindows=m.recallWindows;
   const spec=rotationRoom(n);

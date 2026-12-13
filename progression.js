@@ -1,6 +1,6 @@
 // Permanent discoveries have independent, monotonic keys. Two tabs can discover
 // different entries without overwriting each other or the spendable echo balance.
-const archiveEnabled=!dailyMode && !comparisonMode && trialMode!=='recall';
+const archiveEnabled=!tourMode && !dailyMode && !comparisonMode && trialMode!=='recall';
 const archivePrefix=progressPrefix+'archive.1.';
 const archiveFacts=new Set();
 const unsavedDiscoveries=new Set();
@@ -130,7 +130,8 @@ function arrowMastery(arrow){
 }
 function masteryLabel(arrow,detail=false){
   const {count,rank,award,next}=arrowMastery(arrow);
-  const heading=(rank?award.title+' · ':'')+'熟练度 '+count+'/'+medalRooms.length;
+  const {level,expert}=expertLevel(arrow,{rank});
+  const heading='Lv.'+level+' · '+(expert?expertTrials[arrow][1]+' · ':rank?award.title+' · ':'')+'熟练度 '+count+'/'+medalRooms.length;
   if(!detail)return heading;
   return heading+'。用此箭击破不同首领累计。'+(next?'累计 '+next[0]+' 位解锁'+next[1]+'。':'已获全首领勋章。')+
     (count>=3?'衣柜可选「'+award.trail+'」。':'')+(count>=6?'已启用碎星击破。':'');

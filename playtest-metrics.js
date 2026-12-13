@@ -1,7 +1,7 @@
 // Random-playtest measurements stay in this browser and can be exported from the journal.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-13.1';
+const trialBuild='2026-12-13.5';
 const trialBuildOrder=new Intl.Collator('en',{numeric:true});
 function trialBuildAtLeast(build,release){
   return typeof build==='string' && /^\d{4}-\d{2}-\d{2}\.\d+$/.test(build) && trialBuildOrder.compare(build,release)>=0;
@@ -120,8 +120,33 @@ function startTrainingSample(practice){
   queueTrialUpload();
   return attempt;
 }
+function recordTrainingStep(step,retry=false,passed=false){
+  const attempt=training?.sample;
+  if(!attempt || attempt.endedAt!==null)return;
+  const steps=attempt.steps??=[];
+  // A direct jump has no observations for the intervening lessons. Keep the
+  // attempt result without inventing completions or zero-duration passes.
+  if(!Number.isInteger(step) || step<0 || step>3 || step>steps.length || step<steps.length-1){
+    delete attempt.steps;return;
+  }
+  const entering=step===steps.length;
+  if(entering){
+    if(step)steps[step-1].passed=true;
+    steps.push({ms:0,retries:0,passed:false});
+  }
+  // Simulation time excludes pauses and hidden tabs. Only persist on a milestone.
+  const current=steps[step],total=Math.round(t*1000);
+  const index=entering && step>0?step-1:step;
+  const prior=steps.slice(0,index).reduce((sum,row)=>sum+row.ms,0);
+  steps[index].ms=Math.max(0,total-prior);
+  if(retry)current.retries++;
+  if(passed){current.passed=true;return;} // finishTrainingSample commits the result with the final step.
+  storeSample('training.'+attempt.id,attempt);
+  queueTrialUpload();
+}
 function finishTrainingSample(attempt,result){
   if(!attempt || attempt.endedAt!==null)return;
+  recordTrainingStep(training.step,false,result==='completed');
   attempt.endedAt=Date.now();attempt.result=result;
   storeSample('training.'+attempt.id,attempt);
   autoSaveTrialJson();
@@ -164,11 +189,28 @@ function storeTrialRun(won){
   const uses=voyageStats.uses && Object.entries(voyageStats.uses).map(([id,count])=>({name:moduleCatalog[id].name,count}));
   storeSample(key,{id:voyageId,build:trialDraft.build??null,bossRulesVersion,seed,silenceLevel,arrow:voyageArrow,form:voyageForm,startedAt:trialDraft.startedAt,endedAt:typeof won==='boolean'?Date.now():null,
     offers,offersPartial:trialDraft.partial,uses,refit:refits[rewardHistory.refit]?.[0],
-    ...(typeof won==='boolean'?{finalBuild:names(owned),completed:won && sector===finaleSector && currentNode()?.type==='boss'}:{}),
+    ...(bossRulesVersion>=9?{guided:!!voyageStats.guided}:{}),
+    ...(typeof won==='boolean'?{finalBuild:names(owned),bands:leadingBands(owned),completed:won && sector===finaleSector && currentNode()?.type==='boss'}:{}),
     launchedAt:trialDraft.launchedAt,doors,doorsPartial:trialDraft.doorsPartial,
     won:won??null,recalls,choices:{legendBeforeBoss,dualAvailable:available,dualPicked:picked,threatOffered:optional,threatTaken:taken}});
   if(typeof won==='boolean')autoSaveTrialJson(voyageId);
   queueTrialUpload(typeof won==='boolean');
+}
+function leadingBands(ids){
+  const distinct=[...new Set(ids)];
+  const scores=moduleRoots.map(root=>distinct.filter(id=>moduleCatalog[id].roots.includes(root)).length);
+  const peak=Math.max(...scores);
+  return moduleRoots.filter((root,i)=>peak && scores[i]===peak).map(id=>moduleCatalog[id].name);
+}
+function recordDrill(session,won){
+  if(trialMode!=='random' || sampleValue('record-drills')!==true)return;
+  if(won===undefined){
+    session.drill={id:newLocalId(),room:bossTitle(session.room),build:trialBuild,startedAt:Date.now(),endedAt:null,won:null};
+  }else if(session.drill && session.drill.won===null){
+    Object.assign(session.drill,{endedAt:Date.now(),won});
+  }else return;
+  storeSample('drill.'+session.drill.id,session.drill);
+  queueTrialUpload(true);
 }
 function randomTrialSample(){
   let playerId=sampleValue('player');
@@ -186,7 +228,8 @@ function randomTrialSample(){
   const visits=records('day.').map(v=>typeof v==='string'?{build:null,day:v}:v).sort((a,b)=>a.day.localeCompare(b.day));
   return {format:'whistle-arrow-random-v2',build:trialBuild,playerId,exportedAt,exportDay:sampleDay(exportedAt),
     utcOffsetMinutes:-new Date(exportedAt).getTimezoneOffset(),
-    visits,training:records('training.').sort(byStart),runs:records('run.').sort(byStart),doorAnswers:records('answer.')};
+    visits,training:records('training.').sort(byStart),drills:records('drill.').sort(byStart),
+    runs:records('run.').sort(byStart),doorAnswers:records('answer.')};
 }
 const sampleExport=document.getElementById('journal-sample');
 const savedSampleButton=document.getElementById('journal-saved-sample');
@@ -264,7 +307,7 @@ const uploadOption=document.getElementById('option-trial-upload');
 const uploadNote=document.getElementById('trial-upload-note');
 let sendTrialUpload=null;
 let uploadDirty=false,uploadTimer=0,uploadedAt=0,uploadFailed=false,uploadReady=false;
-let uploadAttempt=0,lastUploadResult=0,collectorOutdated=false;
+let uploadAttempt=0,lastUploadResult=0,collectorOutdated=false,uploadProblem='';
 
 async function connectTrialCollector(){
   const url=uploadOption.dataset.collector;
@@ -273,12 +316,14 @@ async function connectTrialCollector(){
   try{
     const response=await fetch(url,{method:'HEAD',cache:'no-store',mode:'same-origin',redirect:'error'});
     if(!identified(response) || sendTrialUpload)return;
-    if(!trialBuildAtLeast(response.headers.get('X-Playtest-Schema'),'2026-12-13.1')){
+    if(!trialBuildAtLeast(response.headers.get('X-Playtest-Schema'),'2026-12-13.2')){
       collectorOutdated=true;showUploadNote();return;
     }
   }catch{return;}
-  sendTrialUpload=(text,closing)=>fetch(url,{method:'POST',mode:'same-origin',redirect:'error',
-    headers:{'Content-Type':'application/json'},body:text,keepalive:closing && new Blob([text]).size<60000}).then(identified);
+  sendTrialUpload=(text,closing)=>sendTrialChunks(text,closing,options=>{
+    if(!trialUploadActive())throw Error('disabled');
+    return fetch(url,{method:'POST',mode:'same-origin',redirect:'error',...options});
+  });
   showUploadNote();
   queueTrialUpload(true);
 }
@@ -304,10 +349,12 @@ function flushTrialUpload(closing=false){
   sendTrialUpload(text,closing).then(ok=>{
     if(!ok)throw Error('rejected');
     uploadedAt=Math.max(uploadedAt,sentAt);
-    if(attempt>=lastUploadResult){lastUploadResult=attempt;uploadFailed=false;}
-  }).catch(()=>{
+    if(attempt>=lastUploadResult){lastUploadResult=attempt;uploadFailed=false;uploadProblem='';}
+  }).catch(error=>{
     if(attempt<lastUploadResult)return;
     lastUploadResult=attempt;
+    uploadProblem=({400:'数据校验未通过',413:'记录超过提交上限',507:'收集空间已满'})[error.status]??'';
+    if(uploadProblem)return;
     uploadFailed=true;uploadDirty=true;
     if(!closing && !uploadTimer && trialUploadActive())uploadTimer=setTimeout(flushTrialUpload,120000);
   }).finally(showUploadNote);
@@ -317,6 +364,7 @@ function trialUploadStatus(){
   if(!sendTrialUpload)return '记录保存在本机，可从航海日志导出 JSON。';
   if(!trialUploadActive())return '自动提交已关闭，可从航海日志导出 JSON。';
   const last=uploadedAt?'最近成功提交于 '+new Date(uploadedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+'。':'';
+  if(uploadProblem)return uploadProblem+'，请从航海日志导出 JSON。'+last;
   if(uploadFailed)return '上次提交未成功，将重试。也可导出 JSON。'+last;
   return last || '已连接试玩收集服务，等待首次提交。';
 }
@@ -347,10 +395,19 @@ if(trialMode==='random'){
   };
   document.getElementById('journal-feedback').hidden=false;
   document.getElementById('trial-build').textContent=trialBuild;
-  const answer=document.getElementById('door-reason');
+  const drillOption=document.getElementById('option-drills');
+  drillOption.parentElement.hidden=false;
+  drillOption.checked=sampleValue('record-drills')===true;
+  drillOption.onchange=()=>storeSample('record-drills',drillOption.checked);
+  window.addEventListener('storage',e=>{
+    if(!e.key || e.key===samplePrefix+'record-drills')drillOption.checked=sampleValue('record-drills')===true;
+  });
+  const answer=document.getElementById('door-reason'),rating=document.getElementById('door-rating');
   answer.value=sampleValue('answer.'+trialBuild)?.text??'';
-  answer.oninput=()=>{
-    storeSample('answer.'+trialBuild,{build:trialBuild,text:answer.value.slice(0,answer.maxLength)});
+  rating.value=sampleValue('answer.'+trialBuild)?.agreement??'';
+  answer.oninput=rating.onchange=()=>{
+    storeSample('answer.'+trialBuild,{build:trialBuild,text:answer.value.slice(0,answer.maxLength),
+      ...(rating.value?{agreement:Number(rating.value)}:{})});
     queueTrialUpload();
   };
   sampleExport.onclick=()=>withEchoLock(()=>{

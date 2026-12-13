@@ -209,15 +209,18 @@ function runBossRotationRegressions(){
   check(!validVoyage(badHull),'拒绝超出该首领装甲强度的进度');
   const oldRules=JSON.parse(reversed.raw);oldRules.bossRulesVersion=1;
   delete oldRules.battle.arrow.hullStress;delete oldRules.battle.arrow.hullHitAt;delete oldRules.battle.arrow.hullPierced;
-  // Version 1 predates precision and near-miss tracking. Isolate the only
+  // Version 1 predates technique, precision and near-miss tracking. Isolate the only
   // incompatibility this fixture is meant to exercise, reflected shots.
   delete oldRules.battle.arrow.precise;
   delete oldRules.battle.metrics.precision;
   delete oldRules.battle.metrics.grazeReady;
+  for(const field of [...returnFields,'lineHits','catches'])delete oldRules.battle.metrics[field];
   for(const shot of oldRules.battle.shots)delete shot.graze;
   check(!validVoyage(oldRules),'旧规则不能意外载入反潮回送弹');
   for(const shot of oldRules.battle.shots)delete shot.reflected;
   check(validVoyage(oldRules),'上一版星仪存档仍然可读');
+  oldRules.battle.metrics.lineHits=2;
+  check(!validVoyage(oldRules),'旧版不能夹带规则九的贯穿计数');
   boardBoss(32,'静默',[],undefined,1);
   until('规则一星仪入场',()=>t>1);
   checkpoint();
