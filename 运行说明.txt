@@ -149,7 +149,8 @@ tests/regression.html?experience 检查收箭反馈、配装、图鉴、复盘�
 本地文件和静态预览默认将记录保存在本机，可从航海日志导出 JSON。随机试玩入口经 HTTP 或 HTTPS 打开时会向同站 /api/playtest 发起 HEAD 检查。收集器返回 X-Playtest-Collector: 1 和 X-Playtest-Schema: 2026-12-13.2 或更新的兼容版本后才启用「设置 → 自动提交试玩数据」。收到收集器的成功回执后，主菜单与航海日志显示最近成功提交的时间。网络出错时保留本机记录并在两分钟后重试。校验不通过、超限或数据目录满时会提示手动导出。
 服务器上运行 node tools/playtest-collector.cjs（PLAYTEST_DIR 指定保存目录，PORT 默认 3901，只监听本机），由网站把 /api/playtest 转发给它。收集服务用汇总工具同一套规则检查格式，每位试玩者只保留最新一份「试玩编号.json」，原始 JSON 单次上限 1 MiB。新版客户端将超过 512 KiB 的内容切为最多 16 片，每片最多 512 KiB，按序提交。反向代理须透传 X-Playtest-Transfer、X-Playtest-Part、X-Playtest-Count，分片请求送同一收集进程。收到 202 仅表示暂存，2 分钟内收全并通过校验后才写入。每次重传从第 0 片开始。IP 只用于内存限流和分片匹配，不写入样本。当前部署在 155.138.219.113，数据在 /var/lib/yaka-playtest。可在服务器上运行 node /opt/yaka-playtest/summarize-playtests.cjs /var/lib/yaka-playtest 汇总，也可以拷回本地后用同一工具汇总。node --test tests/playtest-collector.cjs 检查收集服务。
 把试玩者的 JSON 放进同一文件夹，运行 node tools/summarize-playtests.cjs "文件夹路径"。重复导出按试玩编号和航次编号去重。首次引导训练完成率以进入首次引导的玩家为分母。第 3 局起主动收箭率继续按原口径计算，系统召回单列。2026-12-11.3 起的新随机航次还会逐舱记录引潮星仪出现金线、提示时手动松手、该箭成功反潮的次数。每次出箭的每个环节最多计一次，包含悬停后看准金线松手的箭，双生按同一发计数。
-第一批真人样本使用 2026-12-07.1。当前本地发布包为 dist/whistle-arrow-playtest-2026-12-13.5.zip，包内附「参加试玩.txt」。解压后从 tests/random-playtest.html 进入。样本按开局版本分别汇总。
+第一批真人样本使用 2026-12-07.1。当前本地发布包为 dist/whistle-arrow-playtest-2026-12-13.6.zip，包内附「参加试玩.txt」。解压后从 tests/random-playtest.html 进入。样本按开局版本分别汇总。
+2026-12-13.6 重绘七种特殊敌人、五种装置及四区原版首领，战斗规则仍为 10。打开 tests/enemy-gallery.html 可以并排对照 16 组新旧机体。航海日志的「遭遇图鉴」会为已收录的敌人显示头像。
 2026-12-13.5 延续规则 10。tests/regression.html?fifth 检查长期任务、外观和连战规则，tests/regression.html?rush 实跑五箭对十二位首领。查询参数增加 &trial=random 可在独立随机试玩档复测。连战成绩只在本机独立保存，不进入试玩统计。
 2026-12-13.4 常规与随机试玩新航次使用规则 10，旧档和同种重开按原规则。固定试玩、每日与每周挑战不变。打开 tests/regression.html?third 或 tests/regression.html?trial=random&third 复测本阶段。首训四步以模拟时间记录耗时和重试，汇总只用首次随航训练，跳过与未完成分列。旧版缺失字段不补零。
 2026-12-13.3 加入八首原声、独立配乐音量和分层混音。沿用规则 9 及原有存档。打开 tests/regression.html?music 可检查解码、音量、场景和循环接缝。
@@ -211,6 +212,7 @@ encounters.js　各舱开场阵容、精英舱编队、镜像编成、后备与�
 game.js　战斗、波次推进、精英词缀、首领阶段、调音模块与输入
 doors.js　中转舱与舱室出口的门、染色门框与门牌图标、自动前往和穿门判定
 illustrated.js、atelier.js、enemy-motion.js　像素画布、舱室标线、角色与部件动作、锁定与预警
+enemy-sprites.js　特殊敌人、装置与四位原版首领的机体、关节和图鉴头像
 arrow-flight.js　哨箭曲线、像素拖尾与命中火花
 mirror-wall.js　镜墙碰撞、移墙时序、绕墙召回、背核判定与路线预览
 atelier.css、mobile.css、mobile.js　桌面及手机布局与触控
@@ -221,7 +223,8 @@ tools/music　可重新渲染的乐谱、合成器、编曲与音频打包工具
 art/arcade/　舱室底图、透明角色图集及仪表素材
 
 美术制作
-仪表边框、游戏字标、体力灯和领航员站姿取自 C 原图。其余位图由内置 ImageGen 参照同一张图生成。
+仪表边框、游戏字标、体力灯和领航员站姿取自 C 原图。舱室和早期角色由内置 ImageGen 参照同一张图生成。
+新版敌人与首领使用现有角色及轮换首领图集作风格参考。图集索引、打包步骤和两组完整提示词见 docs/敌人与装置美术.md。
 两组舱室提示分别描述空的紫色金属观景舱，以及含货道、栈桥、蜂巢船坞和反应炉的四格底图。
 两组角色提示分别描述领航员跑姿、蜂翼与金箭，以及九种机甲和中继器。图集按透明边界切分，在每个逻辑单位对应 36 像素的画布上按最近邻绘制。
 art/arcade/doors.png 的内置 ImageGen 提示为「参照紫色像素站舱壁，制作薄荷绿普通门、琥珀色精英门、玫红核心门。每种各有同位置的闭合和全开帧，透明背景，门牌文字由游戏绘制」。

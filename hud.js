@@ -236,10 +236,19 @@ const bossSilhouettes=[
   [[7,16,-1,48]],[[8,0,10,31],[8,49,10,31],[9,18,0,44]],
   [[5,9,12,27],[5,44,12,27],[9,23,2,34]],[[9,17,0,46]]
 ];
+function bossPortraitReady(room){
+  if(rotationRoom(room))return !!hullArt.naturalWidth;
+  return !!guardianArt.naturalWidth || (guardianArt.complete && !!actors.naturalWidth);
+}
 function paintBossPortrait(g,room,s){
+  if(rotationRoom(room))return paintBossGlyph(g,room-firstRotationRoom,40,22,3);
+  if(paintGuardianPortrait(g,s))return;
+  if(!guardianArt.complete){
+    guardianArt.addEventListener('load',()=>paintGuardianPortrait(g,s),{once:true});
+    return;
+  }
   const cell=actors.naturalWidth/4;
-  if(rotationRoom(room))paintBossGlyph(g,room-firstRotationRoom,40,22,3);
-  else for(const [tile,x,y,size] of bossSilhouettes[s])g.drawImage(actors,tile%4*cell,Math.floor(tile/4)*cell,cell,cell,x,y,size,size);
+  if(cell)for(const [tile,x,y,size] of bossSilhouettes[s])g.drawImage(actors,tile%4*cell,Math.floor(tile/4)*cell,cell,cell,x,y,size,size);
 }
 function updateSectorIntel(){
   const arrival=!training && !comparisonMode && nodeId===chart?.start && !doorway;
@@ -255,7 +264,7 @@ function updateSectorIntel(){
   if(sectorIntel.dataset.room===String(room))return;
   sectorIntel.dataset.zone='0'+(sector+1);
   sectorIntel.style.setProperty('--zone-ink',sectorInks[sector]);
-  if(!(rotationRoom(room)?hullArt:actors).naturalWidth)return;
+  if(!bossPortraitReady(room))return;
   const canvas=sectorIntel.firstElementChild,g=canvas.getContext('2d');
   g.clearRect(0,0,canvas.width,canvas.height);g.imageSmoothingEnabled=false;
   paintBossPortrait(g,room,sector);

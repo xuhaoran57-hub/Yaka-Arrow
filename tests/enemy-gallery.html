@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>哨箭 · 敌人与装置美术对照</title>
+<link rel="icon" href="../favicon.ico">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#100e20;color:#ffefce;font:15px/1.45 "Microsoft YaHei",sans-serif}
+  main{width:min(1160px,95%);margin:auto;padding:2.4vh 0}
+  header,nav,figcaption,footer{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  h1{margin:3px 0;font-size:clamp(22px,3vw,30px);letter-spacing:.07em}
+  a{color:#96e2ce;text-decoration:none;font-size:13px}
+  button{font:inherit;color:#d2cbe6;background:#26203f;border:1px solid #61567f;border-bottom-width:3px;padding:7px 14px;cursor:pointer}
+  button[aria-pressed=true]{background:#ffdb8c;color:#221834;border-color:#cb8d52;font-weight:bold}
+  button:hover,button:focus-visible{outline:2px solid #99ffe5;outline-offset:1px}
+  #cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-block:14px}
+  figure{margin:0;position:relative;background:radial-gradient(ellipse at center,#433557,#251f3e 80%);border:1px solid #51486a;box-shadow:inset 0 0 0 3px #1e1932}
+  figure.wide{grid-column:span 2}
+  figcaption{background:#1a1631;margin:0 5px 5px;padding:7px 10px;border-top:1px solid #53486c;font-size:16px;font-weight:bold}
+  small,footer{font-size:12px;color:#c4bbda}
+  .pair{display:flex;padding:5px 0}
+  .pair div{flex:1;min-width:0}
+  .pair div+div{border-left:1px dashed #69567d}
+  .pair small{margin-left:9px}
+  .pair div+div small{color:#90e7d2}
+  .pair canvas{display:block;width:100%;image-rendering:pixelated}
+  @media(max-width:850px){
+    #cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+    button{font-size:13px;padding:6px 9px}
+    figcaption{font-size:14px;gap:4px;padding:5px}
+    figcaption small{font-size:11px}
+  }
+</style>
+<main>
+  <header>
+    <div><a href="../index.html">哨箭 · 寂静轨道</a><h1>敌人与装置</h1></div>
+    <nav aria-label="预览状态">
+      <button data-mode="loop">动作循环</button><button data-mode="idle">待机</button>
+      <button data-mode="wind">蓄力与触发</button><button data-mode="fire">出招与解除</button>
+      <button data-mode="hit">受击</button>
+    </nav>
+  </header>
+  <p id="loading" role="status">正在载入图集…</p>
+  <section id="cards" aria-label="十六组新旧对照"></section>
+  <footer>两侧使用相同的战斗时间和缩放比例。<a href="boss-gallery.html">八位轮换首领 →</a></footer>
+</main>
+<canvas id="battlefield" width="216" height="144" hidden></canvas>
+<script src="../mirror-wall.js"></script>
+<script src="../illustrated.js"></script>
+<script src="../enemy-motion.js"></script>
+<script src="../atelier.js"></script>
+<script src="../bosses.js"></script>
+<script src="../boss-sprites.js"></script>
+<script src="../encounters.js"></script>
+<script src="../enemy-sprites.js"></script>
+<script>
+  // Pose fixtures only. Do not initialise menus, player storage, audio or combat.
+  const ctx=playCanvas.getContext('2d'),preferences={effects:2},twinArrow=null;
+  const arrowHeldBy=e=>a.last===e?a:null,reflectsArrow=e=>!e.shieldDown;
+  const dist=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y);
+  let a,t,mode=quietEnemyMotion.matches?'idle':'loop',timer;
+  const samples=[
+    [12,'分裂蜂巢','蜂房分离'],[13,'断链信标','悬浮晶核'],[14,'抓箭者','扣箭与回弹'],[15,'干扰器','双列振子'],
+    [16,'系链双子','挂链与解锁'],[17,'反射盾卫','反射与破盾'],[18,'镜像机','聚焦与回放'],[9,'中继器','能量流动'],
+    [9,'充能柱','触发回响',{pillar:1}],[9,'驻箭棱镜','镜面折光',{prism:true}],
+    [9,'中继桩','引导灯',{prism:true,relayPost:true}],
+    [7,'蜂群装配台','装配'],[6,'裂刃守卫','横扫'],[10,'蜂群母舰','装配'],[11,'镜面执政官','回声齐射'],[8,'静默核心','扫射']
+  ];
+  const cards=samples.map(([type,name,action,flags])=>{
+    const frame=encounterFrame({type,...flags}),wide=frame>=12;
+    const card=document.createElement('figure'),pair=document.createElement('div');
+    if(wide)card.className='wide';
+    pair.className='pair';
+    const canvases=['原版','新版'].map(version=>{
+      const side=document.createElement('div'),label=document.createElement('small');
+      const canvas=wide?bossSurface(216,144):type===7?bossSurface(168,128):bossSurface(84,64);
+      label.textContent=version;side.append(label,canvas);pair.append(side);
+      return canvas.getContext('2d');
+    });
+    const caption=document.createElement('figcaption'),note=document.createElement('small');
+    note.textContent=action;caption.append(name,note);card.append(pair,caption);
+    document.querySelector('#cards').append(card);
+    return {type,action,flags,attacks:wide || type===7,canvases};
+  });
+  function render(){
+    const u=mode==='loop'?(performance.now()/1000)%3.5:({idle:.15,wind:1.92,fire:2.06,hit:2.5})[mode];
+    t=4+u;
+    for(const {type,flags,action,attacks,canvases} of cards){
+      const e={type,x:3,y:2,spawn:0,hp:10,maxHp:10,phase:1,angle:Math.PI/2,...flags};
+      a={};
+      if(u>=.65 && u<2){
+        if(attacks)Object.assign(e,{action,charge:true,until:6});
+        if(type===catcherType)a=u<1.25?{state:'out',goal:e,x:3,y:2.9}:{last:e,heldUntil:6.75};
+        if(type===tetherType)a.tetherFirst=e;
+        if(type===mirrorMachineType)e.replay={start:6};
+        if(type===reflectorType)e.shieldFlash=6.1;
+        if(type===hiveType)e.hp=3;
+        if(e.pillar)e.rangAt=5.8;
+      }else if(u>=2 && u<2.4){
+        if(attacks)e.action=action;
+        e.firedAt=6;
+        if(type===tetherType)a.tetherOpen=true;
+        if(type===reflectorType)e.shieldDown=true;
+        if(type===hiveType){e.hp=0;e.defeatedAt=6;}
+      }
+      if(mode==='hit' && !e.prism && !e.pillar)e.flashUntil=t+.025;
+      canvases.forEach((g,i)=>{
+        ctx.resetTransform();ctx.clearRect(0,0,216,144);ctx.imageSmoothingEnabled=false;
+        drawEnemy(e,t,null,i===0);
+        const {width:w,height:h}=g.canvas;
+        g.clearRect(0,0,w,h);g.drawImage(playCanvas,(216-w)/2,(144-h)/2,w,h,0,0,w,h);
+      });
+    }
+  }
+  function select(next){
+    clearInterval(timer);mode=next;
+    for(const button of document.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+    render();if(mode==='loop')timer=setInterval(()=>{if(!document.hidden)render();},1000/16);
+  }
+  Promise.all([actors,deviceArt,guardianArt].map(art=>art.decode())).then(()=>{
+    for(const button of document.querySelectorAll('button'))button.onclick=()=>select(button.dataset.mode);
+    select(mode);document.getElementById('loading').hidden=true;
+  }).catch(error=>{document.getElementById('loading').textContent='预览失败 · '+error.message;});
+</script>
+</html>

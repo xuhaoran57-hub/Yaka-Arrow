@@ -266,6 +266,16 @@ function drawEliteMotion(e,pose,now){
     pixelLine(x-r*.45+sweep,y-r,x+r*.45+sweep,y-r-.06,'#c2a6ef',2);
   }
 }
+function guardianBladeAngles(action,{load,kick,cut,dash},idle){
+  let left=.05*idle,right=-left;
+  switch(action){
+    case '横扫':left+=1.04*load-1.03*kick;right-=.48*load-.70*kick;break;
+    case '冲刺':left-=.64*load;right+=.64*load;if(dash){left+=.8;right-=.8;}break;
+    case '呼援':left+=.95*load-.35*kick;right-=.95*load-.35*kick;break;
+    case '回声齐射':left-=.48*load-.70*kick;right+=.48*load-.70*kick;break;
+  }
+  return [left-.3*cut,right+.25*cut];
+}
 function drawJointedEnemy(e,pose,x,y,size,angle,facing,now){
   const id=e.type+1,pair=jointsFor(id);
   if(!pair){sprite(id,x,y,size,angle,facing);return;}
@@ -315,16 +325,10 @@ function drawJointedEnemy(e,pose,x,y,size,angle,facing,now){
       joint(sheet,2,64,78,0,0,spread);joint(sheet,0,64,64,0,0,-3*load);
       joint(sheet,1,64,48,0,0,-spread);break;}
     case 7:{
-      let left=.05*idle,right=-left;
-      switch(e.action){
-        case '横扫':left+=1.04*load-1.03*kick;right-=.48*load-.70*kick;break;
-        case '冲刺':left-=.64*load;right+=.64*load;if(pose.dash){left+=.8;right-=.8;}break;
-        case '呼援':left+=.95*load-.35*kick;right-=.95*load-.35*kick;break;
-        case '回声齐射':left-=.48*load-.70*kick;right+=.48*load-.70*kick;break;
-      }
-      joint(sheet,2,89,66,right+.25*cut);
+      const [left,right]=guardianBladeAngles(e.action,pose,idle);
+      joint(sheet,2,89,66,right);
       joint(sheet,0,64,70,0,0,-3*load+3*kick);
-      joint(sheet,1,40,65,left-.30*cut);break;}
+      joint(sheet,1,40,65,left);break;}
     case 8:{
       const hatch=e.action==='装配',open=hatch?load+.5*kick:0;
       joint(sheet,0);joint(sheet,1,48,43,.55*open-.16*kick,0,-7*load+4*cut);

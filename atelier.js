@@ -37,13 +37,23 @@ function drawMirrorWall(wall){
   ctx.restore();
 }
 const deviceFeet=[[.92,1.85],[.59,.95],[.53,.47],[.53,.47],[.47,.55],[.47,.5],[.40,.46],[.43,.53],[.43,.48]];
-function drawEnemy(e,now=t,piece=null) {
+function drawGripMeter(e,held,now){
+  const {x,y}=e;
+  pixelLine(x-.48,y+.68,x+.48,y+.68,'#45344c',4);
+  pixelLine(x-.48,y+.68,x-.48+.96*clampUnit((held.heldUntil-now)/gripDuration),y+.68,'#ffd170',3);
+}
+function drawEnemy(e,now=t,piece=null,original=false) {
   const pose=enemyPose(e,now),{x,y}=e,flash=e.flashUntil>now,sheet=flash?spriteFlash:actors;
   if(e.type===rigPartType || rotationActor(e)){drawRigActor(e,pose,now,piece);return;}
   ctx.save();screenAxes();
   if(piece)positionHullPiece(e,piece);
   const size=enemySize(e),hover=e.type===0 || e.type===5;
-  if(e.pillar)groundShadow(x,y+.48,.44,.05);
+  const frame=e.type>=6 && !original?encounterFrame(e):-1;
+  const body=frame<0?null:encounterSheet(frame,flash);
+  if(body && e.type===6)groundShadow(x,y+.92,1.48,.1);
+  else if(body && e.type===7)groundShadow(x,y+.98,1.33,.11);
+  else if(body && e.type===8)groundShadow(x,y+1.15,1.47,.12);
+  else if(e.pillar)groundShadow(x,y+.48,.44,.05);
   else if(e.prism)groundShadow(x,y+.22,.3,.05);
   else if(e.type>=carrierType){
     const [offset,radius]=deviceFeet[e.type-carrierType];groundShadow(x,y+offset,radius,.07);
@@ -54,7 +64,9 @@ function drawEnemy(e,now=t,piece=null) {
   paintBodyResponse(e,pose,now);
   if(e.elite)drawEliteMount(e,pose,size);
   if(e.type<6)drawDrive(e,pose,size);
-  if(e.pillar){
+  if(body){
+    drawEncounterBody(e,pose,now,frame,body);
+  }else if(e.pillar){
     const age=now-(e.rangAt??-Infinity),ring=motionPulse(age,.4);
     for(const side of [-1,1]){
       const tip=x+side*(.30+.15*ring);
@@ -118,10 +130,7 @@ function drawEnemy(e,now=t,piece=null) {
       pixelLine(elbow,y-.22-reach,jaw,y-.34-reach,'#ffcc79',4);
       pixelLine(jaw,y-.34-reach,jaw,y-.12-reach,held?'#fff7bc':'#b9dade',3);
     }
-    if(held){
-      pixelLine(x-.48,y+.68,x+.48,y+.68,'#45344c',4);
-      pixelLine(x-.48,y+.68,x-.48+.96*clampUnit((held.heldUntil-now)/gripDuration),y+.68,'#ffd170',3);
-    }
+    if(held)drawGripMeter(e,held,now);
   }else if(e.type===hiveType){
     sprite(5,x,y,1.52,0,false,sheet);
     const open=1+.12*pose.idle+.16*(1-clampUnit(e.hp/e.maxHp))+1.5*pose.death;

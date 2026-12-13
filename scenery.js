@@ -133,7 +133,7 @@ function drawSectorLights(zone,clock){
 const bossStamps=new Map();
 function bossStamp(room,zone){
   if(bossStamps.has(room))return bossStamps.get(room);
-  if(!(rotationRoom(room)?hullArt:actors).naturalWidth)return null;
+  if(!bossPortraitReady(room))return null;
   const stamp=document.createElement('canvas'),g=stamp.getContext('2d');
   stamp.width=80;stamp.height=44;g.imageSmoothingEnabled=false;
   paintBossPortrait(g,room,zone);

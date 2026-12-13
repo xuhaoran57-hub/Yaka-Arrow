@@ -57,6 +57,8 @@ body:not([data-phase="end"]) #to-menu { display: none; }
 #journal-archive p { margin: 4px 0; line-height: 1.5; font-size: 14px; }
 #journal-archive select, .silence-settings select { padding: 4px 8px; background: #272137; color: #fff1d5; border: 1px solid #8a798f; font: inherit; }
 .archive-row { border-top: 1px solid #4c435e; padding: 7px 0; }
+.archive-row:has(.codex-enemy) { display: flow-root; }
+.codex-enemy { float: left; width: min(22%, 80px); height: auto; margin: 1px 8px 3px 0; image-rendering: pixelated; }
 .archive-row strong { color: #a5e3d1; }
 .archive-row small { color: #c7bed4; }
 #codex-filters:not([hidden]) { display:flex; flex-wrap:wrap; gap:5px; margin-block:8px; }

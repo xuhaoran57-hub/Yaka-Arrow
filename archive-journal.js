@@ -184,7 +184,16 @@ function renderArchive(entries){
     }
     const rows=codex[select.value],seen=rows.filter(([id])=>archiveFacts.has(id));
     document.getElementById('codex-count').textContent='已收录 '+seen.length+' / '+rows.length;
-    list.replaceChildren();for(const [,name,copy] of seen)archiveRow(list,name,copy);
+    list.replaceChildren();
+    for(const [id,name,copy] of seen){
+      const row=archiveRow(list,name,copy);
+      if(select.value==='enemy'){
+        const image=reportNode('canvas','codex-enemy');
+        image.width=80;image.height=44;image.setAttribute('aria-hidden','true');
+        paintEnemyPortrait(image.getContext('2d'),Number(id.slice('enemy/'.length)));
+        row.prepend(image);
+      }
+    }
   };
   select.onchange();renderAchievements();
   renderCareer(host);

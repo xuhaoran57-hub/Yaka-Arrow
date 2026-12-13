@@ -104,7 +104,7 @@ function showBossPrize(text,warning){
   const host=instruments.panel,copy=host.querySelector('.panel-copy');
   host.classList.add('boss-prize');
   const ribbon=reportNode('div','prize-banner');
-  if(actors.naturalWidth)ribbon.append(encounterPortrait());
+  ribbon.append(encounterPortrait());
   ribbon.append(reportNode('small','report-label',sectorPlans[sector].name+'  /  首领击破'),
     reportNode('h2','',bossTitle(n)));
   copy.before(ribbon);
@@ -123,10 +123,7 @@ function encounterPortrait(type){
   const g=image.getContext('2d');g.imageSmoothingEnabled=false;
   if(type===undefined || (currentNode()?.type==='boss' && type===boss?.type)){
     paintBossPortrait(g,n,sector);
-  }else{
-    const cell=actors.naturalWidth/4,tile=type+1;
-    g.drawImage(actors,tile%4*cell,Math.floor(tile/4)*cell,cell,cell,18,0,44,44);
-  }
+  }else paintEnemyPortrait(g,type);
   return image;
 }
 
@@ -203,7 +200,7 @@ function showDebrief(won,kept){
   const medal=reportNode('div','grade-seal',grade??'—');
   medal.setAttribute('aria-label',grade?'评级 '+grade:'旧航次不评级');
   const detail=reportNode('div','flight-outcome');
-  if(!won && actors.naturalWidth && (m?.fatalType<=8 || (boss && m?.fatalType===boss.type)))detail.append(encounterPortrait(m.fatalType));
+  if(!won && Number.isInteger(m?.fatalType) && m.fatalType>=0 && m.fatalType<rigPartType)detail.append(encounterPortrait(m.fatalType));
   const rooms=completedRoutes.reduce((s,row)=>s+row.length,route.length);
   detail.append(reportNode('div','report-label',(silenceLevel?'静默 '+silenceLevel:'常规航次')+'   /   '+rooms+' 舱   /   种子 '+seed),
     reportNode('h2','',title),copy);
