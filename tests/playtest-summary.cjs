@@ -20,6 +20,40 @@ const example={format:'whistle-arrow-random-v2',playerId:'A',build:'2026-12-12.4
   runs:[{id:'a',build:'2026-12-11.5',bossRulesVersion:4,startedAt:instant-1000,endedAt:instant,won:false,
     recalls:{active:1,passive:1,system:0}}]};
 
+test('按已出航人数和已结束战斗统计，区分提示、实际双穿、流派成型和空触发',t=>{
+  const build='2026-12-14.1',counts={any:2,near:0,multi:2};
+  const door={sector:'外环',layer:1,hp:6,options:[{kind:'战斗',threat:null}],chosen:0,after:null,
+    recallWindows:{sector:'外环',room:'首战',layer:1,casts:5,offered:counts,taken:counts,hit:counts,
+      cue:{shown:3,released:2,hit:1}},
+    combat:{active:4,effective:2,sweeps:1,kills:2,damage:5.5,finals:{trace:4,silent:0}},
+    battle:{won:true,seconds:3,hurt:0,reward:''}};
+  const shop={sector:'外环',layer:0,hp:6,options:[{kind:'商店',threat:null}],chosen:0,after:null,battle:null,formed:['trace','silent']};
+  const run=(id,doors)=>({...example.runs[0],build,id:String(id),launchedAt:instant-500+id,doors,doorsPartial:false,
+    recalls:{active:4,passive:1,system:0}});
+  const old={...door,combat:undefined,recallWindows:undefined};
+  const start={...shop,formed:undefined,options:[{kind:'出航',threat:null}]};
+  const open={...run(3,[start,shop,{...door,battle:null}]),won:null,endedAt:null};
+  const one={...example,build,visits:[{build,day:example.exportDay}],runs:[run(1,[old]),run(2,[old]),run(3,[start,shop,door])]};
+  const early={...one,exportedAt:instant-1,runs:[...one.runs.slice(0,2),open]};
+  const other={...one,playerId:'B',runs:[{...open,launchedAt:null},run(1,[old]),{...open,id:'2'}]};
+  const result=sampleReport(t,[one,early,one,other,{...other,playerId:'C',runs:[]}])();
+  for(const text of ['实际出航人数 2/3','到达第 3 局 1/2','有手动收箭 1 人','个人主动收箭率中位 80%',
+    '未结算 1 趟','操作明细覆盖 1/4','主动收箭有效命中 2/4','第 3 局起有效命中 2/4',
+    '直伤 5.5 · 击破 2 · 双穿加伤 1 次','双穿几何机会 2/5','双穿提示展示 3/5','双穿提示时松手 2/3','提示松手后双穿 1/2',
+    '回声复奏 · 首次成型 2 趟 · 中位舱位 2 · 成型后触发 1/1','累计触发 1 次 · 直伤 4'])assert.ok(result.includes(text),text);
+  assert.match(result,/静海贯星 .*造成伤害 0\/1.*累计触发 1 次 · 直伤 0/);
+  const incomplete=sampleReport(t,[{...one,runs:[run(1,[start,shop,old]),run(2,[start,shop,door])]}])();
+  assert.match(incomplete,/回声复奏 · 首次成型 2 趟 · 中位舱位 2 · 成型后触发 1\/1/);
+  const html=require('../tools/playtest-dashboard.cjs').dashboard([{build,report:result}]);
+  for(const title of ['主动收箭有效命中','双穿提示时松手','终极流派','首次成型 2 趟','操作明细覆盖'])assert.ok(html.includes(title));
+  const reject=d=>assert.throws(()=>parseSample({...one,runs:[run(3,[d])]}),/格式/);
+  for(const invalid of [{effective:5},{sweeps:3},{damage:-1},{kills:1.5},{finals:{missing:1}},{finals:{fork:-2}}])
+    reject({...door,combat:{...door.combat,...invalid}});
+  for(const invalid of [{shown:6},{released:4},{hit:2},{hit:1.5}])
+    reject({...door,recallWindows:{...door.recallWindows,cue:{...door.recallWindows.cue,...invalid}}});
+  reject({...shop,formed:['trace','trace']});reject({...shop,formed:['twins']});
+});
+
 test('首训分步计时，重试、跳过、未结束与旧样本分开',t=>{
   const vm=require('node:vm'),js=fs.readFileSync(require.resolve('../playtest-metrics.js'),'utf8');
   const first={id:'lesson',practice:false,build:example.build,startedAt:instant-23000,endedAt:null,result:null};

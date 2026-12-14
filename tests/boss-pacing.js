@@ -29,7 +29,11 @@ function runBossPacing(){
       const seeds=[];
       for(let s=0;seeds.length<8;s++)if(drawBossRoster(s)[area]===room)seeds.push(s);
       const times=[];
-      for(const [rules,build] of [[2,builds[area][2]],...builds[area].map(b=>[currentBossRules,b])]){
+      const cases=[[2,builds[area][2]],...builds[area].map(b=>[currentBossRules,b])];
+      // Retain the historical speed check on an actual pre-rebalance voyage.
+      if(area===0)cases.push([10,outerBuilds[2]]);
+      if(room===3)cases.push([10,outerBuilds[0]]);
+      for(const [rules,build] of cases){
         const samples=[];
         for(const seed of seeds){
           boardTimingTrial(seed,null,build,rules,area);
@@ -44,9 +48,14 @@ function runBossPacing(){
         samples.sort((a,b)=>a-b);
         times.push(samples.length===seeds.length?(samples[3]+samples[4])/2:NaN);
       }
-      const [previous,regular,near,strong]=times,[lo,hi]=ranges[area];
+      const [previous,regular,near,strong,legacyStrong,legacyRegular]=times;
+      const [lo,hi]=room===3?[30,45]:ranges[area];
       if(!(regular>=lo && regular<=hi))failures.push(bossTitle(room)+' 常规时长超出目标');
-      if(Math.abs(strong-previous)>1)failures.push(bossTitle(room)+' 成型用时偏离原成绩超过 1 秒');
+      if(Math.abs((legacyStrong??strong)-previous)>1)failures.push(bossTitle(room)+' 成型用时偏离原成绩超过 1 秒');
+      if(room===3 && !(legacyRegular>=40 && legacyRegular<=50 && regular<legacyRegular))
+        failures.push('躲过冲刺应缩短常规战斗，旧版守卫时长不变');
+      if(area===0 && !(strong>=6 && strong<=15 && strong>=legacyStrong-1 && strong<regular*.5))
+        failures.push(bossTitle(room)+' 外环成型仍应明显快于常规，同时保留首轮交锋');
       if(!(strong<near && near<regular))failures.push(bossTitle(room)+' 的近成型用时没有落在两档之间');
       rows.push([bossTitle(room),regular.toFixed(2),near.toFixed(2),strong.toFixed(2),previous.toFixed(2),lo+'–'+hi].join(' / '));
     }

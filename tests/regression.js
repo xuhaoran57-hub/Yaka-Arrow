@@ -199,7 +199,7 @@ function runCombatRegressions() {
       }finally{delete playCanvas.setPointerCapture;}
     });
 
-    check('训练失误重试、失焦暂停和分次穿靶',()=>{
+    check('训练失误重试、失焦暂停和单靶通关',()=>{
       firstTraining();
       keyboard(' ',true);waitFor(()=>a.hops===1,'只命中第一只蜂');keyboard(' ',false);
       waitFor(()=>training.missed===0,'提前收箭重置连跳练习');
@@ -209,13 +209,15 @@ function runCombatRegressions() {
       equal([phase,training.step,a.state,t],['paused',1,'wait',at],'失焦不能代替悬停收箭');
       instruments.pause.click();syncClock();keyboard(' ',true);keyboard(' ',false);
       waitFor(()=>training.step===2,'主动召回完成第二步');
-      for(let attempt=0;attempt<2;attempt++){
-        keyboard(' ',true);waitFor(()=>training.targets.length===2,'两台靶机到位');
-        p.x=10.25;p.y=8.6; // This return intersects just one of the two dummies.
-        keyboard(' ',false);
-        waitFor(()=>a.state==='hand' && !training.targets.length,'错过一台后恢复靶阵');
-        equal([training.step,training.missed],[2,1],'两趟各中一台不能累计过关');
-      }
+      keyboard(' ',true);waitFor(()=>training.targets.length===2,'两台靶机到位');
+      keyboard(' ',false);
+      waitFor(()=>a.state==='hand' && !training.targets.length,'回程完全错过后恢复靶阵');
+      equal([training.step,training.missed],[2,0],'未命中仍可重试');
+      keyboard(' ',true);waitFor(()=>training.targets.length===2,'再次生成靶机');
+      p.x=10.25;p.y=8.6; // This return intersects just one of the two dummies.
+      keyboard(' ',false);
+      waitFor(()=>training.step===3,'单靶即可通过');
+      equal(m.back,1,'确实只穿过一台');
       trainingSkip.click();
       equal([phase,owned,readVoyage().state],['hub',[],'ready'],'未通过也可随时跳过');
     });
@@ -378,6 +380,7 @@ function runCombatRegressions() {
       const nearOnly={any:1,near:1,multi:0};
       equal([m.recallWindows.casts,m.recallWindows.offered,m.recallWindows.taken,m.recallWindows.hit],
         [1,nearOnly,nearOnly,nearOnly],'双生合算一次，同一目标受击两次不能算双穿');
+      equal([m.active,m.effectiveRecalls],[1,1],'双生两箭命中仍为一发有效收箭');
     });
 
     check('随机试玩随存档更新 JSON，结算一次下载一份，可以关闭',()=>{
@@ -854,10 +857,11 @@ function runCombatRegressions() {
       equal([phase,pendingReward.kind,pendingReward.options,crystals],['end','module',[0,3,6],2],'L1 清场：三个基础频段模块，晶币 +2');
       panelButtons()[0].click();
       const start=chart.nodes[chart.start];
-      equal([phase,doorway.kind,hallDoors.map(d=>d.key),hallDoors.map(d=>d.x)],['hub','exits',start.exits,[5,11]],'清场后顶部开出两扇门');
+      const positions=start.exits.length===3?[3,8,13]:[5,11];
+      equal([phase,doorway.kind,hallDoors.map(d=>d.key),hallDoors.map(d=>d.x)],['hub','exits',start.exits,positions],'清场后顶部各门与航图一致');
       equal(hallDoors.map(d=>d.kind),start.exits.map(id=>chart.nodes[id].type),'门牌标记与航图一致');
       equal(hallDoors.some(d=>d.key===chart.start),false,'不能回到已清的舱室');
-      const right=hallDoors[1];
+      const right=hallDoors.at(-1);
       right.button.click();arrive();
       equal([nodeId,route],[right.key,[chart.start,right.key]],'进入所选的门');
     });
@@ -1898,7 +1902,7 @@ function runCombatRegressions() {
       const damageByBuild=[[],[31],[25],[31,25]].map(extra=>{
         const target=shotFixture([0,...extra])(5);
         input(' ',true);tickUntil(()=>a.state==='wait' && t-a.waitSince>=.41,'等待孤敌悬停');
-        input(' ',false);tickUntil(()=>a.state==='hand' && a.catchRemaining===undefined,'错开完美接箭窗口');
+        input(' ',false);tickUntil(()=>a.state==='hand' && a.catchRemaining===undefined && a.echoRemaining===undefined,'错开共鸣与余音窗口');
         const before=target.hp;input(' ',true);tickUntil(()=>a.hops===1,'下一发普通节奏的首击');
         return before-target.hp;
       });
@@ -2711,7 +2715,7 @@ function runCombatRegressions() {
       writeVoyage();equal(readVoyage().state,'ready','折回中的曲线可读档');restoreVoyage(readVoyage());
       tickUntil(()=>a.state==='wait','第二击后停箭');
       equal([a.hops,a.energy,m.ringBeat,50-es[0].hp],[2,2,2,4],'第一次发箭只有两次普通命中');
-      input(' ',false);tickUntil(()=>a.state==='hand' && a.catchRemaining===undefined,'等待普通节奏的下一发');
+      input(' ',false);tickUntil(()=>a.state==='hand' && a.catchRemaining===undefined && a.echoRemaining===undefined,'等待普通节奏的下一发');
       writeVoyage();restoreVoyage(readVoyage());input(' ',true);
       equal(outboundPowered(),true,'不同出手的第三次命中已加速');
       tickUntil(()=>a.hops===1,'命中第三拍');

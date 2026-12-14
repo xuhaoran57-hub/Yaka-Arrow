@@ -117,7 +117,7 @@ function tickTraining(){
     }
     if(a.state==='hand' && a.hit){
       const crossed=targets.filter(enemy=>a.hit.has(enemy)).length;
-      if(crossed===2)setTrainingStep(3);
+      if(crossed>0)setTrainingStep(3);
       else setTrainingStep(2,crossed);
     }
   }else tickDodgeLesson();
@@ -137,11 +137,11 @@ function updateTrainingHud(){
       prompt=action+'，把悬停的哨箭召回。';
     }
   }else if(step===2){
-    total=2;done=targets.filter(enemy=>a.hit?.has(enemy)).length;
+    done=Number(targets.some(enemy=>a.hit?.has(enemy)));
     if(!targets.length){
-      prompt=(missed===null?'':'上次穿过 '+missed+'/2 台。')+'按住'+cast+'击破引导蜂，继续按住。';
-    }else if(a.state==='back')prompt='留意回程线上被击中的两台靶机。';
-    else prompt='保持按住，用'+(usingTouchInput()?stickLabel():'方向键或 WASD')+'走进绿圈，再松手穿过两台靶机。';
+      prompt=(missed===null?'':'上次回程没碰到靶机。')+'按住'+cast+'击破引导蜂，继续按住。';
+    }else if(a.state==='back')prompt=done?'回程命中！':'看看箭飞回来时经过哪里。';
+    else prompt='按住不放，用'+(usingTouchInput()?stickLabel():'方向键或 WASD ')+'走向绿圈，再松手。回程碰到一台靶机就过关。';
   }else{
     total=3;done=training.dodged;
     const move=usingTouchInput()?'推'+stickLabel():'按 A / D 或左右键';

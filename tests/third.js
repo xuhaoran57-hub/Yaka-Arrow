@@ -40,6 +40,7 @@ async function runThirdChecks(){
   t=1.31;tickTraceFinale();tickTraceFinale();
   check(m.finals.trace.damage===4 && !m.finals.trace.echo,'续档一次回响');
   finish();check(voyageStats.finals.trace.count===1 && validVoyageStats(voyageStats),'贡献归档');
+  if(trialMode==='random')check(sampleValue('run.'+voyageId).doors.at(-1).combat.finals.trace===4,'终极直伤随结算上传');
   const moment=voyageStats.moment;
   check(moment.won && momentFacts(moment).includes('无伤清场') && momentTitle(moment).includes(moment.name),'代表战斗');
   m.series={best:8,longest:9};recordMoment(false);

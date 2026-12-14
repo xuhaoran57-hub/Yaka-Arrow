@@ -126,6 +126,9 @@ function roomWaves(room,formation){
   if(rotationRoom(room))return rotationWaves;
   return room<templateRoomStart?waves[room]:sectorFormations[room-templateRoomStart][formation].waves;
 }
+function battleWaveCount(room,formation,node){
+  return node?.resupply?1:roomWaves(room,formation).length;
+}
 function roomMirrored(seed,room){
   return room>0 && room!==2 && ((Math.imul(seed^(room*2654435761),1597334677)>>>0)%65536)<32768;
 }
@@ -137,7 +140,26 @@ const oldBeaconColumn={opening:[[0,8,6.6],[1,7.1,4.6],[beaconType,8.2,5.1],[2,12
 // The guard and gun are outside the field. The jump to the rear scout leaves both on the return path.
 const beaconColumnWave={opening:[[0,12.15,2.55],[1,12.6,6.8],[beaconType,12.15,1.5],[2,12.65,5.5,'flankGun']]};
 const dockCrossGuns={opening:[[4,4.7,5.9],[1,7,4.6],[2,4.1,3.8],[2,12.4,4.6,'flankGun']]};
+// Only the first normal combat exit demonstrates the starting band. Other routes
+// and waves retain their generated formations. The loadout is saved with the fight.
+const bandOpenings={
+  0:{name:'蜂群接力',hint:'按住不放，借三只蜂把强化跳送到后排。',opening:[
+    [0,7,6.35],[0,5,5],[0,4.5,2.7],[1,7.2,2.1],[0,10,2.6],[0,12,4.3],[0,12,6.6,'scout']]},
+  3:{name:'密集编队',hint:'让箭飞过铁卫，再松手引爆标记。蜂群被击破时也会波及邻敌。',opening:[
+    [1,7.1,6.15],[0,7.25,4.45],[0,8.8,4.2],[2,8,2.45]]},
+  6:{name:'炮台点射',hint:'金圈亮起就发箭，首击打断蓄力，震散炮台附近的敌弹。',opening:[
+    [2,8,5.8,'signal'],[0,4.3,2.8],[0,12,2.8],[2,8,1.6,'flankGun']]}
+};
+function bandOpening(node){
+  if(bossRulesVersion<11 || sector!==0 || silenceLevel || node?.layer!==2 || node.type!=='battle' ||
+    node.id!==chart.nodes[chart.start].exits.find(id=>chart.nodes[id].type==='battle'))return null;
+  return bandOpenings[owned.find(id=>Object.hasOwn(bandOpenings,id))]??null;
+}
 function openingWaveFor(room,spec,silence){
+  if(spec.type==='battle' && spec.layer===2 && !silence){
+    const lesson=bandOpening(currentNode());
+    if(lesson)return lesson;
+  }
   if(bossRulesVersion>=3 && spec.type==='battle' && !spec.threat){
     if(room===templateRoomStart+2 && spec.formation===0)return bossRulesVersion>=4?beaconColumnWave:oldBeaconColumn;
     if(room===templateRoomStart+1 && spec.formation===9)return dockCrossGuns;

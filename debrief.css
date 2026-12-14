@@ -111,8 +111,8 @@
   @keyframes flight-arrival { from { opacity: 0; transform: translateY(7px); } }
   @keyframes grade-stamp { from { opacity: 0; transform: scale(1.32); } }
 }
-.voyage-timeline { padding:8px 12px; background:#1e1c32; color:#fff0c5; text-align:left; }
-.voyage-timeline summary { cursor:pointer; line-height:1.9; }
+.voyage-timeline,.voyage-progress { padding:8px 12px; background:#1e1c32; color:#fff0c5; text-align:left; }
+.voyage-timeline summary,.voyage-progress summary { cursor:pointer; line-height:1.9; }
 .voyage-timeline section { display:flex; gap:12px; padding:6px 0; color:#eae4ff; font-size:14px; line-height:1.6; }
 .voyage-timeline b { color:var(--sector-ink); flex-shrink:0; }
 @media (prefers-reduced-motion:no-preference){

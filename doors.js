@@ -114,7 +114,9 @@ function tickHall(dt) {
   if(manual){hall.target=null;hall.preview=null;}
   if(hall.target){
     if(Math.abs(hall.target.x-p.x)>.08)pilotFacingLeft=hall.target.x<p.x;
-    move(p,hall.target,6.6*dt);
+    // A deliberate click or space still commits the walk. Free movement never auto-selects a door.
+    const quick=hallDoors.length===1 && preferences.quickDoors;
+    move(p,hall.target,(quick?22:6.6)*dt);
   }
   hall.walking=manual || Boolean(hall.target);
   p.y=Math.max(upperDoorY-.1,p.y);

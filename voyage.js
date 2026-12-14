@@ -2,7 +2,7 @@
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
 // The existing run-level rules snapshot also keeps early battles stable after an update.
-const currentBossRules=10;
+const currentBossRules=11;
 let bossRoster=null,bossRulesVersion=0;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,roomVersion=0,voyageTunings=[];
 let voyageArrow='标准',voyageForm=0,standardExclusives=true,voyagePoolVersion=currentPoolVersion;
@@ -409,12 +409,18 @@ function exitSpec(target,echo){
     hint=price+' 晶币，可用 '+crystals+' 晶币。'+(showcaseCard()!==null?'传说专柜 '+shopPrice(showcasePrice())+' 晶币。':'');
   }
   if(threat)status+=' · '+threatLabel(threat)+(threat==='限时'?' 60 秒':'')+' ↑';
-  // 回声探路: the plaque also lists the doors waiting behind this one.
-  if(echo && target.exits.length)status+=' · 门后 '+target.exits.map(id=>chart.nodes[id].scrambled?'？':nodeKinds[chart.nodes[id].type].short).join('/');
   if(threat)hint=threatLabel(threat)+' · '+doorThreats[threat].hint+' 达标后模块升档。';
   const cover=target.type==='event'?null:deckForNode(seed,sector,target,bossRulesVersion);
   if(cover)hint+=cover.name+' · '+cover.hint;
   if(target.type==='prep' && stationMarket())hint='可花 '+servicePrice({kind:'prep'},'forged')+' 晶币任选一项基础属性升一级，再免费回复、重调或强化。';
+  const lesson=bandOpening(target);
+  if(lesson){
+    status=lesson.name+' · +2 晶币';
+    hint=lesson.hint+(cover?cover.name+' · '+cover.hint:'');
+  }
+  if(target.resupply)hint='清场回复 1 体力。'+hint;
+  // 回声探路: the plaque also lists the doors waiting behind this one.
+  if(echo && target.exits.length)status+=' · 门后 '+target.exits.map(id=>chart.nodes[id].scrambled?'？':nodeKinds[chart.nodes[id].type].short).join('/');
   if(preferences.hints && onRarePath(target))hint='稀有航线 · 此路可达特殊门。'+hint;
   return {key:target.id,kind:target.type,band:target.band,threat,badge:kind.label,title:nodeTitle(target),status,hint};
 }
@@ -485,7 +491,7 @@ function openExits(saved){
   }else{
     const prompt=sector===1 && node.layer===1?'船坞前哨 · 选择泊位。':
       sector===1 && node.exits.includes(chart.boss)?nodeTitle(chart.nodes[chart.boss])+'已开放。':
-      node.exits.length===3?'三门分岔 · 中门通往'+chart.nodes[node.exits[1]].title+'。':node.exits.length>1?'两扇舱门已开启。':'前方舱门已开启。';
+      node.exits.length===3?'三门分岔 · 中门通往'+nodeTitle(chart.nodes[node.exits[1]])+'。':node.exits.length>1?'两扇舱门已开启。':'前方舱门已开启。';
     const deal=fieldDeals[rewardHistory.contract];
     for(const id of node.exits)noteSpecial(chart.nodes[id],'seen');
     openDoorway({kind:'exits',prompt:deal?(deal.goal??'下战清场')+' +'+deal.gain+' 晶币 · 战败失效':prompt},node.exits.map(id=>exitSpec(chart.nodes[id],echo)),saved);
@@ -671,7 +677,9 @@ function roomSpoils(){
     if(upgraded && expandedGrowth())earnAchievement('threat'+encounter.threat);
     return moduleReward(upgraded?'threat':'normal',threatLabel(encounter.threat)+' · '+(upgraded?'清场，模块奖励升一档。':'超过 60 秒，获得普通舱奖励。')+' 晶币 +2。',encounter.band);
   }
-  return moduleReward(owned.length>(weeklyMode?1:0)?'normal':'roots','舱室已清 · 晶币 +2。',encounter.band);
+  const repair=currentNode()?.resupply && health<capacity();
+  if(repair)heal(1);
+  return moduleReward(owned.length>(weeklyMode?1:0)?'normal':'roots','舱室已清 · 晶币 +2。'+(repair?'回复 1 体力。':''),encounter.band);
 }
 function shopPrice(price){
   return price>discountShopPrice && mirrorAvailable('discount')?price-1:price;
@@ -1006,7 +1014,7 @@ function journalEntry(won,earned){
 
 // Route log: only the walked trail during the voyage, the whole chart once it ends.
 function sectorDiagram(map,trail,showAll,currentId,peerTrail=null){
-  const plan=sectorPlans[map.sector],cell=map.threeWay!==undefined?54:46,row=30,pad=18;
+  const plan=sectorPlans[map.sector],cell=map.threeWay!==undefined || map.nodes[map.start].exits.length===3?54:46,row=30,pad=18;
   const width=pad*2+(plan.width-1)*cell,height=pad*2+(map.steps-1)*row;
   const step=new Map(trail.map((id,i)=>[id,i]));
   const peer=new Map((peerTrail??[]).map((id,i)=>[id,i]));

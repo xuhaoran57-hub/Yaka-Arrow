@@ -358,8 +358,8 @@ function updateBattleHud() {
   const energy=a.energy??0,second=twinArrow?.energy??0,high=Math.max(energy,second)>=6,state=volleyState();
   instruments.frequency.dataset.high=String(high);
   const energyText=twinArrow?'红'+energy+' / 青'+second:energy+'/'+maxEnergy;
-  const cue=training?.step===3?'横移躲弹':inCatchWindow()?'再按共鸣':high && (state==='out' || state==='wait')?'高频 · 松开召回':arrowCues[state];
-  const touchCue=usingTouchInput()?' · '+(cue===arrowCues.hand?'点按战场发箭':cue):'';
+  const cue=training?.step===3?'横移躲弹':inCatchWindow()?'再按共鸣':inEchoWindow()?'再按余音':high && (state==='out' || state==='wait')?'高频 · 松开召回':arrowCues[state];
+  const touchCue=usingTouchInput()?' · '+(cue===arrowCues.hand?'按住发箭，松手召回':cue):'';
   hudText('frequency',(voyageArrow==='标准'?'':voyageArrow+' · ')+'频能 '+energyText+(resonanceUntil>t?' · 三连共鸣':'')+touchCue);
   pixelLabel('cast-tip',cue);
   if(training){updateTrainingHud();return;}
@@ -378,7 +378,7 @@ function updateBattleHud() {
   const chargingFurnace=n===18 && es.find(e=>e.type===7 && e.hp>0 && e.charge);
   const lead=chargingFurnace || es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8))) ||
     es.find(e=>e.hp>0 && e.spawn<=t && (e.type===beaconType || e.type===hiveType || e.type===catcherType || e.type===jammerType || e.type===tetherType || e.type===reflectorType || e.type===mirrorMachineType));
-  let label=lead?(lead.elite?displayAffix(lead.elite)+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+roomWaves(n,encounter?.formation).length;
+  let label=lead?(lead.elite?displayAffix(lead.elite)+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+battleWaveCount(n,encounter?.formation,currentNode());
   if(n===18 && lead?.type===7)label=(lead.x<8?'左炉':'右炉')+(lead.charge?' · '+lead.action:'装配台');
   if(lead?.type===mirrorMachineType && lead.replay)label+=t<lead.replay.start?' · 即将重放':' · 重放中';
   const value=lead?Math.max(0,lead.hp):es.reduce((count,e)=>count+Number(e.hp>0 && !e.relayPost),waiting);

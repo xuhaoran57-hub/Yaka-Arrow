@@ -174,6 +174,7 @@
       </div>
       <p id="motion-note" hidden>系统已开启减少动态效果，震屏暂停，战斗特效最多显示精简档。</p>
       <label class="option-row" for="option-skipSeen">略过已见首领登场与已读录音<input id="option-skipSeen" type="checkbox" role="switch"></label>
+      <label class="option-row" for="option-quickDoors">单门快速通行（点击后加速）<input id="option-quickDoors" type="checkbox" role="switch"></label>
       <label class="option-row" for="option-replay">战败复盘 · 保留最近 3 秒画面<input id="option-replay" type="checkbox" role="switch"></label>
       <details id="stick-settings">
         <summary>触屏摇杆 <small id="stick-summary"></small></summary>
@@ -188,7 +189,7 @@
         </div>
         <button id="stick-reset" class="menu-back" type="button">恢复默认摇杆</button>
       </details>
-      <label class="option-row" for="option-trial-json" hidden><span>自动保存试玩 JSON<br><small>随存档更新，结算时下载一次</small></span><input id="option-trial-json" type="checkbox" role="switch"></label>
+      <label class="option-row" for="option-trial-json" hidden><span>自动保存试玩 JSON<br><small>随存档更新，未自动提交时结算下载</small></span><input id="option-trial-json" type="checkbox" role="switch"></label>
       <label class="option-row" for="option-drills" hidden><span>记录首领练习效果<br><small>选填，仅含首领、时间与结果，随试玩数据导出</small></span><input id="option-drills" type="checkbox" role="switch"></label>
       <label class="option-row" for="option-trial-upload" hidden><span>自动提交试玩数据<br><small>提交给组织者，不含姓名和设备信息</small></span><input id="option-trial-upload" data-collector="api/playtest" type="checkbox" role="switch"></label>
       <details id="backup-panel">

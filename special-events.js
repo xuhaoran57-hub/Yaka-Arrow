@@ -6,7 +6,7 @@ function rareDue(entries){
   return completed.length===2 && completed.every(e=>!e.stats.rareSeen);
 }
 function outerSpecial(key,difficulty,titles){
-  const map=generateChart(key,0,2,2,1,difficulty,drawBossRoster(key),9);
+  const map=generateChart(key,0,2,2,1,difficulty,drawBossRoster(key),currentBossRules);
   if(map.threeWay==null)return null;
   const node=map.nodes[map.nodes[map.threeWay].exits[1]];
   if(!titles.includes(node.title) || node.scrambled)return null;

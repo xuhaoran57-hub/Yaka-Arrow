@@ -48,7 +48,7 @@ def verify(files, prefix, version):
             raise ValueError("Invalid MP3 " + cue)
 
 
-def build():
+def build(server=False):
     assets = {}
     for pattern in ("*.css", "*.js", "favicon.ico", "art/arcade/*", "art/music/*.js", "tests/*.js"):
         for path in ROOT.glob(pattern):
@@ -89,7 +89,25 @@ def build():
         os.chmod(output.name, 0o644)
         os.replace(output.name, target)
 
-    archive = DIST / f"whistle-arrow-playtest-{version}.zip"
+    write_archive(DIST / f"whistle-arrow-playtest-{version}.zip", files)
+    if server:
+        # Keep test harnesses and private collector code outside the public site.
+        public = {name: data for name, data in files.items()
+                  if not name.startswith(("tests/", prefix + "tests/")) or name == "tests/random-playtest.html"}
+        verify(public, prefix, version)
+        package = {"site/" + name: data for name, data in public.items()}
+        for name in ("playtest-collector.cjs", "summarize-playtests.cjs", "playtest-dashboard.cjs"):
+            package["server/" + name] = (ROOT / "tools" / name).read_bytes()
+        schema = re.search(rb"const trialActionBuild='([\d.\-]+)'", assets["playtest-metrics.js"])[1]
+        if b"'X-Playtest-Schema','" + schema + b"'" not in package["server/playtest-collector.cjs"]:
+            raise ValueError("Mismatched playtest collector schema")
+        package["Caddyfile"] = (ROOT / "tools/Caddyfile").read_bytes().replace(
+            b"{$YAKA_ROOT:./dist/site}", b"{$YAKA_ROOT:./site}")
+        package["README.md"] = (ROOT / "docs/试玩服务部署.md").read_bytes()
+        write_archive(DIST / f"whistle-arrow-playtest-{version}-server.zip", package)
+
+
+def write_archive(archive, files):
     with tempfile.NamedTemporaryFile(dir=DIST, delete=False) as output:
         with ZipFile(output, "w", ZIP_DEFLATED) as bundle:
             for name, data in files.items():
@@ -127,9 +145,10 @@ class Preview(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serve", action="store_true", help="preview the build on localhost")
+    parser.add_argument("--server", action="store_true", help="also package the site, Node collector and deployment guide")
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
-    build()
+    build(server=args.server)
     if args.serve:
         with ThreadingHTTPServer(("127.0.0.1", args.port), partial(Preview, directory=SITE)) as server:
             print(f"http://127.0.0.1:{server.server_port}/", flush=True)

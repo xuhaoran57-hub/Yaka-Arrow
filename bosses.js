@@ -111,13 +111,18 @@ function damageThroughHull(e,amount,kind,arrow){
   a.hullStress=Math.min(armor.strength,stress+amount*(rapid?4:1));
   a.hullHitAt=t;
   if(piercing>0 && !a.hullPierced){
-    a.hullPierced=true;bossCue(e,kind==='return'?'回程穿甲':'穿甲');
-    arrowImpact(e,'armor',arrow);sound.play('armor');spotlight('破甲 · 趁势追击',e);
+    a.hullPierced=true;
+    if(bossRulesVersion>=11)spotlight(kind==='return'?'回程破甲':'破甲',e);
+    else{bossCue(e,kind==='return'?'回程穿甲':'穿甲');spotlight('破甲 · 趁势追击',e);}
+    arrowImpact(e,'armor',arrow);sound.play('armor');
   }
   let weakPoint=0;
   if(e.type===regentType && ['hit','boost','split','return'].includes(kind))weakPoint=amount*.7*charge;
   if(e.type===6 && arrow.last===e && (kind==='hit' || kind==='boost'))weakPoint=amount*.4;
-  return amount*armor.chip+piercing*((armor.pierce??6.5)-armor.chip)+weakPoint;
+  // At the first boss fragments open the hull for the main arrow, without
+  // multiplying their own damage. Later sectors retain the full build payoff.
+  const multiplier=bossRulesVersion>=11 && sector===0 && kind==='split'?1:armor.pierce??6.5;
+  return amount*armor.chip+piercing*(multiplier-armor.chip)+weakPoint;
 }
 function crossesTime(age,dt,at){return age>=at && age-dt<at;}
 function aimedVolley(source,count,spread,speed){source.angle=Math.atan2(p.y-source.y,p.x-source.x);volley(source,count,spread,speed);}

@@ -23,6 +23,11 @@ const rewardDemos=[
   ['chain','第 3 跳直击 +2'],['clear','回程首爆 · 清身边 3 弹'],['interrupt','每舱首断 · 无敌 1 秒']
 ];
 function rewardMagnitude(card){
+  if(bossRulesVersion>=11){
+    if(card.id===0)return '双速双伤 · 非首领战半径 +1';
+    if(card.id===3)return '去程击破溅射 1.8 格 · 回程引爆 +2';
+    if(card.id===6)return '首击打断 · 清弹 2 枚';
+  }
   const caption=rewardDemos[card.id][1];
   if(card.kind!=='basic')return caption;
   if(card.id===12){
@@ -169,7 +174,11 @@ function appendRewardTerms(){
   details.className='reward-terms';summary.textContent='术语图鉴';
   for(const [term,definition] of rewardTerms){
     const dt=document.createElement('dt'),dd=document.createElement('dd');
-    dt.textContent=term;dd.textContent=definition;list.append(dt,dd);
+    dt.textContent=term;dd.textContent=definition;
+    if(bossRulesVersion>=11 && !silenceLevel && term==='共鸣 / 三连共鸣'){
+      dd.textContent='回手后 0.15 秒内再发触发共鸣。稍慢一点，在 0.25 秒内再发可得余音，起手 +1 频能，不计入连击。连续三次共鸣可延长续跳距离 3 秒。';
+    }
+    list.append(dt,dd);
   }
   details.append(summary,list);instruments.panel.append(details);
 }

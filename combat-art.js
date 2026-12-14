@@ -1,4 +1,15 @@
 // Feedback runs on the simulation clock, never on draw count or the voyage RNG.
+function frequencyPulse(center,radius,ink){
+  if(!preferences.effects || reducedMotion.matches)return;
+  fx.push({kind:'pulse',msg:'',x:center.x,y:center.y,radius,ink,end:t+.24});
+}
+function drawFrequencyPulse(f,now){
+  if(!preferences.effects || reducedMotion.matches || now>=f.end)return;
+  const life=Math.min(1,(f.end-now)/.24);
+  ctx.save();ctx.globalAlpha=.85*life;
+  dial(f.x,f.y,f.radius*(1-.9*life*life),f.ink);
+  ctx.restore();
+}
 const chainTiers=[
   ['连星','#89f6ea'],['破阵','#91c6ff'],['流光','#f1aaff'],['星瀑','#ffe18b']
 ];

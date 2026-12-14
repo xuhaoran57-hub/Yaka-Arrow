@@ -12,6 +12,41 @@ function runTrialMetricChecks(){
     check(writeVoyage(),'保存航次');const slot=readVoyage();
     check(restoreVoyage(slot),'恢复 '+currentNode()?.type+' / '+pendingReward?.kind);
   }
+  function lineUp(){
+    newRun(0);passDoor(hallDoors[0]);t=1;es=[];p.x=8;p.y=9;
+    spawn(0,8,7.8,0,true);spawn(2,8,5.4,0,true);
+    const goal=spawn(2,11,3,0,true);
+    input(' ',true);Object.assign(a,{x:8,y:3,first:false,hops:1,energy:1,goal});
+    sampleFlightWindows();
+  }
+  const advance=until=>{
+    for(let i=0;i<480 && !until();i++)tick(simulationStep);
+    check(until(),'回程完成');
+  };
+  const hints=preferences.hints;
+  preferences.hints=false;lineUp();drawCombatCoaching(null);
+  equal([m.recallWindows.offered.multi,m.recallWindows.cue.shown],[1,0],'关闭提示只记录几何机会');
+  input(' ',false);advance(arrowsHome);writeVoyage();
+  equal([sample().doors[0].combat.effective,sample().doors[0].recallWindows.cue.hit],[1,0],'无提示的有效收箭不计作响应提示');
+  preferences.hints=true;lineUp();drawCombatCoaching(null);drawCombatCoaching(null);
+  equal(m.recallWindows.cue,{shown:1,released:0,hit:0},'同一发重复绘制不重计');
+  input(' ',false);advance(()=>a.effectiveRecall);reload();advance(arrowsHome);writeVoyage();
+  const observed=sample().doors[0];
+  equal(observed.recallWindows.cue,{shown:1,released:1,hit:1},'松手双穿跨续档计一次');
+  equal([observed.combat.active,observed.combat.effective,observed.combat.sweeps],[1,1,1],'穿过两名敌人只算一发有效收箭');
+  check(observed.combat.damage>0 && observed.combat.kills>0,'按实际扣血记录回程贡献');
+  for(const e of es)e.hp=0;tick(simulationStep);
+  equal(sample().doors[0].combat,observed.combat,'结算不重复累计战斗快照');
+  lineUp();drawCombatCoaching(null);es[0].x=13;drawCombatCoaching(null);input(' ',false);
+  equal(m.recallWindows.cue.released,0,'提示消失后松手不算响应');
+  lineUp();drawCombatCoaching(null);input(' ',false,undefined,false);advance(arrowsHome);
+  equal([m.recallWindows.cue.released,m.effectiveRecalls],[0,0],'系统收箭不计入主动命中');
+  newRun(0);passDoor(hallDoors[0]);t=1;es=[];spawn(2,8,5,0,true);
+  input(' ',true);input(' ',false);writeVoyage();
+  equal([sample().doors[0].combat.active,sample().doors[0].combat.effective],[1,0],'首击前松手无伤不算有效收箭');
+  newRun(0,undefined,0,true,10,'标准','2026-12-13.6');passDoor(hallDoors[0]);reload();
+  check(!sample().doors[0].combat && !m.recallWindows.cue,'旧版同规则重开不补零');
+  preferences.hints=hints;
   function visit(value,id,modules=[]){
     newRun(value);passDoor(hallDoors[0]);
     completedRoutes=[0,1].map(s=>chartRoutes(voyageChart(s))[0]);sector=2;chart=voyageChart(2);
@@ -78,6 +113,9 @@ function runTrialMetricChecks(){
   const featured=pendingReward.showcase,featuredPrice=shopPrice(featured.price);
   byName(moduleCatalog[featured.id].name).click();reload();
   equal(ledger().map(p=>[p.kind,p.amount,p.module]),[['传说专柜',featuredPrice,moduleCatalog[featured.id].name]],'传说专柜单独记账');
+  visit(0,11,[0,3,6,12]);
+  byName('航程改装').click();byName('连跳分裂').click();reload();
+  equal(sample().doors.at(-1).formed,['fork'],'改装成型位置随商店保存');
   visit(0,11,[0,3,6,12]);
   delete trialArrival().purchases;reload();
   byName('重新进货').click();reload();

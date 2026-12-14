@@ -155,6 +155,7 @@ function refreshOptions(){
   soundtrack.refresh(fromPause);
   $('#option-hints').checked=preferences.hints;
   $('#option-skipSeen').checked=preferences.skipSeen;
+  $('#option-quickDoors').checked=preferences.quickDoors;
   $('#option-replay').checked=preferences.replay;
   $('#option-replay').closest('label').hidden=!archiveEnabled;
   $('#option-stickRight').checked=preferences.stickRight;
@@ -192,6 +193,7 @@ $('#option-music').oninput=event=>applyOption({musicVolume:Number(event.target.v
 $('#option-track').onchange=event=>soundtrack.select(event.target.value);
 $('#option-hints').onchange=event=>applyOption({hints:event.target.checked});
 $('#option-skipSeen').onchange=event=>applyOption({skipSeen:event.target.checked});
+$('#option-quickDoors').onchange=event=>applyOption({quickDoors:event.target.checked});
 $('#option-replay').onchange=event=>{
   applyOption({replay:event.target.checked});
   if(!preferences.replay)clearReplay();

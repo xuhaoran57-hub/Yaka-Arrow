@@ -228,8 +228,12 @@ function showDebrief(won,kept){
   const best=entry && bestComparison(entry,meta.bestRuns);
   if(best)body.append(reportNode('p','report-next',best));
   if(voyageStats.returnDamage!==undefined)body.append(reportNode('p','report-next',returnReport(voyageStats)));
-  if(!won && bossPhase && encounter?.type==='boss' && bossRulesVersion>=9 && preferences.hints)
-    body.append(reportNode('p','report-next','练习目标 · '+practiceFocus(n,bossPhase,m)));
+  if(!won && bossPhase && encounter?.type==='boss' && bossRulesVersion>=9 && preferences.hints){
+    // The defeat header already names the attack and gives its dodge tip.
+    const focus=bossRulesVersion<11?practiceFocus(n,bossPhase,m):n===3?
+      '横移躲过冲刺，趁守卫露出破绽追击。':bossPhase===1?bossOpening(n):bossHint(n,bossPhase).split('。')[0]+'。';
+    body.append(reportNode('p','report-next','练习目标 · '+focus));
+  }
   if(!won)appendReplay(body);
   if(!won && boss?.type===tideBoss && !m.bossMoves && bossRulesVersion<9 && preferences.hints)body.append(reportNode('p','report-next','反潮练习 · 先让箭越过透镜，横移对准球心，金线出现就松手。'));
   body.append(reportRoute());
@@ -242,18 +246,24 @@ function showDebrief(won,kept){
   if(highlights.length)body.append(reportNode('p','report-next','模块触发次数 · '+highlights.join('　')));
   addUnlocks(body,voyageStats.unlocks??[]);
   if(archiveEnabled && roomVersion){
-    body.append(reportNode('p','report-next',voyageArrow+'箭 · '+masteryLabel(voyageArrow)));
-    if(bossRulesVersion>=8)body.append(reportNode('p','report-next','镜舱 · 领航委托　'+dutySummary()));
-    if(bossRulesVersion>=7 && meta.rival)body.append(reportNode('p','report-next',
-      '复仇目标 · '+bossTitle(meta.rival.room)+' 第 '+meta.rival.phase+' 阶段。再次遇见并击破，航次残响 +5。'));
+    const progress=bossRulesVersion>=11?reportNode('details','voyage-progress'):body;
     const pending=unclaimedAchievements(meta);
     const milestones=pendingCareer(meta);
-    if(milestones.length)body.append(reportNode('p','report-next','航海日志 · 长期任务有 '+careerAmount(milestones)+' 残响可领取。'));
     const duties=stationMarket()?pendingCommissions(meta):[];
-    if(duties.length)body.append(reportNode('p','report-next','镜舱 · 领航委托有 '+commissionValue(duties)+' 残响可领取。'));
-    if(pending.length)body.append(reportNode('p','report-next','航海日志 · '+pending.length+' 项成就可领取，共 '+achievementPayout(pending)+' 残响。'));
+    if(progress!==body){
+      const count=pending.length+milestones.length+duties.length;
+      progress.append(reportNode('summary','','箭术、委托与奖励'+(count?' · '+count+' 项可领取':'')));
+      body.append(progress);
+    }
+    progress.append(reportNode('p','report-next',voyageArrow+'箭 · '+masteryLabel(voyageArrow)));
+    if(bossRulesVersion>=8)progress.append(reportNode('p','report-next','镜舱 · 领航委托　'+dutySummary()));
+    if(bossRulesVersion>=7 && meta.rival)progress.append(reportNode('p','report-next',
+      '复仇目标 · '+bossTitle(meta.rival.room)+' 第 '+meta.rival.phase+' 阶段。再次遇见并击破，航次残响 +5。'));
+    if(milestones.length)progress.append(reportNode('p','report-next','航海日志 · 长期任务有 '+careerAmount(milestones)+' 残响可领取。'));
+    if(duties.length)progress.append(reportNode('p','report-next','镜舱 · 领航委托有 '+commissionValue(duties)+' 残响可领取。'));
+    if(pending.length)progress.append(reportNode('p','report-next','航海日志 · '+pending.length+' 项成就可领取，共 '+achievementPayout(pending)+' 残响。'));
     const goal=nextStyleGoal();
-    if(goal)body.append(reportNode('p','report-next',goal));
+    if(goal)(won?body:progress).append(reportNode('p','report-next',goal));
     if(full){
       const chapter=silenceLetters[silenceLevel]??(silenceLevel>=10?trueEnding:sectorStories[finaleSector]);
       body.append(reportNode('p','report-ending','《'+chapter[0]+'》'+chapter[1]));

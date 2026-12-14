@@ -120,7 +120,23 @@ function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence
   if(rules>=7)addThreeWayFork(map,seed);
   // Preserve every existing fork. Give the remaining maps a second roll.
   if(rules>=8 && map.threeWay==null)addThreeWayFork(map,seed^0xb0719);
+  if(rules>=11 && sector===0 && !silence)addOpeningBattle(map,seed);
   return map;
+}
+// Append only after every seeded fork. Old node IDs and all existing paths stay intact.
+function addOpeningBattle(map,seed){
+  const {nodes}=map,start=nodes[map.start];
+  const [left,right]=start.exits.map(id=>nodes[id]);
+  if(left.type==='battle' || right.type==='battle')return;
+  const exits=[...new Set([left.exits.at(-1),right.exits[0]])];
+  const node={id:nodes.length,layer:2,col:(left.col+right.col)/2,parents:[start.id],
+    type:'battle',room:1,band:(seed>>>0)%bands.length,resupply:true,exits};
+  start.exits.splice(1,0,node.id);nodes.push(node);
+  for(const id of exits)nodes[id].parents.push(node.id);
+  // Never funnel the new branch into a mandatory elite or cross an existing line.
+  if(!chartProblems(map).length)return;
+  for(const id of exits)nodes[id].parents.pop();
+  start.exits.splice(1,1);nodes.pop();
 }
 // Slip an optional room between two existing exits. Its connection must fit
 // between the neighbouring paths, without rerolling a single existing room.
@@ -366,7 +382,8 @@ function chartProblems(chart){
     return chart.steps===2 && nodes.length===2 && start.room===plan.openingRoom && start.exits.length===1 &&
       start.exits[0]===boss.id && boss.type==='boss' && boss.room===bossRoom && !boss.exits.length?[]:['内核试航路线无效'];
   }
-  if(start.type!=='battle'||start.exits.length!==2)problems.push('L1 应为双门战斗');
+  const openingFork=chart.sector===0 && start.exits.length===3 && byId(start.exits[1]).resupply;
+  if(start.type!=='battle'||(!openingFork && start.exits.length!==2))problems.push('L1 舱门无效');
   if(plan.fixedBerths && chart.steps===3){
     const berths=start.exits.map(byId),boss=byId(chart.boss);
     if(chart.steps!==3 || nodes.length!==4 || start.room!==plan.openingRoom ||
@@ -392,6 +409,8 @@ function chartProblems(chart){
     if(node.id===chart.threeWay){
       if(node.exits.length!==3 || new Set(node.exits.map(id=>byId(id).type)).size!==3 ||
         node.layer===1 || node.exits.some(id=>byId(id).scrambled))problems.push('三门分岔无效 '+node.id);
+    }else if(node===start && openingFork){
+      if(byId(node.exits[1]).type!=='battle' || new Set(node.exits.map(id=>byId(id).type)).size!==3)problems.push('外环首舱分岔无效');
     }else if(node.exits.length>2)problems.push('节点 '+node.id+' 超过两扇门');
     if(node.layer<lastRandom&&node.exits.some(id=>Math.abs(byId(id).col-node.col)>1))problems.push('节点 '+node.id+' 跨列连线');
     if(node.layer===lastRandom&&(node.exits.length!==1||node.exits[0]!==chart.prep))problems.push('节点 '+node.id+' 应只通往整备');
@@ -413,7 +432,7 @@ function chartProblems(chart){
     const stops=route.map(byId);
     if(stops.filter(node=>node.type==='elite').length>2)problems.push('路线精英过多');
     if(stops.some((node,i)=>i&&node.type==='elite'&&stops[i-1].type==='elite'))problems.push('精英相邻');
-    if(!stops.some(node=>supplyKinds.has(node.type)))problems.push('路线缺少补给 '+route.join('-'));
+    if(!stops.some(node=>supplyKinds.has(node.type) || node.resupply))problems.push('路线缺少补给 '+route.join('-'));
     if(stops.filter(node=>node.exits.length>=2).length<plan.minChoices)problems.push('路线选择过少 '+route.join('-'));
   }
   return problems;
@@ -456,6 +475,7 @@ function exampleChart(sector=0,seed=0){
   return finishChart(nodes,sector);
 }
 function nodeTitle(node){
+  if(node.resupply)return '补给前哨';
   if(node.title)return node.title;
   if(node.formation!==undefined)return sectorFormations[node.room-templateRoomStart][node.formation].name;
   switch(node.type){
@@ -467,6 +487,7 @@ function nodeTitle(node){
   }
 }
 function roomTitle(room,node){
+  if(node?.resupply)return nodeTitle(node);
   const fight=node?.type==='event'?node.event:node;
   if(fight?.formation!==undefined && fight.room===room)return sectorFormations[room-templateRoomStart][fight.formation].name;
   return room>=0?names[room]:node?nodeTitle(node):'中转舱';

@@ -9,7 +9,7 @@ const tourMode=!requestedTrial && !dailyMode && ['lab','trader','trial','distort
 const progressPrefix=weeklyMode?'whistle-arrow.weekly.':tourMode?'whistle-arrow.tour.':dailyMode?'whistle-arrow.daily.':comparisonMode?'whistle-arrow.compare-trial.':trialMode?'whistle-arrow.'+trialMode+'-trial.':'whistle-arrow.';
 const voyageKey=progressPrefix+'voyage.1', preferencesKey='whistle-arrow.preferences.1';
 const newLocalId=()=>Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-const preferences={muted:false,volume:100,musicVolume:75,hints:true,shake:2,effects:2,stickRight:false,stickSize:100,stickOpacity:100,skipSeen:false,replay:true};
+const preferences={muted:false,volume:100,musicVolume:75,hints:true,shake:2,effects:2,stickRight:false,stickSize:100,stickOpacity:100,skipSeen:false,quickDoors:true,replay:true};
 try {
   preferences.muted=localStorage.getItem('loom-muted')==='1';
   const saved=JSON.parse(localStorage.getItem(preferencesKey));
@@ -22,6 +22,7 @@ try {
   for(const key of ['shake','effects'])if([0,1,2].includes(saved?.[key]))preferences[key]=saved[key];
   preferences.stickRight=saved?.stickRight===true;
   preferences.skipSeen=saved?.skipSeen===true;
+  preferences.quickDoors=saved?.quickDoors!==false;
   preferences.replay=saved?.replay!==false;
   for(const [key,min,max] of [['stickSize',80,125],['stickOpacity',35,100]]){
     const value=saved?.[key];
@@ -295,12 +296,14 @@ function validVoyage(data) {
   const cover=deckForNode(data.seed,data.sector,node,data.bossRulesVersion);
   const outerOpening=outerOpeningWave(data.room,data.encounter,silence,data.trialDraft?.build??null);
   const groups=roomWaves(data.room,data.encounter.formation);
-  if(!b || !between(b.wave,1,groups.length) || typeof b.mirror!=='boolean' || (composed && b.mirror!==roomMirrored(data.seed,data.room)) ||
+  if(!b || !between(b.wave,1,battleWaveCount(data.room,data.encounter.formation,node)) || typeof b.mirror!=='boolean' || (composed && b.mirror!==roomMirrored(data.seed,data.room)) ||
     ![b.inv,b.fast,b.remainder,b.endEffectTime].every(positive) || !b.metrics ||
     !['hurt','fire','active','back','passive','returnActive','boosts','breaks'].every(k=>uint(b.metrics[k])) ||
     (b.metrics.system!==undefined && !uint(b.metrics.system)) ||
+    (b.metrics.casts!==undefined && (!(data.bossRulesVersion>=11) || data.encounter.type!=='battle' || !uint(b.metrics.casts))) ||
     (b.metrics.bossMoves!==undefined && (!variant || !uint(b.metrics.bossMoves))) ||
     (b.metrics.recallWindows!==undefined && !validRecallWindows(b.metrics.recallWindows)) ||
+    (b.metrics.effectiveRecalls!==undefined && (!b.metrics.recallWindows || !between(b.metrics.effectiveRecalls,0,b.metrics.active))) ||
     (b.metrics.comparisonUses!==undefined && !uint(b.metrics.comparisonUses)) ||
     (b.metrics.rearReachedAt!==undefined && (data.room!==regentRoom || !comparisonMode || (b.metrics.rearReachedAt!==null &&
       (!positive(b.metrics.rearReachedAt) || b.metrics.rearReachedAt>data.time+1e-8)))) ||
@@ -389,6 +392,8 @@ function validVoyage(data) {
       (e.reflected===undefined || (e.reflected===true && (cover?.zone===2 ||
         (data.bossRulesVersion>=2 && data.room===firstRotationRoom+tideBoss-firstRotationType && e.speed===7))))) ||
     !list(b.fx,256,e=>point(e)&&typeof e.msg==='string'&&positive(e.end) &&
+      (e.kind!=='pulse' || (data.bossRulesVersion>=11 && [1.6,1.8,2.5].includes(e.radius) &&
+        ['#79ffdd','#ffcc7a'].includes(e.ink) && e.end<=data.time+.24+1e-8)) &&
       (e.refit===undefined || (data.bossRulesVersion>=9 && e.refit===history?.refit))) ||
     !list(b.wake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))) ||
     !list(b.bursts,24,e=>point(e)&&Number.isFinite(e.at)&&Number.isFinite(e.heading) &&
@@ -477,6 +482,10 @@ function validVoyage(data) {
       !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
     if(arrow.observedWindows!==undefined && (!b.metrics.recallWindows || arrow!==b.arrow || !between(arrow.observedWindows,0,3)))return false;
     if(arrow.tideCue!==undefined && (!tideCueStages.includes(arrow.tideCue) || !b.metrics.recallWindows?.tide?.[arrow.tideCue]))return false;
+    if(arrow.sweepCue!==undefined && (arrow!==b.arrow || !['shown','released','hit'].includes(arrow.sweepCue) ||
+      !b.metrics.recallWindows?.cue?.[arrow.sweepCue]))return false;
+    if(arrow.effectiveRecall!==undefined && (arrow!==b.arrow || arrow.effectiveRecall!==true ||
+      arrow.recallKind!=='active' || !b.metrics.effectiveRecalls))return false;
     if(arrow.windowTargets!==undefined || arrow.windowThreats!==undefined){
       if(!arrow.observedWindows || !Array.isArray(arrow.windowTargets) || !Array.isArray(arrow.windowThreats) ||
         !arrow.windowThreats.every(id=>arrow.windowTargets.includes(id)))return false;
@@ -540,6 +549,10 @@ function validVoyage(data) {
       ['resonant','storedCutBoost','avalancheUsed','rewriteUsed','reboundUsed','aftermarkUsed','restUsed','returnCutUsed'].some(k=>arrow[k]!==undefined && typeof arrow[k]!=='boolean') ||
       (arrow.waitSince!==undefined && (arrow.state!=='wait' || !positive(arrow.waitSince) || arrow.waitSince>data.time)) ||
       (arrow.catchRemaining!==undefined&&(arrow.state!=='hand'||!positive(arrow.catchRemaining)||arrow.catchRemaining>perfectCatchWindow+1e-9)) ||
+      (arrow.echoRemaining!==undefined && (!(data.bossRulesVersion>=11) || silence || arrow!==b.arrow ||
+        arrow.state!=='hand' || !positive(arrow.echoRemaining) || arrow.echoRemaining>echoWindow+1e-9)) ||
+      (arrow.echo!==undefined && (!(data.bossRulesVersion>=11) || silence || arrow!==b.arrow ||
+        arrow.echo!==true || arrow.resonant || arrow.echoRemaining!==undefined)) ||
       (arrow.firstStrikeUsed!==undefined && (type!=='双生' || arrow.firstStrikeUsed!==true)) ||
       (arrow.crossPending!==undefined && (type!=='双生' || !data.owned.includes(moduleEffects.cross) || !Array.isArray(arrow.crossPending))) ||
       (arrow.returnDamaged!==undefined && (type!=='双生' || !data.owned.includes(moduleEffects.merge) || !Array.isArray(arrow.returnDamaged) ||

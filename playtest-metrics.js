@@ -1,7 +1,8 @@
-// Random-playtest measurements stay in this browser and can be exported from the journal.
+// The journal export and optional same-origin upload share the same local records.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-13.6';
+const trialBuild='2026-12-14.2';
+const trialActionBuild='2026-12-14.1';
 const trialBuildOrder=new Intl.Collator('en',{numeric:true});
 function trialBuildAtLeast(build,release){
   return typeof build==='string' && /^\d{4}-\d{2}-\d{2}\.\d+$/.test(build) && trialBuildOrder.compare(build,release)>=0;
@@ -17,6 +18,39 @@ const nearRecallWindow=1,multiRecallWindow=2;
 const tideCueStages=['offered','taken','hit'];
 // Input can advance the simulation between frames. Count the cue the player actually saw.
 const visibleTideCues=new WeakSet();
+// A prompt is counted once per volley. Only the last rendered frame tells us
+// whether it was still on screen when the player released the arrow.
+let visibleSweepArrow=null;
+function showTrialSweep(){
+  const cue=m.recallWindows?.cue;
+  if(!cue)return;
+  visibleSweepArrow=a;
+  if(!a.sweepCue){a.sweepCue='shown';cue.shown++;}
+}
+function releaseTrialSweep(){
+  if(visibleSweepArrow!==a || a.sweepCue!=='shown' || !preferences.hints)return;
+  a.sweepCue='released';m.recallWindows.cue.released++;
+}
+function recordTrialReturn(second){
+  if(m.effectiveRecalls===undefined || a.recallKind!=='active')return;
+  if(!a.effectiveRecall){a.effectiveRecall=true;m.effectiveRecalls++;}
+  if(second && a.sweepCue==='released'){
+    a.sweepCue='hit';m.recallWindows.cue.hit++;
+  }
+}
+function measureTrialCombat(){
+  if(m.effectiveRecalls===undefined)return;
+  return {active:m.active,effective:m.effectiveRecalls,damage:m.returnDamage??0,kills:m.returnKills??0,
+    sweeps:m.sweeps??0,finals:Object.fromEntries(Object.entries(m.finals??{}).map(([id,row])=>[id,row.damage]))};
+}
+function validTrialCombat(row){
+  const count=n=>Number.isSafeInteger(n) && n>=0;
+  const damage=n=>Number.isFinite(n) && n>=0 && n<=1e9;
+  return row && [row.active,row.effective,row.sweeps,row.kills].every(count) &&
+    row.effective<=row.active && row.sweeps<=row.effective && damage(row.damage) &&
+    row.finals && typeof row.finals==='object' && !Array.isArray(row.finals) &&
+    Object.entries(row.finals).every(([id,n])=>Object.hasOwn(finaleCards,id) && damage(n));
+}
 function recordTideCue(arrow,stage){
   const counts=m.recallWindows?.tide;
   if(!counts)return;
@@ -40,6 +74,9 @@ function validRecallWindows(row){
       Math.max(current.near,current.multi)>current.any || current.any>current.near+current.multi)return false;
     previous=current;
   }
+  const cue=row.cue;
+  if(cue!==undefined && (!cue || ![cue.shown,cue.released,cue.hit].every(count) ||
+    cue.hit>cue.released || cue.released>cue.shown || cue.shown>row.casts))return false;
   const tide=row.tide;
   return tide===undefined || (tide && tideCueStages.every(k=>count(tide[k])) &&
     tide.hit<=tide.taken && tide.taken<=tide.offered && tide.offered<=row.casts);
@@ -50,7 +87,7 @@ function countRecallWindow(counts,previous,mask){
   if((mask & multiRecallWindow) && !(previous & multiRecallWindow))counts.multi++;
   return previous | mask;
 }
-// Shared geometry for hints and telemetry. Rendering must never increment a counter.
+// Rendering the hint must not increment simulation-based opportunity counts.
 function recallOpportunity(flights){
   if(has(18) || !flights.some(f=>f.state==='out' && f.hops>0))return null;
   const targets=new Set(),near=new Set(),standing=live(),radius=recallRadius();
@@ -166,6 +203,7 @@ function storeTrialRun(won){
   const doors=trialDraft.doors.map(door=>{
     const {sector,layer,hp,options,chosen,battle,after,crystals,echoes}=door;
     const windows=battle?.recallWindows??(door===fighting?m.recallWindows:null);
+    const combat=battle?.combat??(door===fighting && !battle?measureTrialCombat():null);
     const bossDoor=options.some(o=>o.key===chosen && o.kind==='boss');
     const room=(bossDoor && (door.room || battle?.bossMechanic?.name)) || windows?.room || door.room;
     return {sector:sectorPlans[sector].name,layer,hp,entryCrystals:crystals,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat,
@@ -176,6 +214,7 @@ function storeTrialRun(won){
       ...(door.shopAffordable!==undefined?{shopAffordable:door.shopAffordable}:{}),
       ...(door.purchases?{purchases:door.purchases.map(({module,...item})=>module===undefined?item:{...item,module:moduleCatalog[module].name})}:{}),
       ...(door.purchasesPartial?{purchasesPartial:true}:{}),
+      ...(door.formed?{formed:door.formed}:{}),...(combat?{combat}:{}),
       battle:battle && {won:battle.won,hurt:battle.hurt,seconds:battle.seconds,reward:battle.reward,
         phase:battle.phase,fatal:battle.fatal,refitUses:battle.refitUses,
         ...(battle.bossMechanic?{bossMechanic:battle.bossMechanic}:{})},
@@ -289,7 +328,8 @@ function autoSaveTrialJson(endedRunId){
     savedSampleButton.hidden=false;
     if(sampleValue(pendingJsonKey)===pending)storeSample(pendingJsonKey,null);
   }).catch(()=>{sampleJsonStatus.textContent='浏览器未能保存这份 JSON，可用「导出本机随机试玩数据」下载当前记录。';});
-  if(endedRunId){
+  // Online players keep the local backup without a download prompt after every run.
+  if(endedRunId && (!trialUploadActive() || uploadFailed || uploadProblem)){
     try{
       const sample=randomTrialSample();
       downloadSampleJson(sample,JSON.stringify(sample,null,2),'-'+endedRunId);
@@ -308,21 +348,33 @@ const uploadNote=document.getElementById('trial-upload-note');
 let sendTrialUpload=null;
 let uploadDirty=false,uploadTimer=0,uploadedAt=0,uploadFailed=false,uploadReady=false;
 let uploadAttempt=0,lastUploadResult=0,collectorOutdated=false,uploadProblem='';
+let discoveryTimer=0,discovering=false;
+
+async function requestTrialCollector(url,options){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+  try{return await fetch(url,{mode:'same-origin',redirect:'error',...options,signal:controller.signal});}
+  finally{clearTimeout(timer);}
+}
 
 async function connectTrialCollector(){
   const url=uploadOption.dataset.collector;
-  if(!url || !/^https?:$/.test(location.protocol) || sendTrialUpload)return;
+  if(!url || !/^https?:$/.test(location.protocol) || sendTrialUpload || discovering)return;
+  clearTimeout(discoveryTimer);discovering=true;
   const identified=response=>response.ok && response.headers.get('X-Playtest-Collector')==='1';
   try{
-    const response=await fetch(url,{method:'HEAD',cache:'no-store',mode:'same-origin',redirect:'error'});
+    const response=await requestTrialCollector(url,{method:'HEAD',cache:'no-store'});
+    if(response.status>=500 || response.status===429)throw Error('unavailable');
     if(!identified(response) || sendTrialUpload)return;
-    if(!trialBuildAtLeast(response.headers.get('X-Playtest-Schema'),'2026-12-13.2')){
+    if(!trialBuildAtLeast(response.headers.get('X-Playtest-Schema'),trialActionBuild)){
       collectorOutdated=true;showUploadNote();return;
     }
-  }catch{return;}
+  }catch{
+    discoveryTimer=setTimeout(connectTrialCollector,60000);
+    return;
+  }finally{discovering=false;}
   sendTrialUpload=(text,closing)=>sendTrialChunks(text,closing,options=>{
     if(!trialUploadActive())throw Error('disabled');
-    return fetch(url,{method:'POST',mode:'same-origin',redirect:'error',...options});
+    return requestTrialCollector(url,{method:'POST',...options});
   });
   showUploadNote();
   queueTrialUpload(true);
@@ -346,7 +398,7 @@ function flushTrialUpload(closing=false){
   let text;
   try{text=JSON.stringify(randomTrialSample());}catch{return;}
   const sentAt=Date.now(),attempt=++uploadAttempt;
-  sendTrialUpload(text,closing).then(ok=>{
+  return sendTrialUpload(text,closing).then(ok=>{
     if(!ok)throw Error('rejected');
     uploadedAt=Math.max(uploadedAt,sentAt);
     if(attempt>=lastUploadResult){lastUploadResult=attempt;uploadFailed=false;uploadProblem='';}
@@ -356,7 +408,8 @@ function flushTrialUpload(closing=false){
     uploadProblem=({400:'数据校验未通过',413:'记录超过提交上限',507:'收集空间已满'})[error.status]??'';
     if(uploadProblem)return;
     uploadFailed=true;uploadDirty=true;
-    if(!closing && !uploadTimer && trialUploadActive())uploadTimer=setTimeout(flushTrialUpload,120000);
+    // A hidden tab can stay open after its closing request failed.
+    if(!uploadTimer && trialUploadActive())uploadTimer=setTimeout(flushTrialUpload,120000);
   }).finally(showUploadNote);
 }
 function trialUploadStatus(){
@@ -433,7 +486,9 @@ if(trialMode==='random'){
   });
   showUploadNote();
   document.addEventListener('visibilitychange',()=>{if(document.hidden)flushTrialUpload(true);});
-  window.addEventListener('pagehide',()=>flushTrialUpload(true));
   window.addEventListener('load',()=>{uploadReady=true;connectTrialCollector();});
-  window.addEventListener('online',connectTrialCollector);
+  window.addEventListener('online',()=>{
+    if(!sendTrialUpload)connectTrialCollector();
+    else if(uploadDirty)queueTrialUpload(true);
+  });
 }

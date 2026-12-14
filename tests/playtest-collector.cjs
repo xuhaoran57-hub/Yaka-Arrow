@@ -47,7 +47,7 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   const discovery=await fetch(url,{method:'HEAD'});
   assert.equal(discovery.status,204);
   assert.equal(discovery.headers.get('X-Playtest-Collector'),'1');
-  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-13.2');
+  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-14.1');
   assert.deepEqual(fs.readdirSync(dir),[],'确认收集服务不产生试玩记录');
   assert.equal(await post(sample('1-2-3-4',10)),204);
   const before=Date.now();
@@ -70,6 +70,15 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
       purchases:[{source:'商店',kind:'改装·标记连爆',amount:4,balance:0}],after:null,battle:null}]};
   assert.equal(await post(sample('5-6-7-8',10,[fresh])),204);
   assert.deepEqual(saved('5-6-7-8').runs,[fresh]);
+  const buildNow='2026-12-14.1',combat={active:1,effective:1,kills:1,damage:2.5,sweeps:0,finals:{trace:4}};
+  const updated={...fresh,build:buildNow,doors:[{...fresh.doors[0],formed:['trace'],combat,
+    battle:{won:false,hurt:1,reward:'',seconds:12}}]};
+  const batch={...sample('5-6-7-8',11,[fresh,updated]),build:buildNow};
+  assert.equal(await post(batch),204);
+  assert.deepEqual(saved('5-6-7-8').runs[1].doors[0].combat,combat);
+  combat.effective=2;batch.exportedAt=12;
+  assert.equal(await post(batch),400);
+  assert.equal(saved('5-6-7-8').exportedAt,11,'无效统计不覆盖上次成功的累计样本');
   assert.equal(await post(sample('9-9-9-9',10)),507,'达到人数上限后不再新建');
   assert.equal(await fetch(url).then(response=>response.status),405);
   assert.equal(await fetch(url.replace('playtest','other'),{method:'POST',body:'{}'}).then(response=>response.status),404);

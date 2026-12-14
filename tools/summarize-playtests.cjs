@@ -2,11 +2,66 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
+const finaleNames={fork:'星群分裂',relay:'星印连锁',trace:'回声复奏',counter:'截频震荡',rhythm:'重奏蓄能',silent:'静海贯星'};
 const rate=(n,d)=>n+'/'+d+(d?'（'+(n/d*100).toFixed(1)+'%）':'（暂无样本）');
 function median(values){
   if(!values.length)return '—';
   const sorted=[...values].sort((a,b)=>a-b),mid=Math.floor(sorted.length/2);
   return +(sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2).toFixed(2);
+}
+
+// Runs are already deduplicated, restricted to one build and sorted by actual launch.
+// A saved battle still in progress can change its outcome on resume.
+function actionReport(orderedRuns){
+  const styles=new Map(Object.keys(finaleNames).map(id=>[id,{rooms:[],trips:0,used:0,hits:0,triggers:0,damage:0}]));
+  let battles=0,measured=0,unfinished=0,active=0,effective=0,damage=0,kills=0,sweeps=0;
+  let thirdActive=0,thirdEffective=0,casts=0,opportunities=0,shown=0,released=0,hit=0;
+  for(const runs of orderedRuns)for(const [index,run] of runs.entries()){
+    const formed=new Map(),used=new Set(),hitStyles=new Set();
+    let lastMissing=0;
+    if(run.endedAt===null)unfinished++;
+    for(const [i,d] of (run.doors??[]).entries()){
+      for(const id of d.formed??[])if(!formed.has(id))formed.set(id,i+1);
+      if(!d.battle)continue;
+      battles++;
+      if(!d.combat){lastMissing=i+1;continue;}
+      const c=d.combat,w=d.recallWindows;
+      measured++;
+      active+=c.active;effective+=c.effective;damage+=c.damage;kills+=c.kills;sweeps+=c.sweeps;
+      if(index>=2){thirdActive+=c.active;thirdEffective+=c.effective;}
+      if(w?.cue){
+        casts+=w.casts;opportunities+=w.offered.multi;
+        shown+=w.cue.shown;released+=w.cue.released;hit+=w.cue.hit;
+      }
+      for(const [id,n] of Object.entries(c.finals)){
+        const style=styles.get(id);
+        style.triggers++;style.damage+=n;used.add(id);
+        if(n>0)hitStyles.add(id);
+      }
+    }
+    for(const [id,room] of formed)if(!run.doorsPartial){
+      const style=styles.get(id);
+      style.rooms.push(room);
+      if(run.endedAt===null || lastMissing>room)continue;
+      style.trips++;style.used+=Number(used.has(id));style.hits+=Number(hitStyles.has(id));
+    }
+  }
+  const lines=['航次未结算 '+unfinished+' 趟（可续玩，不计为战败）',
+    '操作明细覆盖 '+rate(measured,battles)+' · 仅统计已结束战斗，缺失不补零'];
+  if(!measured)return lines;
+  lines.push('主动收箭有效命中 '+rate(effective,active)+' · 每发至少一次直接伤害，双生合计一次',
+    '第 3 局起有效命中 '+rate(thirdEffective,thirdActive)+' · 有效发数 / 主动收箭',
+    '主动回程贡献 · 直伤 '+Number(damage.toFixed(2))+' · 击破 '+kills+' · 双穿加伤 '+sweeps+' 次',
+    '双穿几何机会 '+rate(opportunities,casts)+' · 普通战斗中采样到回程可穿两敌的发数占比，关闭提示也统计',
+    '双穿提示展示 '+rate(shown,casts)+' · 显示提示的发数 / 可获双穿加伤的战斗发箭数',
+    '双穿提示时松手 '+rate(released,shown)+' · 提示仍在屏幕时主动召回',
+    '提示松手后双穿 '+rate(hit,released)+' · 同一发实际触发双穿加伤');
+  for(const [id,s] of styles){
+    lines.push('终极 · '+finaleNames[id]+' · 首次成型 '+s.rooms.length+' 趟 · 中位舱位 '+median(s.rooms)+
+      ' · 成型后触发 '+rate(s.used,s.trips)+' · 造成伤害 '+rate(s.hits,s.trips)+
+      ' · 累计触发 '+s.triggers+' 次 · 直伤 '+Number(s.damage.toFixed(2)));
+  }
+  return lines;
 }
 
 function doorReport(players){
@@ -198,6 +253,7 @@ function summarize(samples,activity){
   }
   const lessons=['连跳','召回','回程穿靶','侧移躲弹'].map(name=>({name,seen:0,done:0,ms:0,retries:0,skips:0,open:0}));
   let runs=0,baseOnly=0,estimated=0,trained=0,offered=0,active=0,passive=0,system=0;
+  const launched=[],activeRates=[];
   let restarts=0,losses=0,restartPending=0,returns=0,eligibleDays=0,dayPending=0;
   let gold=0,bossArrivals=0,dualPicked=0,dualAvailable=0,threatTaken=0,threatOffered=0;
   for(const player of players.values()){
@@ -214,10 +270,14 @@ function summarize(samples,activity){
       else if(row.launchedAt===undefined)estimated++;
     }
     const ordered=[...player.runs.values()].sort((a,b)=>launchTime(a)-launchTime(b) || a.id.localeCompare(b.id));
+    if(ordered.length)launched.push(ordered);
     runs+=ordered.length;
+    let manual=0,early=0;
     for(const row of ordered.slice(2)){
       active+=row.recalls.active;passive+=row.recalls.passive;system+=row.recalls.system;
+      early+=row.recalls.active;manual+=row.recalls.active+row.recalls.passive;
     }
+    if(manual)activeRates.push(100*early/manual);
     const {observed,days}=player.activity,starts=[...player.activity.starts];
     for(const row of ordered){
       if(row.choices){
@@ -241,16 +301,19 @@ function summarize(samples,activity){
   }
   return ['试玩者 '+players.size+' 人 · 航次 '+runs+' 趟',
     '仅到中转舱 '+baseOnly+' 趟（不计航次） · 按旧版创建时间估算出航 '+estimated+' 趟',
+    '实际出航人数 '+rate(launched.length,players.size)+' · 按试玩编号去重',
+    '到达第 3 局 '+rate(launched.filter(r=>r.length>=3).length,launched.length)+' · 同版本已出航玩家',
     '首次引导训练完成 '+rate(trained,offered),
     ...lessons.filter(s=>s.seen).map(s=>'首训步骤 · '+s.name+' '+rate(s.done,s.seen)+' · 重试 '+s.retries+
       ' · 跳过 '+s.skips+' · 未结束 '+s.open+' · 通过平均用时 '+(s.done?(s.ms/s.done/1000).toFixed(1)+' 秒':'暂无')),
     '第 3 局起主动收箭 '+rate(active,active+passive)+' · 另有系统收箭 '+system+' 次（主动指可续跳、可继续去程或被夹持时手动召回）',
+    '按人统计 · 第 3 局起有手动收箭 '+activeRates.length+' 人 · 个人主动收箭率中位 '+(activeRates.length?median(activeRates)+'%':'暂无'),
     '战败后 30 秒内重开 '+rate(restarts,losses)+' · 观察未满 30 秒 '+restartPending+' 趟',
     '次日回访 '+rate(returns,eligibleDays)+' · 观察未满次日 '+dayPending+' 人',
     '观察截止 · '+[...players.values()].filter(p=>p.activity.observed.extended).length+' 人按收集截止时间延长观察，其余截至本机导出',
     '抵达外环首领前见过传说 '+rate(gold,bossArrivals),
     '双频可选时选取 '+rate(dualPicked,dualAvailable)+' · 威胁可避开时进入 '+rate(threatTaken,threatOffered),
-    ...betaReport(players),...doorReport(players)].join('\n');
+    ...actionReport(launched),...betaReport(players),...doorReport(players)].join('\n');
 }
 
 function betaReport(players){
@@ -356,6 +419,15 @@ function parseSample(s){
   const day=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s+'T00:00:00Z'));
   const attempt=r=>r && typeof r.id==='string' && time(r.startedAt) && (r.endedAt===null || time(r.endedAt));
   const count=n=>Number.isSafeInteger(n) && n>=0;
+  const damage=n=>Number.isFinite(n) && n>=0 && n<=1e9;
+  const style=id=>typeof id==='string' && Object.hasOwn(finaleNames,id);
+  function validCombat(c,w){
+    return c && [c.active,c.effective,c.sweeps,c.kills].every(count) && damage(c.damage) &&
+      c.effective<=c.active && c.sweeps<=c.effective && (!w || c.active<=w.casts) &&
+      (!w?.cue || (w.cue.hit<=c.sweeps && w.cue.released<=c.active)) &&
+      c.finals && typeof c.finals==='object' && !Array.isArray(c.finals) &&
+      Object.entries(c.finals).every(([id,n])=>style(id) && damage(n));
+  }
   const name=s=>typeof s==='string' && s.length>0 && s.length<=80;
   const names=(list,limit)=>Array.isArray(list) && list.length<=limit && list.every(name);
   const offer=o=>o && count(o.sector) && o.sector<=3 && count(o.layer) && name(o.source) && typeof o.closed==='boolean' &&
@@ -376,6 +448,9 @@ function parseSample(s){
         Math.max(current.near,current.multi)>current.any || current.any>current.near+current.multi)return false;
       previous=current;
     }
+    const cue=w.cue;
+    if(cue!==undefined && (!cue || ![cue.shown,cue.released,cue.hit].every(count) ||
+      cue.hit>cue.released || cue.released>cue.shown || cue.shown>w.casts))return false;
     const tide=w.tide;
     return tide===undefined || (tide && ['offered','taken','hit'].every(k=>count(tide[k])) &&
       tide.hit<=tide.taken && tide.taken<=tide.offered && tide.offered<=w.casts);
@@ -385,6 +460,9 @@ function parseSample(s){
     (d.reserved===undefined || d.reserved===true) && (d.hold===undefined || ['兑现','失效'].includes(d.hold)) &&
     (d.battle?.fatal===undefined || name(d.battle.fatal)) && (d.battle?.phase===undefined || [1,2,3].includes(d.battle.phase)) &&
     (d.battle?.refitUses===undefined || count(d.battle.refitUses)) &&
+    (d.formed===undefined || (d.chosen!==null && Array.isArray(d.formed) && d.formed.length<=2 &&
+      d.formed.every(style) && new Set(d.formed).size===d.formed.length)) &&
+    (d.combat===undefined || (d.chosen!==null && validCombat(d.combat,d.recallWindows))) &&
     (d.chosen===null || (count(d.chosen) && d.chosen<d.options.length)) &&
     (d.entryCrystals===undefined || count(d.entryCrystals)) &&
     (d.room===undefined || (d.chosen!==null && typeof d.room==='string' && d.room.length>0 && d.room.length<=64)) &&

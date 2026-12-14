@@ -23,6 +23,10 @@ function validTrialDoor(row){
     (row.battle?.phase===undefined || [1,2,3].includes(row.battle.phase)) &&
     (row.battle?.fatal===undefined || (typeof row.battle.fatal==='string' && row.battle.fatal.length<=80)) &&
     (row.battle?.refitUses===undefined || count(row.battle.refitUses)) &&
+    (row.formed===undefined || (row.chosen!==null && Array.isArray(row.formed) && row.formed.length<=2 &&
+      new Set(row.formed).size===row.formed.length &&
+      row.formed.every(id=>typeof id==='string' && Object.hasOwn(finaleCards,id)))) &&
+    (row.battle?.combat===undefined || validTrialCombat(row.battle.combat)) &&
     (row.purchases===undefined || (Array.isArray(row.purchases) && (!row.purchases.length || row.chosen!==null) &&
       row.purchases.every(p=>p && trialPurchaseKinds.includes(p.kind) && purchaseSources.includes(p.source) &&
         count(p.amount) && p.amount>0 && count(p.balance) && (p.module===undefined || playableModuleIds.has(p.module))))) &&
@@ -80,6 +84,16 @@ function trialArrival(){
   const target=Number.isInteger(row.chosen)?row.chosen:chart.start;
   return target===nodeId?row:null;
 }
+function measureTrialActions(){
+  return trialMode==='random' && trialDraft?.startedAt && bossRulesVersion>=10 &&
+    trialBuildAtLeast(trialDraft.build,trialActionBuild);
+}
+function recordTrialStyle(id){
+  if(!measureTrialActions() || !Object.hasOwn(finaleCards,id))return;
+  const door=trialArrival();
+  if(!door || trialDraft.doors.some(d=>d.formed?.includes(id)))return;
+  (door.formed??=[]).push(id);
+}
 function recordTrialPurchase(kind,amount,moduleId){
   const row=trialArrival();
   if(!row)return;
@@ -89,6 +103,7 @@ function recordTrialPurchase(kind,amount,moduleId){
   const source=stop.kind==='shop'?(stop.merchant?'隐藏商人':'商店'):
     stop.kind==='prep'?'整备':stop.kind==='story'?'事件':'舱室奖励';
   row.purchases.push({kind,source,amount,balance:crystals,...(moduleId!=null?{module:moduleId}:{})});
+  if(kind.startsWith('改装·'))recordTrialStyle(rewardHistory.refit);
 }
 function recordTrialRoom(node){
   const row=trialArrival();
@@ -109,6 +124,7 @@ function recordTrialBattle(won,reward){
   if(rewardHistory.refit)row.battle.refitUses=refitCount(m);
   if(trialDraft.startedAt)row.battle.recalls={active:m.active,passive:m.passive,system:m.system??0};
   if(m.recallWindows)row.battle.recallWindows=m.recallWindows;
+  if(m.effectiveRecalls!==undefined)row.battle.combat=measureTrialCombat();
   const spec=rotationRoom(n);
   if(spec)row.battle.bossMechanic={name:spec.name,action:spec.metric,count:m.bossMoves??0};
   if(!won)finishTrialDoor();

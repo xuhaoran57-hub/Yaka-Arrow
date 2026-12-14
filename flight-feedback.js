@@ -48,7 +48,8 @@ function validReturnStats(row){
     row[key]<=1e9 && (key==='returnDamage' || Number.isInteger(row[key]))));
 }
 function returnReport(row){
-  return '主动回程直伤 '+(row.returnDamage??0)+' · 击破 '+(row.returnKills??0)+' · 双穿加伤 '+(row.sweeps??0)+' 次';
+  const hits='主动回程直伤 '+(row.returnDamage??0)+' · 击破 '+(row.returnKills??0);
+  return bossRulesVersion>=11 && !row.sweeps?hits:hits+' · 双穿加伤 '+(row.sweeps??0)+' 次';
 }
 function recordReturnStrike(before,after,second){
   if(bossRulesVersion<9 || training || before<=0 || before<=after)return;
@@ -101,6 +102,9 @@ function perfectReturnCut(enemy,arrow,byReturn){
 }
 function wakeAccent(arrow){
   if(arrow.state==='back' && arrow.finishes>=2)return 4;
-  if(!arrow.resonant)return 0;
-  return resonanceUntil>t?3:catchStreak;
+  const chord=arrow.resonant?(resonanceUntil>t?3:catchStreak):0;
+  if(bossRulesVersion<11 || arrow.state!=='out')return chord;
+  // Brighten the existing trail as the volley grows, retaining the resonance glint.
+  const chain=arrow.hops>=10?3:arrow.hops>=5?2:arrow.hops>=3 && has(0)?1:0;
+  return Math.max(chord,chain);
 }

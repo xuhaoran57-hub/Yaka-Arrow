@@ -216,6 +216,7 @@ function drawWhistleArrow(arrow=a) {
   }
   if(arrow.state==='hand'){
     if(arrow===a && inCatchWindow())dial(p.x,p.y,.43+.18*arrow.catchRemaining/perfectCatchWindow,'#ffe5a2');
+    else if(arrow===a && inEchoWindow())dial(p.x,p.y,.4,'#82dfd7');
     ctx.save();screenAxes();
     sprite(11,p.x+(pilotFacingLeft?-.29:.29)*(arrow===twinArrow?-1:1),p.y+.15,heavy?.45:.34,pilotFacingLeft?-2.56:-.58);
     ctx.restore();return;
@@ -260,8 +261,12 @@ function caption(text,x,y,height,fill,minCssPx=0) {
   ctx.fillStyle='#151224';ctx.fillRect(Math.round(cx-w/2),Math.round(cy-h/2),w,h);
   ctx.fillStyle=fill;ctx.fillText(text,cx,cy+1);ctx.restore();
 }
+function showInterruptCue(e){
+  if(!canInterrupt(e) || (e.type===carrierType && !live().some(drone=>drone.bay)))return false;
+  return has(6) || has(moduleEffects.returnCut) || has(moduleEffects.lateBeat) || (has(moduleEffects.markCut) && e.knot>t);
+}
 function drawWarnings(e,r) {
-  const color=e.interruptible?'#f3c471':'#ff7582';
+  const color='#ff7582';
   if(e.action==='横扫' || e.action==='引力场')dial(e.x,e.y,e.action==='横扫'?2.3:5,color);
   else if(e.action!=='呼援' && (e.action!=='装配' || e.type===carrierType)){
     const spread=e.action==='扫射'?.6:e.action==='扇射'?(e.type===carrierType && e.phase===2?.57:.38)
@@ -271,11 +276,11 @@ function drawWarnings(e,r) {
     const aim=rotationActor(e)?Math.atan2(p.y-e.y,p.x-e.x):e.angle;
     for(const offset of offsets){
       const direction=aim+offset;
-      line(e.x,e.y,e.x+20*Math.cos(direction),e.y+20*Math.sin(direction),color,(training?.step===3?3:1)/pixelsPerUnit);
+      line(e.x,e.y,e.x+20*Math.cos(direction),e.y+20*Math.sin(direction),color,(training?.step===3?3:2)/pixelsPerUnit);
     }
     ctx.restore();
   }
-  if(e.interruptible)dial(e.x,e.y,r+.11,color);
+  if(showInterruptCue(e))dial(e.x,e.y,r+.16,'#f3c471');
 }
 function drawEnemyStatus(e,elite,r) {
   const size=enemySize(e);
@@ -304,8 +309,9 @@ function drawEnemyStatus(e,elite,r) {
   }
   if(e.charge){
     const carrier=e.type===carrierType;
-    const cut=e.interruptible && (!carrier || (canInterrupt(e) && live().some(drone=>drone.bay)));
-    caption(e.action+(cut?' · 可断':''),carrier?e.x+2.65:e.x,carrier?e.y+1.18:e.y+r+.25,.27,'#ffdc94',14);
+    const cut=showInterruptCue(e);
+    const tip=cut?' · 可断':n===0 && !training && preferences.hints && e.action==='点射'?' · 横移':'';
+    caption(e.action+tip,carrier?e.x+2.65:e.x,carrier?e.y+1.18:e.y+r+.25,.27,cut?'#ffdc94':'#ffadb3',14);
   }
 }
 // Faint guides make the hidden rules readable: links the chain can take from the first target,
@@ -315,9 +321,10 @@ function segmentDistance(point,from,to) {
   const u=length?Math.max(0,Math.min(1,((point.x-from.x)*dx+(point.y-from.y)*dy)/length)):0;
   return Math.hypot(point.x-from.x-u*dx,point.y-from.y-u*dy);
 }
-const signalledVolleys=new WeakSet();
-let cutLesson=null;
+const signalledVolleys=new WeakSet(),explainedVolleys=new WeakSet();
+let cutLesson=null,sweepTipVoyage=null;
 function drawCombatCoaching(target){
+  visibleSweepArrow=null;
   if(!preferences.hints || training || phase!=='play' || bossRulesVersion<5)return;
   if(cutLesson && (!canInterrupt(cutLesson) || cutLesson.hp<=0 || !es.includes(cutLesson)))cutLesson=null;
   const cut=target && has(6) && target.type!==regentType && interruptTarget(target);
@@ -333,9 +340,17 @@ function drawCombatCoaching(target){
   const option=flights.length && recallOpportunity(flights);
   if(!option || option.targets.size<2)return;
   recordReplayCue('双穿');
-  if(!signalledVolleys.has(a)){signalledVolleys.add(a);sound.play('align');}
+  if(!signalledVolleys.has(a)){
+    signalledVolleys.add(a);
+    if(bossRulesVersion<11 || (sweepTipVoyage!==voyageId && !archiveFacts.has('lesson/sweep') && !voyageStats.sweeps)){
+      if(bossRulesVersion>=11)sweepTipVoyage=voyageId;
+      explainedVolleys.add(a);sound.play('align');
+    }
+  }
   for(const enemy of option.targets)dial(enemy.x,enemy.y,enemySize(enemy)*.48+.24,'#83ffdc');
-  caption('松手双穿  +1',Math.min(13.8,Math.max(2.2,p.x)),p.y>2?p.y-1.1:p.y+1.1,.34,'#99ffde',14);
+  if(explainedVolleys.has(a))
+    caption(bossRulesVersion>=11?'回程双穿  +1':'松手双穿  +1',Math.min(13.8,Math.max(2.2,p.x)),p.y>2?p.y-1.1:p.y+1.1,.34,'#99ffde',14);
+  showTrialSweep();
 }
 function drawChainGuides(target,arrow=a) {
   if(m.recallWindows?.tide)visibleTideCues.delete(arrow);
@@ -544,7 +559,10 @@ function paintCombat(effectTime) {
   for(const b of shots)enemyBolt(b);
   drawCombatCoaching(target);
   for(const f of fx){
+    if(f.kind==='pulse'){drawFrequencyPulse(f,effectTime);continue;}
     if(f.kind==='chainTier'){drawChainTier(f,effectTime);continue;}
+    if(f.kind==='module'){caption(f.msg,2,.76,.29,'#ffdc94',12);continue;}
+    if(f.kind==='oneCast'){caption(f.msg,8,4.8,.52,'#ffedb2',18);continue;}
     if(f.kind==='cutArc'){drawCutArc(f,effectTime);caption(f.msg,f.x,Math.max(.65,f.y-.62),.29,'#abffea',12);continue;}
     if(f.kind==='series'){caption(f.msg,8,9.42,.32,'#9bffe5',13);continue;}
     caption(f.msg,f.x,f.y-.62,Math.max(.27,12/arcadeView.cssUnit),'#ffdb8a');
