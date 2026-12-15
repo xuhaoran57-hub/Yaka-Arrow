@@ -15,7 +15,8 @@ const swapCooldown=4,swapProtection=.2;
 let frameRemainder = 0;
 let catchStreak=0, resonanceUntil=0, hitstopRemaining=0, clearTimeLeft=0;
 const has=i=>owned.includes(i),dist=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y),nearest=(u,ls)=>ls.slice().sort((l,r)=>dist(u,l)-dist(u,r))[0];
-const live=(withPillars=false)=>es.filter(e=>e.hp>0 && t>=e.spawn && (withPillars || !e.pillar));
+const live=(withPillars=false,includeTransit=false)=>es.filter(e=>e.hp>0 && t>=e.spawn &&
+ (includeTransit || !e.rig?.transit) && (withPillars || !e.pillar));
 function move(u,v,d){let len=dist(u,v),f=len?Math.min(1,d/len):0;u.x+=(v.x-u.x)*f;u.y+=(v.y-u.y)*f;return len<=d}
 
 let seed,rng,health,wave,mirror,boss,elapsed,pendingReward=null;
@@ -969,6 +970,7 @@ function burstFallenMark(enemy,kind){
 // Store damage in hundredths so repeated fractional hits reach exact kill and phase thresholds.
 const roundDamage=value=>Math.round(value*100)/100;
 function loseEnemyHealth(enemy,amount,kind,arrow=a){
+ if(enemy.rig?.transit)return;
  if(enemy.hp<=0 || inertRigPart(enemy) || enemy.prism || enemy.pillar || enemy.shieldUntil>t || tetherProtected(enemy))return;
  if(reflectsArrow(enemy) && kind!=='return')return;
  if(roomVersion && enemy.elite==='加固' && enemy.ward){breakWard(enemy);return;}
@@ -1184,7 +1186,7 @@ function hurt(attacker,attack='接触',sourceType=attacker?.type){
    const source=labels[m.fatalType];
    m.fatalHit=source?source+' · '+attack:attack;
    m.dodgeTip=({接触:'横移与追兵拉开距离。',冲刺:'方向锁定后，横移离开冲刺路线。',冲锋:'哨车锁线后横移，让它撞向缓冲墩。',
-     横扫:'首领蓄力时先退出近身范围。',合钳:'在钳臂闭合前移出钳口。',配重落点:'离开配重正下方的落点。',
+      横扫:'首领蓄力时先退出近身范围。',合钳:'在钳臂闭合前移出钳口。',配重落点:'锁定后离开落点，或提前回切吊扣。',重弹:'炮线变实后横移，引带缆蜂挡炮。',
      回程重放:'看到紫色预告线时横移出线。',车组撞击:'先离开机车和供电车的轨道。'})[attack]??'横向移动，离开弹道。';
  }
 }
@@ -1300,6 +1302,7 @@ function enemyStep(e,dt){
   const stride=9*(roomVersion?haste:1)*dt;
   if(!rooted){e.x=Math.min(15.5,Math.max(.5,e.x+Math.cos(e.angle)*stride));e.y=Math.min(9.5,Math.max(.5,e.y+Math.sin(e.angle)*stride))}
  }
+ else if(e.snared>t)return;
  else if(e.type===0||e.type===1||e.type===4){
   const chase=silenceLevel>=6?1.1:1;
   if(!rooted){
@@ -1431,7 +1434,7 @@ function stepArrow(arrow,dt,wall){
   if(arrow.state==='wait' && has(20))recall(false,arrow);
  }else{
   if(wall)pushOutsideWall(arrow,wall);
-  if(!arrow.goal||arrow.goal.hp<=0)seekNextTarget(arrow);
+  if(!arrow.goal||arrow.goal.hp<=0||arrow.goal.rig?.transit)seekNextTarget(arrow);
   if(arrow.goal){
    const from={x:arrow.x,y:arrow.y},aim=outboundAim(arrow.goal,arrow);
    const speed=launchSpeed(arrow);
@@ -1504,7 +1507,7 @@ function tick(dt){
  if(m.rearReachedAt===null && behindRegent(boss,p))m.rearReachedAt=t;
 const wall=mirrorWallAt(t,wallArrowMargin);
 const enemyWall=wall && mirrorWallAt(t,wallEnemyMargin);
-if(!training)for(const e of live()){
+ if(!training)for(const e of live(false,true)){
  if(roomTerrain.length && !e.relayPost)driftOnDeck(e,dt);
  const footX=e.x,footY=e.y;
  if(enemyWall && e.type<6){

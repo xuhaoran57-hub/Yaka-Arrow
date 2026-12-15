@@ -71,7 +71,7 @@ function runBossRotationRegressions(){
 
   // Exercise the return line, the actual replay path and the locked charge without moving actors by hand.
   for(const [room,arrow,build] of [[27,'标准',[18]],[28,'标准',[]],[29,'标准',[18]],[31,'双生',[]],[34,'重鸣',[]]]){
-    boardBoss(room,arrow,build);let resumed=false;
+    boardBoss(room,arrow,build,undefined,13);let resumed=false;
     for(let step=0;step<240*15 && phase==='play' && !m.bossMoves;step++){
       const s=boss.rig,u=t-s.start;
       if(room===27){
@@ -115,7 +115,80 @@ function runBossRotationRegressions(){
     for(let i=0;i<240*limit && phase==='play' && !done();i++){act();tick(simulationStep);}
     check(done(),label);
   }
+  // Keep the authored (rule 13) replays above. These scenarios drive the
+  // new attack patterns using ordinary movement and press/release controls.
+  const playCounter=()=>{
+    const plan=bossTrialInput();followBossTrial(plan);
+    if(arrowsHome() && plan.fire!==false)input(' ',true);
+    if(plan.release || (!plan.hold && (volleyState()==='wait' || a.hops>=4)))input(' ',false);
+  };
+  boardBoss(27,'标准',[18]);
+  until('远钳先锁',()=>t-boss.rig.start>1,playCounter);
+  const first={...boss.rig.first};checkpoint();
+  until('第二钳另锁',()=>t-boss.rig.start>1.65,playCounter);
+  check(!dist(first,boss.rig.first) && dist(first,boss.rig.second)>1,'远钳固定，近钳追踪');
+  until('实飞单箭卸双轴',()=>boss.rig.unlatched,playCounter);
+  check(m.bossMoves===1 && a.clawMask===3 && !m.back && Math.abs(boss.breach-t-3)<1e-6,'长线只卸钳，给足三秒');
+  checkpoint();loseEnemyHealth(boss,80,'mechanism');
+  check(boss.phase===2 && boss.breach>=boss.shieldUntil+3-1e-6,'换相不吞掉卸钳奖励');
+  checkpoint();
+  boardBoss(27,'双生');
+  until('两钳就位',()=>t-boss.rig.start>=1.7);
+  bossReturnContact(rigPart('farClaw'),a);bossReturnContact(rigPart('nearClaw'),twinArrow);
+  check(!boss.rig.unlatched && boss.rig.stopped===3 && !m.bossMoves,'双生各拆一根不可拼成一次双穿');
+  boardBoss(27);
+  until('合钳盯住出生点',()=>t-boss.rig.start>=3.1);
+  check(m.hurt===1,'两个重叠钳口同轮只扣一次');
+
+  boardBoss(28);
+  until('屏外首次锁定',()=>t-boss.rig.start>=ramLockTime);
+  check(boss.rig.transit && !firstTarget() && !live().includes(boss),'屏外不索敌');
+  const entry=checkpoint(),edge=boss.rig.edge;
+  const bad=JSON.parse(entry.raw);bad.battle.enemies.find(e=>e.boss).rig.exit.x=100;
+  check(!validVoyage(bad),'不接受越界终点');
+  input(' ',true);
+  until('屏内才发出预按的箭',()=>!arrowsHome(),()=>steer(8,5));
+  check(!boss.rig.transit,'入场后箭可追击');
+  input(' ',false);
+  until('未撞墩则从另一边离场',()=>boss.rig.round===1,()=>steer(8,5));
+  check(!m.hurt && !m.bossMoves && boss.rig.edge!==edge && boss.rig.transit,'躲避后换边');
+  checkpoint();
+
+  boardBoss(29);
+  until('锁死圆影',()=>t-boss.rig.start>craneLock);
+  const landing={...boss.rig.aim};checkpoint();
+  until('未切扣砸向原站位',()=>boss.rig.landed,()=>steer(3,8));
+  check(!dist(landing,boss.rig.drop) && !boss.rig.drop.cut && !boss.rig.suppressed,'走位后落点不再追踪');
+  boardBoss(29,'标准',[18]);
+  until('提前切断吊扣',()=>boss.rig.drop?.cut,playCounter,16);
+  const life=boss.hp;checkpoint();
+  until('延迟落锤砸座',()=>boss.rig.landed);
+  check(boss.rig.suppressed && life-boss.hp===6 && m.bossMoves===1,'配重扣六血并取消扇射');
+
+  boardBoss(30);
+  const bait=()=>steer(rigX(t-boss.rig.start<tugLock?11:3),8.55);
+  until('带缆蜂进入炮线',()=>boss.rig.shell,bait);checkpoint();
+  until('重弹误击蜂巢',()=>boss.rig.backfire,bait);
+  check(rigPart('gun').hp===6 && rigPart('hive').hp<=0 && boss.breach>t && m.bossMoves===1,'保留炮台炸蜂巢');
+  checkpoint();
+
+  boardBoss(34);
+  until('号角触碰后可读档',()=>a.hornBeat!==undefined,playCounter);
+  checkpoint();until('看灯回送',()=>boss.rig.answered,playCounter);
+  check(m.bossMoves===1 && boss.breach>t,'回送取消音浪');
+  loseEnemyHealth(boss,100,'mechanism');
+  const short=conductorScore(boss,0);
+  until('下一轮长拍',()=>boss.rig.round===1,playCounter);
+  check(conductorScore(boss,0).open>short.open && conductorScore(boss,0).horn!==short.horn,'交替领拍与长短拍');
+  loseEnemyHealth(boss,100,'mechanism');
+  until('末相第一拍',()=>boss.rig.answered,playCounter);
+  const moves=m.bossMoves;checkpoint();
+  until('返场再接一拍',()=>boss.rig.encore,playCounter);
+  check(m.bossMoves===moves && boss.breach>=t+1-simulationStep-1e-8,'返场只延长破绽不重复扣血');
+  checkpoint();
+
   const lureRam=()=>{
+    if(bossRulesVersion>=14)return followBossTrial(bossTrialInput());
     const buffer=fixedPoint(3,8.35),origin=boss.rig.origin;
     if(t-boss.rig.start<ramLockTime)steer(origin.x+.55*(buffer.x-origin.x),origin.y+.55*(buffer.y-origin.y));
     else steer(rigX(8.1),8.35);
@@ -130,7 +203,8 @@ function runBossRotationRegressions(){
   checkpoint();
   boardBoss(28,'标准',[],3975435671);
   until('哨车锁定第一条线路',()=>t-boss.rig.start>=ramLockTime,lureRam);
-  const lockedRam=checkpoint();
+  checkpoint();
+  until('锁线后冲入场内',()=>!boss.rig.transit,lureRam);
   loseEnemyHealth(boss,boss.maxHp);
   check(boss.phase===1 && boss.hp===boss.maxHp/2,'已锁线的首冲打到半血仍可完成');
   const pendingRam=checkpoint();
@@ -139,7 +213,12 @@ function runBossRotationRegressions(){
   until('撞墩后换相',()=>boss.phase===2,lureRam);
   check(m.bossMoves===1 && boss.breach>=boss.shieldUntil+2-1e-8,'续档后撞墩计数一次并保留两秒破绽');
   checkpoint();
-  const legacyRam=JSON.parse(lockedRam.raw);delete legacyRam.bossRulesVersion;
+  // Build an actual pre-versioned save. Removing only the rules field from
+  // a modern random trial would leave incompatible impact metrics behind.
+  boardBoss(28,'标准',[],3975435671,0);
+  until('旧航次场内锁线',()=>t-boss.rig.start>=ramLockTime,lureRam);
+  const legacyRam=JSON.parse(checkpoint().raw);
+  check(!Object.hasOwn(legacyRam,'bossRulesVersion'),'旧航次不写入规则号');
   localStorage.setItem(voyageKey,JSON.stringify(legacyRam));check(restoreVoyage(readVoyage()),'旧版轮换航次可读');
   loseEnemyHealth(boss,boss.maxHp);
   check(boss.phase===2 && !m.bossMoves,'旧航次仍于半血立即换相');
@@ -221,23 +300,18 @@ function runBossRotationRegressions(){
   check(badHull.battle.arrow.hullStress>0 && a.hullStress===badHull.battle.arrow.hullStress,'反潮续档保留当前这发箭的穿甲进度');
   badHull.battle.arrow.hullStress=hullArmor[tideBoss].strength+1;
   check(!validVoyage(badHull),'拒绝超出该首领装甲强度的进度');
-  const oldRules=JSON.parse(reversed.raw);oldRules.bossRulesVersion=1;
-  delete oldRules.battle.arrow.hullStress;delete oldRules.battle.arrow.hullHitAt;delete oldRules.battle.arrow.hullPierced;
-  // Version 1 predates technique, precision and near-miss tracking. Isolate the only
-  // incompatibility this fixture is meant to exercise, reflected shots.
-  delete oldRules.battle.arrow.precise;
-  delete oldRules.battle.metrics.precision;
-  delete oldRules.battle.metrics.grazeReady;
-  for(const field of [...returnFields,'lineHits','catches'])delete oldRules.battle.metrics[field];
+  // Add just the reflected shots to a real version 1 save. Newer trial
+  // metrics and arrow fields would independently invalidate an old save.
+  boardBoss(32,'静默',[],undefined,1);
+  until('规则一星仪入场',()=>t>1);
+  const oldRules=JSON.parse(checkpoint().raw);
+  oldRules.battle.shots=JSON.parse(reversed.raw).battle.shots;
   for(const shot of oldRules.battle.shots)delete shot.graze;
   check(!validVoyage(oldRules),'旧规则不能意外载入反潮回送弹');
   for(const shot of oldRules.battle.shots)delete shot.reflected;
   check(validVoyage(oldRules),'上一版星仪存档仍然可读');
   oldRules.battle.metrics.lineHits=2;
   check(!validVoyage(oldRules),'旧版不能夹带规则九的贯穿计数');
-  boardBoss(32,'静默',[],undefined,1);
-  until('规则一星仪入场',()=>t>1);
-  checkpoint();
   boardBoss(32,'静默',[],undefined,7);
   until('规则七星仪入场',()=>t>1);
   checkpoint();
@@ -262,8 +336,9 @@ function runBossRotationRegressions(){
   check(Math.abs(boss.x-engineX)<1e-6 && Math.abs(rigPart('wagon').x-wagonX)<1e-6,'断电后两车原地停留');
   until('两秒后恢复运行',()=>t>cut+2.45 && Math.abs(boss.x-engineX)>.25);
 
-  newRun(0);const data=JSON.parse(readVoyage().raw);delete data.bossRoster;
-  localStorage.setItem(voyageKey,JSON.stringify(data));const old=readVoyage();
+  newRun(0,undefined,0,false);
+  const old=readVoyage();
+  check(!Object.hasOwn(old.data,'bossRoster') && !Object.hasOwn(old.data,'bossRulesVersion'),'原始航次无名单和轮换规则号');
   check(restoreVoyage(old) && sectorPlans.every((plan,s)=>voyageChart(s).nodes[voyageChart(s).boss].room===plan.bossRoom),'无名单的旧航次保持四位原首领');
   endVoyage(false);[...instruments.panel.querySelectorAll('button')].find(button=>button.textContent==='相同种子重开').click();
   check(seed===0 && bossRoster===null,'旧规则重试仍用原首领');

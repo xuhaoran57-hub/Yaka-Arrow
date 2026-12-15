@@ -12,6 +12,57 @@ function flyPerimeterTrial(){
   }
 }
 
+// Aim using the visible marks, then leave the warning strip. Used for the
+// rule-14 low-cadence and rush replays, without moving any actors directly.
+function bossTrialInput(){
+  const s=boss.rig,u=t-s.start;
+  if(boss.type===ramBoss){
+    if(s.stall)return {x:8,y:5};
+    const vertical=s.edge%2===1,dir=s.edge>=2?-1:1;
+    const i=s.cooling===null?(s.edge<2?1:0):1-s.cooling;
+    const [bx,by]=crossingBuffers[i],slope=boss.phase===2?(s.round%4<2?.30:-.30):0;
+    if(u<ramLockTime){
+      const offset=1.75*dir;
+      return vertical?fixedPoint(bx-slope*offset,by-offset):fixedPoint(bx-offset,by-slope*offset);
+    }
+    const offset=vertical?(s.aim.x<8?3:-3):(s.aim.y<5?3:-3);
+    return vertical?{x:s.aim.x+offset,y:s.aim.y}:{x:s.aim.x,y:s.aim.y+offset};
+  }
+  if(boss.type===crabBoss){
+    const side=clawSide(boss,s);
+    const x=8+side*(u<clawFirst?-1:u<clawSecond?1:2.1);
+    return {x,y:8.9,hold:u>=1.25 && u<2.57 && !s.stopped && !s.unlatched,fire:u>=1.14 || !!s.unlatched || voyageArrow==='重鸣',release:u>=clawSecond && !s.stopped &&
+      [a,twinArrow].some(f=>f && clawsAligned(f,recallRadius()))};
+  }
+  if(boss.type===craneBoss){
+    const seat=craneSeat(boss,s);
+    const cut=!s.drop && u>=1.25 && u<craneRelease && Math.abs(rigPart('hook').x-seat)<.93;
+    const release=cut && [a,twinArrow].some(f=>f && ['out','wait'].includes(f.state) &&
+      dist(f,rigPart('hook'))>recallRadius() && mirrorGuideHits(rigPart('hook'),[f,p],recallRadius(),f));
+    const leave=u>=craneLock && !s.drop || u>=4.65 && u<5.8;
+    return {x:leave?seat+(seat>8?-3:3):seat,y:8.35,hold:cut && u<craneLock,release};
+  }
+  if(boss.type===tugBoss){
+    return {x:rigX(u<tugLock || u>4.4 && u<5.1?5:11),y:8.4};
+  }
+  if(boss.type===conductorBoss){
+    const beat=conductorScore(boss,u),horn=rigPart(beat.horn);
+    const marked=[a,twinArrow].some(f=>f && f.hornBeat===s.start+beat.offset && ['wait','out'].includes(f.state));
+    return {x:beat.age<1.1?horn.x:16-horn.x,y:8.3,hold:marked && beat.age<beat.open,release:marked && beat.age>=beat.open};
+  }
+}
+function followBossTrial(plan){
+  input('a',p.x>plan.x+.05);input('d',p.x<plan.x-.05);input('w',p.y>plan.y+.05);input('s',p.y<plan.y-.05);
+}
+function flyInteractiveTrial(){
+  for(let step=0;step<240*110 && phase==='play';step++){
+    const plan=bossTrialInput();followBossTrial(plan);
+    if(arrowsHome() && plan.fire!==false)input(' ',true);
+    if(plan.release || (!plan.hold && (volleyState()==='wait' || a.hops>=4)))input(' ',false);
+    tick(simulationStep);
+  }
+}
+
 function runBossPacing(){
   const mixed=mixedTimingBuild,report=strongTimingBuild;
   const dock=timingCards('跃频、超频、永鸣、回旋、长链、穿甲尖、加速箭');
@@ -20,7 +71,7 @@ function runBossPacing(){
   const dockBuilds=[timingCards('跃频、标频、择新、扩幅、穿甲尖、加速箭、返刃'),withoutSplit(dock),dock];
   const coreBuilds=[mixed,withoutSplit(report),report];
   const ranges=[[40,50],[45,55],[50,60],[65,80]],builds=[outerBuilds,dockBuilds,coreBuilds,coreBuilds];
-  const rows=['静默 0 · 八种子中位数（秒） · 同一首领的新旧规则使用同一组牌和操作',
+  const rows=['静默 0 · 八种子中位数（秒） · 新五场另测主动反制，保留规则 13 固定走位基线',
     '首领 / 常规 / 近成型 / 成型 / 原成型 / 常规目标'];
   const failures=[];
   for(const [area,plan] of sectorPlans.entries()){
@@ -29,16 +80,19 @@ function runBossPacing(){
       const seeds=[];
       for(let s=0;seeds.length<8;s++)if(drawBossRoster(s)[area]===room)seeds.push(s);
       const times=[];
-      const cases=[[2,builds[area][2]],...builds[area].map(b=>[currentBossRules,b])];
+        const changed=!!interactionHint(room);
+        const cases=[[2,builds[area][2]],...builds[area].map(b=>[changed?13:currentBossRules,b])];
       // Retain the historical speed check on an actual pre-rebalance voyage.
       if(area===0)cases.push([10,outerBuilds[2]]);
       if(room===3 || room===28)cases.push([room===3?10:11,outerBuilds[0]]);
+        if(changed)for(const build of builds[area])cases.push([currentBossRules,build]);
       for(const [rules,build] of cases){
         const samples=[];
         for(const seed of seeds){
           boardTimingTrial(seed,null,build,rules,area);
           if(n!==room)throw Error('首领舱门失配 '+seed);
-          if(boss.type===tideBoss)flyTideTrial('遇线');
+            if(changed && rules>=14)flyInteractiveTrial();
+            else if(boss.type===tideBoss)flyTideTrial('遇线');
           else if(n===regentRoom)flyMirrorBattle();
           else if(n===3 || n===carrierRoom)flyPerimeterTrial();
           else flyDockBattle();
@@ -48,7 +102,7 @@ function runBossPacing(){
         samples.sort((a,b)=>a-b);
         times.push(samples.length===seeds.length?(samples[3]+samples[4])/2:NaN);
       }
-      const [previous,regular,near,strong,legacyStrong,legacyRegular]=times;
+        const [previous,regular,near,strong,legacyStrong,legacyRegular]=changed?times.slice(0,-3):times;
       const [lo,hi]=room===3 || room===28?[30,45]:ranges[area];
       if(!(regular>=lo && regular<=hi))failures.push(bossTitle(room)+' 常规时长超出目标');
       if(Math.abs((legacyStrong??strong)-previous)>1)failures.push(bossTitle(room)+' 成型用时偏离原成绩超过 1 秒');
@@ -59,7 +113,15 @@ function runBossPacing(){
       if(area===0 && !(strong>=6 && strong<=15 && strong>=legacyStrong-1 && strong<regular*.5))
         failures.push(bossTitle(room)+' 外环成型仍应明显快于常规，同时保留首轮交锋');
       if(!(strong<near && near<regular))failures.push(bossTitle(room)+' 的近成型用时没有落在两档之间');
-      rows.push([bossTitle(room),regular.toFixed(2),near.toFixed(2),strong.toFixed(2),previous.toFixed(2),lo+'–'+hi].join(' / '));
+        rows.push([bossTitle(room)+(changed?' · 规则 13':''),regular.toFixed(2),near.toFixed(2),strong.toFixed(2),previous.toFixed(2),lo+'–'+hi].join(' / '));
+        if(changed){
+          const [counter,mid,full]=times.slice(-3);
+          // Deliberate disarms and weight drops can skip several complete salvos.
+          const minimum=room===27?30:room===29?20:lo;
+          if(!(counter>=minimum && counter<=hi && full>=6 && full<=15 && full<mid && mid<counter))
+            failures.push(bossTitle(room)+' 反制路线需保留交锋和三档构筑差距');
+          rows.push([bossTitle(room)+' · 主动反制',counter.toFixed(2),mid.toFixed(2),full.toFixed(2),strong.toFixed(2),minimum+'–'+hi].join(' / '));
+        }
     }
   }
 
@@ -107,16 +169,22 @@ function runBossPacing(){
   return rows.join('\n');
 }
 
-// Lower cadence than the immediate recast benchmark. Same input policy and
-// ordinary, non-legendary loadouts on both rulesets, including the Dec 14 ram case.
-function flySteadyBoss(){
+// Same low casting cadence and non-legendary loadouts in each comparison.
+// The stationary control ignores all boss cues and never steers.
+function flySteadyBoss(stationary=false){
   let last=-Infinity,home,park,next=0,casts=0;
   for(let step=0;phase==='play' && t<300 && step<240*340;step++){
     const state=volleyState();
     let x,y,fire=true,release=state==='held'||(state==='out' && a.hops>=4);
     if(state==='wait')park??=t;else park=undefined;
     release ||= park!==undefined && t-park>=(has(moduleEffects.hoverBoost) ? .40 : .08);
-    if(boss.type===ramBoss){
+    if(stationary){
+      x=p.x;y=p.y;
+    }else if(bossRulesVersion>=14 && interactivePatterns[boss.type]){
+      const plan=bossTrialInput();
+      x=plan.x;y=plan.y;fire=plan.fire!==false;
+      release=plan.release || (!plan.hold && release);
+    }else if(boss.type===ramBoss){
       const s=boss.rig,u=t-s.start,b=fixedPoint(s.round%2?13:3,8.35),o=s.origin;
       x=u<ramLockTime?o.x+.55*(b.x-o.x):rigX(8);
       y=u<ramLockTime?o.y+.55*(b.y-o.y):4;
@@ -159,16 +227,23 @@ function runSteadyBossPacing(){
     for(const room of [plan.bossRoom,first,first+1]){
       const keys=room===28?[2120259538]:[];
       for(let key=0;keys.length<4;key++)if(drawBossRoster(key)[area]===room)keys.push(key);
-      const replay=(key,rules)=>{
+      const replay=(key,rules,stationary=false)=>{
         boardTimingTrial(key,null,decks[area],rules,area);
         if(n!==room)throw Error('低频对照首领失配 '+key);
-        return flySteadyBoss();
+        return flySteadyBoss(stationary);
       };
       const describe=r=>[r.won?'击破':r.seconds>=300?'超时':'战败',r.seconds.toFixed(2),r.casts,r.hurt,r.moves].join('，');
       const old=replay(keys[0],11);
       const current=keys.map(key=>replay(key,currentBossRules));
       rows.push(bossTitle(room)+' / '+keys[0]+' / '+describe(old)+' → '+describe(current[0]));
       rows.push('  其余种子 · '+keys.slice(1).map((key,j)=>key+' '+describe(current[j+1])).join(' / '));
+      if(interactionHint(room)){
+        const idle=keys.map(key=>replay(key,currentBossRules,true));
+        const wins=list=>list.filter(r=>r.won).length;
+        rows.push('  出生点固定收箭 '+wins(idle)+'/4 · 主动应对 '+wins(current)+'/4');
+        if(wins(idle)===keys.length || current.some(r=>!r.moves))
+          errors.push(bossTitle(room)+' 固定站位仍可稳定通关，或主动打法未能触发机关');
+      }
       for(const [j,now] of current.entries()){
         if(!now.won || now.seconds>[65,85,90,110][area] || now.casts>Math.ceil(now.seconds))
           errors.push(bossTitle(room)+' 低频配装未能按时通关 · '+keys[j]);

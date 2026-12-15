@@ -149,13 +149,13 @@ function renderArchive(entries){
   document.getElementById('story-count').textContent='航站拾遗 · '+known.length+' / '+stories.length;
   for(const [,name,copy] of known)archiveRow(storyHost,name,copy);
   const codex={
-    enemy:labels.slice(0,rigPartType).map((name,i)=>['enemy/'+i,name,enemyNotes[i]??rotationBosses[i-firstRotationType]?.notes[0]]),
+    enemy:labels.slice(0,rigPartType).map((name,i)=>['enemy/'+i,name,enemyNotes[i]??interactionNotes[i]?.[0]??rotationBosses[i-firstRotationType]?.notes[0]]),
     module:moduleCatalog.map(c=>['module/'+c.id,c.name,qualityNames[c.quality]+' · '+moduleDescription(c,!journalAtBase)]),
     arrow:Object.entries(arrowTypes).map(([name,a])=>{
       const forms=arrowForms[name].filter((f,i)=>i && knowsArrowForm(name,i)).map(f=>f.name);
       return ['arrow/'+name,name+'箭',a.description+(forms.length?' 已开放形态为'+forms.join('、')+'。':'')+' '+masteryLabel(name,true)];
     }),
-    phase:phaseNotes.flatMap((notes,s)=>notes.map((note,i)=>['phase/'+s+'/'+(i+1),sectorPlans[s].bossName+' · 第 '+(i+1)+' 阶段',note])).concat(rotationBosses.flatMap((spec,j)=>spec.notes.map((note,i)=>['boss-phase/'+(firstRotationType+j)+'/'+(i+1),spec.name+' · 第 '+(i+1)+' 阶段',note])))
+    phase:phaseNotes.flatMap((notes,s)=>notes.map((note,i)=>['phase/'+s+'/'+(i+1),sectorPlans[s].bossName+' · 第 '+(i+1)+' 阶段',note])).concat(rotationBosses.flatMap((spec,j)=>(interactionNotes[firstRotationType+j]??spec.notes).map((note,i)=>['boss-phase/'+(firstRotationType+j)+'/'+(i+1),spec.name+' · 第 '+(i+1)+' 阶段',note])))
   };
   const select=document.getElementById('codex-kind'),list=document.getElementById('archive-codex');
   const filters=createModuleFilters(list,()=>select.onchange());

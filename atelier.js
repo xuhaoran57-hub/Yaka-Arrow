@@ -385,12 +385,14 @@ function drawChainGuides(target,arrow=a) {
     const points=wall?mirrorRecallPreview(arrow):[arrow,p];
     const sweep=arrow.state==='back'?arrow.returnRadius:recallRadius();
     const counterflow=bossRulesVersion>=2 && tideRecallAligned(arrow,sweep);
+    const unload=bossRulesVersion>=14 && boss?.type===crabBoss && clawsAligned(arrow,sweep);
     ctx.beginPath();ctx.moveTo(arrow.x,arrow.y);for(const point of points.slice(1))ctx.lineTo(point.x,point.y);
     if((voyageArrow==='重鸣' || has(moduleEffects.wideTrack)) && !has(18)){
       ctx.save();ctx.setLineDash([]);ctx.lineJoin='round';ctx.lineWidth=2*sweep;ctx.strokeStyle='#ffcf7c16';ctx.stroke();ctx.restore();
     }
-    if(counterflow){ctx.setLineDash([]);ctx.lineWidth=3/pixelsPerUnit;}
-    ctx.strokeStyle=counterflow?'#ffe385':arrow===twinArrow?'#91efdfad':'#ffa59288';ctx.stroke();
+    if(counterflow || unload){ctx.setLineDash([]);ctx.lineWidth=3/pixelsPerUnit;}
+    ctx.strokeStyle=counterflow || unload?'#ffe385':arrow===twinArrow?'#91efdfad':'#ffa59288';ctx.stroke();
+    if(unload)caption('松手卸钳',boss.x,boss.y-.98,.26,'#fff0ad',14);
     if(counterflow){
       caption('松手反潮',rigPart('lens').x,2.95,.26,'#fff0ad',14);
       recordReplayCue('反潮');
@@ -520,6 +522,7 @@ function paintCombat(effectTime) {
     }
   }
   for(const e of es){
+    if(e.rig?.transit)continue;
     if(e.hp<=0){
       if(e.elite && Number.isFinite(e.defeatedAt))drawEliteCrest(e,enemySize(e)*.41,effectTime-e.defeatedAt);
       if(e===boss && phase==='end' && p.hp>0 && bossRulesVersion>=7 && preferences.effects===2 && !reducedMotion.matches){

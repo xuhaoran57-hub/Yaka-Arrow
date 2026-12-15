@@ -38,6 +38,7 @@ function validBossRoster(rooms,voyageSeed){
 }
 function bossTitle(room){return rotationRoom(room)?.name??sectorPlans.find(plan=>plan.bossRoom===room)?.bossName;}
 function bossOpening(room){
+  if(bossRulesVersion>=14 && interactionHint(room))return interactionHint(room);
   if(room===firstRotationRoom+tideBoss-firstRotationType)return '箭过透镜后横移，金线穿过球心就松手。';
   return rotationRoom(room)?.notes[0]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[0]??'';
 }
@@ -47,6 +48,7 @@ function practiceFocus(room,phase,metrics){
   return '第 '+phase+' 阶段 · '+(metrics?.fatalHit??bossTitle(room))+'　'+avoid+tactic;
 }
 function bossHint(room,phase=1){
+  if(bossRulesVersion>=14 && interactionHint(room,phase))return interactionHint(room,phase);
   const hint=rotationRoom(room)?.notes[phase-1]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[phase-1]??'';
   if(bossRulesVersion>=12 && room===firstRotationRoom+ramBoss-firstRotationType)
     return hint+' 撞墩扣 '+ramImpactDamage+' 血，飞轮外露 2 秒，趁机追击。';
@@ -74,11 +76,15 @@ function setupRotationBoss(room){
   newBossCycle(e,e.spawn);
 }
 function newBossCycle(e,start,phaseChange=false){
+  const last=e.rig;
   const round=phaseChange?0:(e.rig?.round??-1)+1;
   const onPlate=e.rig?.onPlate;
   e.rig={start,round};
   if(e.type===trainBoss)e.rig.onPlate=onPlate??(dist(p,railPlate)<.65);
-  if(e.type===ramBoss)e.rig.origin={x:e.x,y:e.y};
+  if(e.type===ramBoss){
+    if(bossRulesVersion>=14)resetCrossing(e,e.rig,last);
+    else e.rig.origin={x:e.x,y:e.y};
+  }
 }
 function bossCue(e,msg){fx.push({x:e.x,y:e.y-.55,msg,end:t+.8});}
 function rewardBossMove(e,message,damage=0){
@@ -116,6 +122,9 @@ function damageThroughHull(e,amount,kind,arrow){
   if(bossRulesVersion<3 || !bossRoster || !e.boss || !armor || (e.type===6 && e.breach>t) || (isFinalCore(e) && e.phase===3) ||
     kind==='mechanism' || kind==='reflected')return amount;
   const stress=a.hullStress??0;
+  if(bossRulesVersion>=14 && e.type===crabBoss && e.breach>t && e.rig.cellReady){
+    e.rig.cellReady=false;return amount;
+  }
   const charge=Math.max(0,(arrow.energy??0)-3);
   const ram=bossRulesVersion>=12 && e.type===ramBoss;
   const resistance=armor.strength-(ram?1:0)-(e.breach>t?(ram?3:2):0)-.5*charge;
@@ -136,7 +145,8 @@ function damageThroughHull(e,amount,kind,arrow){
   // multiplying their own damage. Later sectors retain the full build payoff.
   const multiplier=bossRulesVersion>=11 && sector===0 && kind==='split'?1:armor.pierce??6.5;
   const start=hullWearStart(e);
-  const chip=t>start?armor.chip+(1-armor.chip)*ramp(t,start,start+12):armor.chip;
+  const minimum=bossRulesVersion>=14 && ram && e.breach>t?.52:armor.chip;
+  const chip=t>start?minimum+(1-minimum)*ramp(t,start,start+12):minimum;
   return amount*chip+piercing*(multiplier-chip)+weakPoint;
 }
 function crossesTime(age,dt,at){return age>=at && age-dt<at;}
@@ -161,6 +171,7 @@ const ramLockTime=.95,ramDashTime=1.62,ramDashDuration=1.6;
 function ramChargeCommitted(e,clock,rules){
   if(!rules || e.type!==ramBoss || e.phase!==1 || !e.rig?.aim || e.rig.stall)return false;
   const age=clock-e.rig.start;
+  if(rules>=14)return !!e.rig.exit && !!e.rig.origin && age>=ramLockTime && age<=ramDashTime+dist(e.rig.origin,e.rig.exit)/9+simulationStep;
   return age>=ramLockTime && age<=ramDashTime+ramDashDuration+simulationStep;
 }
 function stepRailRam(e,s,u,dt){
@@ -331,11 +342,16 @@ function stepSwitchTrain(e,s,u,dt){
   if(clock>=9.2)newBossCycle(e,t);
 }
 function singingHorn(e,u){
+  if(bossRulesVersion>=14)return conductorScore(e,u).horn;
   const second=e.phase===3 && u>=3.3;
   const right=(e.phase>=2 && e.rig.round%2===1)!==second;
   return right?'rightHorn':'leftHorn';
 }
-function musicBeat(e){const u=t-e.rig.start;return e.phase===3 && u>=3.3?u-3.3:u;}
+function musicBeat(e){
+  const u=t-e.rig.start;
+  if(bossRulesVersion>=14)return conductorScore(e,u).age;
+  return e.phase===3 && u>=3.3?u-3.3:u;
+}
 function stepFinalConductor(e,s,u,dt){
   const phrases=e.phase===3?2:1;
   for(let i=0;i<phrases;i++){
@@ -355,30 +371,50 @@ const bossPatterns=[stepGateCrab,stepRailRam,stepCargoCrane,stepTwinTug,stepEcho
 function stepRotationBoss(e,dt){
   if(t<e.spawn || e.shieldUntil>t)return;
   const s=e.rig,u=t-s.start;
-  bossPatterns[e.type-firstRotationType](e,s,u,dt);
+  const pattern=bossRulesVersion>=14?interactivePatterns[e.type]:null;
+  (pattern??bossPatterns[e.type-firstRotationType])(e,s,u,dt);
+  if(pattern && e.type===ramBoss && (e.rig.transit || e.rig.stall)){e.charge=false;return;}
   if(e.hp<=0 || e.rig!==s)return;
-  if(silenceLevel>=8 && s.round%4===3 && crossesTime(u,dt,.3)){e.action='回声齐射';e.charge=true;e.interruptible=true;e.until=t+1;}
+  const echoAt=pattern && e.type===ramBoss?ramDashTime:.3;
+  if(silenceLevel>=8 && s.round%4===3 && crossesTime(u,dt,echoAt)){e.action='回声齐射';e.charge=true;e.interruptible=true;e.until=t+1;}
   if(e.charge && t>=e.until){e.echoFiredAt=t;aimedVolley(e,5,.3,4.5);e.charge=false;}
 }
 function changeRotationPhase(e){
+  const old=e.rig,parked={x:e.x,y:e.y};
+  const carry=bossRulesVersion>=14 && interactivePatterns[e.type]?Math.max(0,(e.breach??0)-t):0;
   const flywheelTime=bossRulesVersion && e.type===ramBoss?Math.max(0,(e.breach??0)-t):0;
   delete e.nextPath;delete e.replay;delete e.breach;
   for(const f of [a,twinArrow])if(f){delete f.mirrorTrace;delete f.lensCycle;delete f.hornBeat;delete f.clawMask;}
   for(const [slot,x,y] of rotationActor(e).parts){
+    if(carry && e.type===crabBoss && slot==='lamp')continue;
     const part=positionPart(slot,x,y,slot!=='coupler' && (slot!=='wagon'||e.phase>=2));
     delete part.defeatedAt;part.knot=0;
   }
   newBossCycle(e,e.shieldUntil,true);
   if(flywheelTime)e.breach=e.shieldUntil+flywheelTime;
+  if(carry){
+    e.breach=e.shieldUntil+carry;
+    if(e.type===crabBoss){
+      e.rig.unlatched=true;e.rig.cellReady=old.cellReady;
+      rigPart('farClaw').hp=rigPart('nearClaw').hp=0;
+    }
+    if(e.type===ramBoss){
+      Object.assign(e,parked);
+      e.rig={...old,start:e.shieldUntil,stall:e.breach,transit:false,round:0};
+    }
+  }
 }
 function bossOutboundContact(e,arrow){
+  if(bossRulesVersion>=14 && boss?.type===conductorBoss && !(boss.shieldUntil>t))return touchHorn(boss,e.part,arrow);
   if(boss?.type===conductorBoss && !(boss.shieldUntil>t) && !boss.rig.answered && e.part===singingHorn(boss,t-boss.rig.start)){
     const u=musicBeat(boss);
     if(u>=0 && u<3.15)arrow.hornBeat=boss.rig.start+(boss.phase===3 && t-boss.rig.start>=3.3?3.3:0);
   }
 }
 function answerBossBeat(flights){
-  if(boss?.type!==conductorBoss || boss.shieldUntil>t || boss.rig.answered)return;
+  if(boss?.type!==conductorBoss || boss.shieldUntil>t)return;
+  if(bossRulesVersion>=14)return answerPhrase(boss,flights);
+  if(boss.rig.answered)return;
   const u=musicBeat(boss),stamp=boss.rig.start+(boss.phase===3 && t-boss.rig.start>=3.3?3.3:0);
   if(u>=2.15 && u<3.15 && flights.some(f=>f.hornBeat===stamp)){
     boss.rig.answered=true;boss.breach=t+2;rewardBossMove(boss,'回送 · 音浪取消',5);
@@ -387,6 +423,10 @@ function answerBossBeat(flights){
 function bossReturnContact(e,arrow){
   const b=boss;if(!rotationActor(b) || b.shieldUntil>t || b.hp<=0)return;
   const s=b.rig,u=t-s.start;
+  if(bossRulesVersion>=14){
+    if(b.type===crabBoss && ['farClaw','nearClaw'].includes(e.part))return stopTrackingClaw(b,s,e,arrow,u);
+    if(b.type===craneBoss && e.part==='hook')return cutCrane(b,s,e,u);
+  }
   if(b.type===crabBoss && ['farClaw','nearClaw'].includes(e.part) && u>=.8 && u<4.45){
     const bit=e.part==='farClaw'?1:2;s.stopped=(s.stopped??0)|bit;
     if(a.clawCycle!==s.start){a.clawCycle=s.start;a.clawMask=0;}
@@ -434,6 +474,26 @@ function validRotationBattle(data,battle){
   if(foes.some(f=>f!==e && f.type!==rigPartType && (f.type!==0 || !(f.silenceWing || type===craneBoss || type===tugBoss))))return false;
   const s=e.rig;
   if(type===ramBoss && (!point(s.origin) || (s.aim!==undefined && !point(s.aim))))return false;
+  if(data.bossRulesVersion>=14 && interactivePatterns[type]){
+    if(![s.aim,s.first,s.second,s.muzzle,s.shell,s.bridge].every(v=>v===undefined || point(v)) ||
+       ![s.unlatched,s.cellReady,s.bitPlayer,s.followUp,s.backfire,s.encore,s.early].every(v=>v===undefined || typeof v==='boolean'))return false;
+    if(type===ramBoss){
+      const post=id=>id===0 || id===1;
+      if(!point(s.aim) || !point(s.exit) || ![0,1,2,3].includes(s.edge) ||
+         !(s.cooling===null || post(s.cooling)) || !(s.buffer===null || post(s.buffer)) ||
+         (s.hitPost!==undefined && (!post(s.hitPost) || s.buffer!==s.hitPost || !s.stall)) ||
+         typeof s.transit!=='boolean' || s.transit!==(!s.stall && data.time-s.start<ramDashTime) ||
+         dist(s.origin,s.exit)<9.99)return false;
+    }else if(s.transit!==undefined)return false;
+    if(type===crabBoss && (s.second && !s.first || s.cellReady && !s.unlatched))return false;
+    if(type===craneBoss && s.drop && typeof s.drop.cut!=='boolean')return false;
+    if(type===tugBoss && ((s.aim && !s.muzzle) || (s.shell && !s.aim) ||
+       foes.some(f=>f.snared!==undefined && (!f.tugBee || !time(f.snared)))))return false;
+    for(const arrow of [battle.arrow,battle.twinArrow]){
+      if(arrow && ((arrow.hornBeat!==undefined && (type!==conductorBoss || !time(arrow.hornBeat))) ||
+         (arrow.clawMask!==undefined && (type!==crabBoss || ![1,2,3].includes(arrow.clawMask) || !time(arrow.clawCycle)))))return false;
+    }
+  }
   if(s.drop!==undefined && (type!==craneBoss || !point(s.drop) || !time(s.drop.at)))return false;
   if(s.divert!=null && (type!==trainBoss || !['engine','wagon'].includes(s.divert)))return false;
   if([s.powerCut,s.stall,e.shieldUntil].some(v=>v!==undefined && !time(v)))return false;

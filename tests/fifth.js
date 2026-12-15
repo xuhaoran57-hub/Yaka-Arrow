@@ -198,7 +198,8 @@ function runRushTrials(){
       const times=[];
       for(const [index,room] of rooms.entries()){
         if(n!==room || phase!=='play')throw Error('连战房间错位 '+room);
-        if(boss.type===tideBoss)flyTideTrial('遇线');
+        if(bossRulesVersion>=14 && interactivePatterns[boss.type])flyInteractiveTrial();
+        else if(boss.type===tideBoss)flyTideTrial('遇线');
         else if(n===regentRoom)flyMirrorBattle();
         else if(n===3 || n===carrierRoom)flyPerimeterTrial();
         else if(rotation && arrow==='静默' && (index===0 || index===3))flyCloseSilent();
