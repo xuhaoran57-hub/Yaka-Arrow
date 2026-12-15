@@ -38,7 +38,7 @@ function rewardMagnitude(card){
   return caption+'加成 +'+level(card.id)*amount+unit+' → +'+(level(card.id)+1)*amount+unit;
 }
 function drawRewardDemo(canvas,card,progress){
-  const g=canvas.getContext('2d'),kind=rewardDemos[card.id][0];
+  const g=canvas.getContext('2d'),kind=card.refit?null:rewardDemos[card.id][0];
   const mint='#89f0d7',gold='#ffcf70',rose='#f59ab9',dim='#5e647d';
   const player=[10,23],near=[42,17],middle=kind==='pierce'?[74,11]:[72,9],far=[104,19];
   function line(a,b,color,width=1){
@@ -57,6 +57,56 @@ function drawRewardDemo(canvas,card,progress){
   g.fillStyle='#171729';g.fillRect(0,0,116,32);
   line([5,27],[111,27],'#39384f');
   const q=Math.min(1,progress/.85);
+  if(card.refit){
+    const id=card.refit,ink=refitArt[id][0],base=[10,16],low=[71,24],up=[71,8],target=[90,16];
+    const step=(from,to)=>Math.min(1,Math.max(0,(q-from)/(to-from)));
+    const flash=(pt,at)=>{if(q>=at){const r=step(at,at+.22);ring(pt,2+r*7,ink);dot(pt,4,'#fff9d9');}};
+    dot(base,6,mint);
+    if(id==='fork'){
+      const route=[base,[30,22],[46,10],[65,19],[84,11]];
+      for(const pt of [...route.slice(1),[57,24],[106,6],[104,23]])dot(pt,5,rose);
+      trace(route,step(0,.72),ink,1.5);
+      if(q>.36)trace([route[2],[57,24]],step(.36,.59),gold);
+      if(q>.72)for(const pt of [[106,6],[104,23]])trace([route[4],pt],step(.72,.96),gold);
+      flash([57,24],.59);
+    }else if(id==='relay'){
+      const seals=[[40,17],[62,9],[82,20],[104,11]];
+      for(const [i,pt] of seals.entries()){
+        const at=.42+i*.14;
+        dot(pt,5,rose);
+        if(q>i*.07)ring(pt,5,ink);
+        if(i && q>at-.14)trace([seals[i-1],pt],step(at-.14,at),gold,2);
+        flash(pt,at);
+      }
+      trace([base,seals[0]],step(0,.42),mint);
+    }else if(id==='trace'){
+      trace([base,target],step(0,.32),dim);
+      dot([65,16],6,rose);dot([38,16],5,rose);
+      if(q>.32){
+        trace([target,base],step(.32,.84),ink,2);
+        const bullet=[75,26-step(.32,.67)*10];
+        if(q<.67)dot(bullet,4,rose);else flash([75,16],.67);
+        flash([65,16],.49);flash([38,16],.71);
+      }
+    }else if(id==='counter'){
+      for(const pt of [up,low,target])dot(pt,5,rose);
+      if(q<.5){line(target,base,rose);ring(target,7-q*5,rose);}
+      trace([base,target],step(.15,.5),ink,2);
+      if(q>=.5){ring(target,3+step(.5,.81)*22,ink);flash(up,.73);flash(low,.73);}
+    }else if(id==='twins'){
+      const u=step(0,.52)-step(.62,.98);
+      const first=between(base,[103,5],u),second=between(base,[103,26],u);
+      for(const pt of [[44,16],[77,10],[78,21]])dot(pt,4,rose);
+      line(first,second,ink,2);
+      trace([base,first],1,gold);trace([base,second],1,mint);
+      if(q>.62)flash([44,16],.8);
+    }else{
+      for(let i=0;i<3;i++)dot([42+i*15,9],7,q>(i+1)*.22?ink:dim);
+      dot(target,6,rose);trace([base,[73,19],base],(q%.22)/.22,mint);
+      if(q>.66){trace([base,target],step(.66,.9),ink,3);flash(target,.9);ring(base,8,ink);}
+    }
+    return;
+  }
   if(card.id===0){
     const path=[player,[33,16],[54,8],[77,20],[104,10]];
     dot(player,6,mint);for(const enemy of path.slice(1))dot(enemy,5,rose);
@@ -117,6 +167,35 @@ function drawRewardDemo(canvas,card,progress){
 }
 
 let stopCardDemo=null;
+// One animation clock per panel. These diagrams are independent of combat,
+// input state and the voyage RNG, including in reduced-motion mode.
+function previewRefits(group,ids){
+  stopCardDemo?.();
+  const scenes=[];
+  const buttons=[...group.querySelectorAll('button')];
+  for(const [i,button] of buttons.entries()){
+    const id=ids?.[i]??button.dataset.refit;
+    if(!id)continue;
+    const canvas=document.createElement('canvas');
+    canvas.width=116;canvas.height=32;canvas.className='refit-demo';canvas.setAttribute('aria-hidden','true');
+    if(ids)button.prepend(canvas);
+    else button.querySelector('b').after(canvas);
+    scenes.push([canvas,id]);
+  }
+  const still=reducedMotion.matches || !preferences.effects;
+  const start=performance.now();
+  let handle,last=-Infinity;
+  const stop=()=>{cancelAnimationFrame(handle);if(stopCardDemo===stop)stopCardDemo=null;};
+  function render(now){
+    if(!group.isConnected || phase!=='end'){stop();return;}
+    if(now-last>45){
+      for(const [canvas,id] of scenes)drawRewardDemo(canvas,{refit:id},still?.65:((now-start)%2100)/2100);
+      last=now;
+    }
+    if(!still)handle=requestAnimationFrame(render);
+  }
+  stopCardDemo=stop;render(start);
+}
 function attachCardDemo(button,icon,card){
   const canvas=document.createElement('canvas');canvas.width=116;canvas.height=32;canvas.className='card-demo';
   canvas.hidden=true;canvas.setAttribute('aria-hidden','true');icon.after(canvas);

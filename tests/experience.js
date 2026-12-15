@@ -82,7 +82,35 @@ async function runControlLayoutChecks(){
         }
       }
     }
-    return checks+' 项通过 · 小屏、旋转、平板、换边、摇杆大小、透明度、三门避让、委托与连战';
+    // Render the real reward DOM, including the long first-clear unlock list.
+    panel.remove();body.dataset.phase='end';body.dataset.scene='battle';body.dataset.input='touch';
+    newRun(0,undefined,0,true,currentBossRules);passDoor(hallDoors[0]);
+    owned=[3,18];rewardHistory.prepClaimed=true;
+    route=chartRoutes(chart)[0].slice(0,-1);nodeId=route.at(-1);n=currentNode().room??-1;encounter=null;
+    openExits();passDoor(findDoor(chart.boss));
+    for(const e of es)e.hp=0;
+    tick(simulationStep);
+    const prize=instruments.panel.cloneNode(true);
+    prize.classList.add('dialog','metal');doc.querySelector('.console').append(prize);
+    for(const [width,height] of [[568,320],[640,320],[812,375],[1024,768]]){
+      frame.width=width;frame.height=height;void frame.offsetWidth;
+      const buttons=[...prize.querySelectorAll('button')],bounds=rect(prize);
+      check(buttons.length===4 && buttons.slice(0,3).every(b=>b.dataset.refit && rect(b).top===rect(buttons[0]).top),
+        '横屏三项改装并排 '+width);
+      check(bounds.left>=0 && bounds.right<=width+1 && bounds.top>=0 && bounds.bottom<=height-44 &&
+        prize.scrollWidth<=prize.clientWidth+1,'改装面板与底部操作区分离 '+width);
+      check(buttons.every((b,i)=>rect(b).height>=36 && rect(b).bottom<=bounds.bottom &&
+        b.scrollWidth<=b.clientWidth+1 && buttons.slice(0,i).every(other=>apart(rect(b),rect(other)))),
+        '改装与跳过按钮可见且不重叠 '+width);
+      const guide=prize.querySelector('.refit-guide'),toggle=guide.querySelector('summary');
+      check(rect(toggle).height>=36 && apart(rect(toggle),rect(buttons[0])),'改装详情可单独触摸 '+width);
+      toggle.click();
+      prize.scrollTop=prize.scrollHeight;
+      check(guide.open && prize.scrollWidth<=prize.clientWidth+1 && rect(buttons.at(-1)).top>=rect(prize).top &&
+        rect(buttons.at(-1)).bottom<=rect(prize).bottom+1,'展开后可滑到跳过且无横向溢出 '+width);
+      toggle.click();prize.scrollTop=0;
+    }
+    return checks+' 项通过 · 小屏、旋转、平板、换边、摇杆大小、透明度、三门避让、委托、连战与外环改装';
   }finally{frame.remove();}
 }
 

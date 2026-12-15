@@ -20,6 +20,80 @@ const example={format:'whistle-arrow-random-v2',playerId:'A',build:'2026-12-12.4
   runs:[{id:'a',build:'2026-12-11.5',bossRulesVersion:4,startedAt:instant-1000,endedAt:instant,won:false,
     recalls:{active:1,passive:1,system:0}}]};
 
+test('外环免费改装按航次去重，分开记录提前购买、跳过再买、未选择和不完整观察',t=>{
+  const build='2026-12-15.1',name='标记连爆';
+  const base={sector:'外环',layer:6,hp:4,chosen:0,purchases:[],after:null};
+  const boss={...base,options:[{kind:'首领',threat:null}],battle:{won:true,hurt:0,seconds:40,reward:''}};
+  const panel=choice=>({...boss,freeRefit:{offered:[name,'连贯接箭'],choice}});
+  const shop={...base,options:[{kind:'商店',threat:null}],battle:null,
+    purchases:[{source:'商店',kind:'改装·连跳分裂',amount:4,balance:2}]};
+  const fight=first=>({...base,sector:'船坞',options:[{kind:'战斗',threat:null}],battle:{
+    won:true,hurt:0,seconds:8.5,reward:'',refitUses:first===null?0:2,
+    refitStats:{first,damage:first===null?0:3,blocks:0,marks:first===null?0:1}}});
+  const run=(id,doors,refit)=>({...example.runs[0],id,build,bossRulesVersion:12,doors,refit,doorsPartial:false,
+    launchedAt:instant-500,endedAt:null,won:null});
+  const data={...example,build,visits:[{build,day:example.exportDay}],runs:[
+    run('free',[panel(name),fight(null),fight(2.25)],name),run('incomplete',[panel(name),fight(null)],name),
+    run('early',[shop,boss],'连跳分裂'),run('later',[panel('跳过'),shop],'连跳分裂'),
+    run('pending',[panel(null)]),run('animation',[boss]),run('unused',[panel(name),fight(null),fight(null)],name)
+  ]};
+  const report=sampleReport(t,[data,data])();
+  for(const text of ['免费改装展示 5/6','提前购买 1 趟','免费改装领取 3/5','跳过 1 趟 · 未选择 1 趟',
+    '免费改装首战触发 0/3','免费改装前两战触发 1/2','战斗用时中位 10.75 秒','标记连爆 · 展示后被选 3/5',
+    '标记连爆 购入 0 趟 · 已结算 5 战 · 触发 2 次 · 免费 3 趟','直伤 3 · 消弹 0 · 传印 1','连跳分裂 购入 2 趟'])
+    assert.ok(report.includes(text),text+'\n'+report);
+  const html=require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]);
+  assert.match(html,/<span>免费改装领取<\/span><b>60.0%/);
+  assert.match(html,/航程改装明细/);
+  const reject=(doors,refit=name)=>assert.throws(()=>parseSample({...data,runs:[run('bad',doors,refit)]}),/格式/);
+  reject([panel('回程留痕')]);reject([panel(name),panel(name)]);reject([shop,panel(name)]);
+  reject([panel(name)],'连贯接箭');reject([panel(name),fight(9)]);
+  reject([{...boss,freeRefit:{offered:[name,name],choice:name}}]);
+  for(const patch of [{damage:-1},{marks:3},{blocks:2},{first:null},{first:-1}]){
+    const f=fight(1);Object.assign(f.battle.refitStats,patch);reject([panel(name),f]);
+  }
+  const core=(id,rank,partial=false)=>{
+    const d={...fight(1.25),sector:'内核'};
+    d.battle.refitStats.rank=rank;
+    const last=structuredClone(d);last.battle.refitStats.rank=3;
+    return {...run(id,[panel(name),d,last],name),bossRulesVersion:13,build:'2026-12-15.2',doorsPartial:partial};
+  };
+  const current={...data,build:'2026-12-15.2',runs:[core('a',1),core('b',2),core('c',3),core('d',3,true)]};
+  const output=sampleReport(t,[current])();
+  assert.match(output,/内核首战已强化 2\/3/);assert.match(output,/内核首战已觉醒 1\/3/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build:current.build,report:output}]),/内核首战已觉醒/);
+});
+
+test('改装实际收益、商店转化与成长时点分开统计，排除旧战和不完整航线',t=>{
+  const build='2026-12-15.3',refit='连贯接箭';
+  const base={sector:'外环',layer:1,hp:4,chosen:0,purchases:[],after:null};
+  const shop={...base,options:[{kind:'商店',threat:null}],battle:null,formed:['rhythm'],
+    refitShelf:{opened:true,affordable:true},refitStages:['install','boost'],
+    purchases:[{source:'商店',kind:'改装·'+refit,amount:4,balance:0}]};
+  const blank={...base,options:[{kind:'战斗',threat:null}],refitStages:['awake'],
+    combat:{active:0,effective:0,sweeps:0,kills:0,damage:0,finals:{rhythm:0}},
+    battle:{won:true,seconds:6,hurt:0,reward:'',refitUses:1,refitStats:{rank:2,first:1,damage:0,blocks:0,marks:0,
+      impact:{effective:0,first:null,total:10,spent:0}}}};
+  const hit={...blank,refitStages:undefined,combat:{...blank.combat,finals:{rhythm:3}},
+    battle:{...blank.battle,refitUses:2,finalHits:{rhythm:3},refitStats:{rank:3,first:1,damage:2,blocks:0,marks:0,
+      impact:{effective:1,first:2,total:15,spent:2}}}};
+  const run={...example.runs[0],build,bossRulesVersion:13,refit,launchedAt:instant-500,doorsPartial:false,doors:[shop,blank,hit]};
+  const old={...blank,refitStages:undefined,battle:{...blank.battle,refitStats:{...blank.battle.refitStats,impact:undefined}}};
+  const sample={...example,build,visits:[{build,day:example.exportDay}],runs:[run,
+    {...run,id:'b',doorsPartial:true,doors:[old]},{...run,id:'c',doors:[old]}]};
+  const result=sampleReport(t,[sample,sample])();
+  for(const label of ['商店改装打开 1/1','商店打开后购买 1/1','改装有效触发 1/3','安装首战产生收益 0/1',
+    '安装后战斗用时中位 8 秒','首次有效终极战斗用时中位 9 秒','首次觉醒 · 1 趟 · 中位舱位 2',
+    '航程中曾强化 1/1','航程中曾觉醒 1/1','改装直伤 2 / 25（8.0%）','满拍强化命中 2/6'])
+    assert.ok(result.includes(label),label+'\n'+result);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report:result}]),/安装首战产生收益/);
+  for(const mutate of [d=>d.battle.refitStats.impact.effective=3,d=>d.battle.refitStats.impact.total=1,
+    d=>d.battle.refitStats.impact.spent=3,d=>d.battle.finalHits.rhythm=7,d=>d.refitStages=['awake']]){
+    const copy=structuredClone(sample);mutate(copy.runs[0].doors[2]);
+    assert.throws(()=>parseSample(copy),/格式/);
+  }
+});
+
 test('按已出航人数和已结束战斗统计，区分提示、实际双穿、流派成型和空触发',t=>{
   const build='2026-12-14.1',counts={any:2,near:0,multi:2};
   const door={sector:'外环',layer:1,hp:6,options:[{kind:'战斗',threat:null}],chosen:0,after:null,
@@ -40,12 +114,12 @@ test('按已出航人数和已结束战斗统计，区分提示、实际双穿�
   for(const text of ['实际出航人数 2/3','到达第 3 局 1/2','有手动收箭 1 人','个人主动收箭率中位 80%',
     '未结算 1 趟','操作明细覆盖 1/4','主动收箭有效命中 2/4','第 3 局起有效命中 2/4',
     '直伤 5.5 · 击破 2 · 双穿加伤 1 次','双穿几何机会 2/5','双穿提示展示 3/5','双穿提示时松手 2/3','提示松手后双穿 1/2',
-    '回声复奏 · 首次成型 2 趟 · 中位舱位 2 · 成型后触发 1/1','累计触发 1 次 · 直伤 4'])assert.ok(result.includes(text),text);
+    '回声复奏 · 已解锁 2 趟 · 中位舱位 2 · 解锁后触发 1/1','累计触发 1 次 · 直伤 4'])assert.ok(result.includes(text),text);
   assert.match(result,/静海贯星 .*造成伤害 0\/1.*累计触发 1 次 · 直伤 0/);
   const incomplete=sampleReport(t,[{...one,runs:[run(1,[start,shop,old]),run(2,[start,shop,door])]}])();
-  assert.match(incomplete,/回声复奏 · 首次成型 2 趟 · 中位舱位 2 · 成型后触发 1\/1/);
+  assert.match(incomplete,/回声复奏 · 已解锁 2 趟 · 中位舱位 2 · 解锁后触发 1\/1/);
   const html=require('../tools/playtest-dashboard.cjs').dashboard([{build,report:result}]);
-  for(const title of ['主动收箭有效命中','双穿提示时松手','终极流派','首次成型 2 趟','操作明细覆盖'])assert.ok(html.includes(title));
+  for(const title of ['主动收箭有效命中','双穿提示时松手','终极流派','已解锁 2 趟','操作明细覆盖'])assert.ok(html.includes(title));
   const reject=d=>assert.throws(()=>parseSample({...one,runs:[run(3,[d])]}),/格式/);
   for(const invalid of [{effective:5},{sweeps:3},{damage:-1},{kills:1.5},{finals:{missing:1}},{finals:{fork:-2}}])
     reject({...door,combat:{...door.combat,...invalid}});

@@ -1,7 +1,10 @@
 // The journal export and optional same-origin upload share the same local records.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-14.2';
+const trialBuild='2026-12-15.3';
+const trialSchema='2026-12-15.3';
+const trialImpactBuild='2026-12-15.3';
+const trialRefitBuild='2026-12-15.1';
 const trialActionBuild='2026-12-14.1';
 const trialBuildOrder=new Intl.Collator('en',{numeric:true});
 function trialBuildAtLeast(build,release){
@@ -214,9 +217,13 @@ function storeTrialRun(won){
       ...(door.shopAffordable!==undefined?{shopAffordable:door.shopAffordable}:{}),
       ...(door.purchases?{purchases:door.purchases.map(({module,...item})=>module===undefined?item:{...item,module:moduleCatalog[module].name})}:{}),
       ...(door.purchasesPartial?{purchasesPartial:true}:{}),
+      ...(door.freeRefit?{freeRefit:door.freeRefit}:{}),
+      ...(door.refitStages?{refitStages:door.refitStages}:{}),
+      ...(door.refitShelf?{refitShelf:door.refitShelf}:{}),
       ...(door.formed?{formed:door.formed}:{}),...(combat?{combat}:{}),
       battle:battle && {won:battle.won,hurt:battle.hurt,seconds:battle.seconds,reward:battle.reward,
-        phase:battle.phase,fatal:battle.fatal,refitUses:battle.refitUses,
+        phase:battle.phase,fatal:battle.fatal,refitUses:battle.refitUses,refitStats:battle.refitStats,
+        ...(battle.finalHits?{finalHits:battle.finalHits}:{}),
         ...(battle.bossMechanic?{bossMechanic:battle.bossMechanic}:{})},
       ...(windows?{recallWindows:windows}:{}),
       after:after && {hp:after.hp,crystals:after.crystals-crystals,echoes:after.echoes-echoes,
@@ -365,7 +372,7 @@ async function connectTrialCollector(){
     const response=await requestTrialCollector(url,{method:'HEAD',cache:'no-store'});
     if(response.status>=500 || response.status===429)throw Error('unavailable');
     if(!identified(response) || sendTrialUpload)return;
-    if(!trialBuildAtLeast(response.headers.get('X-Playtest-Schema'),trialActionBuild)){
+    if(!trialBuildAtLeast(response.headers.get('X-Playtest-Schema'),trialSchema)){
       collectorOutdated=true;showUploadNote();return;
     }
   }catch{

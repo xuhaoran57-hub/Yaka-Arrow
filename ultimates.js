@@ -1,5 +1,6 @@
 // One activation of each equipped finale per encounter. No rolls or frame-driven timers.
 const finaleCards={
+  twins:['双弦扫荡','两箭各命中一次后同时手动召回，沿连线与回程扫荡至多 3 名普通敌人，各造成 2 点。'],
   silent:['静海贯星','持箭 0.75 秒蓄满，直线穿过一敌后对后续首个存活的非首领追加 3 点。'],
   relay:['星印连锁','引爆时传向 3 格内其他带标小怪，每跳追加 2 点，最多两跳，保留标记。'],
   counter:['截频震荡','4 秒内再次打断，对 3 格内最多三名其他小怪各追加 2 点。'],
@@ -8,12 +9,15 @@ const finaleCards={
   fork:['星群分裂','第 5 跳向 4 格内两名其他小怪各分裂 2 点。']
 };
 function finaleReady(id){
-  return bossRulesVersion>=10 && !training && !sparring && !m.finals?.[id] &&
+  return bossRulesVersion>=10 && (id!=='twins' || bossRulesVersion>=13) && !training && !sparring && !m.finals?.[id] &&
     (id==='silent'?voyageArrow==='静默' && has(moduleEffects.silentLine):rewardHistory.refit===id);
 }
 function openFinale(id,at){
   const row=(m.finals??={})[id]={damage:0};
-  fx.push({x:at.x,y:Math.max(1,at.y-1.15),msg:'✦ '+finaleCards[id][0],end:t+.85});
+  const message='✦ '+finaleCards[id][0];
+  const simultaneous=bossRulesVersion>=13 && fx.find(f=>f.refit===id && f.end===t+.64);
+  if(simultaneous)simultaneous.msg=message;
+  else fx.push({x:at.x,y:Math.max(1,at.y-1.15),msg:message,end:t+.85});
   sound.play('link');
   return row;
 }
@@ -28,12 +32,25 @@ function finaleStrike(row,from,target,amount){
   loseEnemyHealth(target,amount);
   if(target.hp>=hp)return;
   row.damage=roundDamage(row.damage+hp-Math.max(0,target.hp));
+  if(m.impact && row.damage>0){
+    const id=Object.keys(m.finals).find(key=>m.finals[key]===row);
+    if(id)m.impact.finalHits[id]??=Number(t.toFixed(2));
+  }
   if(from!==target)recordArrowRay(from.x,from.y,target,'splitRay');
   arrowImpact(target,'echo');
 }
+function twinFinale(){
+  if(!twinArrow || !finaleReady('twins'))return;
+  const targets=finaleTargets(p,20).filter(e=>Math.min(segmentDistance(e,a,twinArrow),
+    segmentDistance(e,a,p),segmentDistance(e,twinArrow,p))<=1).slice(0,refitRank('twins')===3?5:3);
+  if(!targets.length)return;
+  if(!m.refitUsed)flowProc('twins',p);
+  const row=openFinale('twins',p);
+  for(const target of targets)finaleStrike(row,dist(target,a)<dist(target,twinArrow)?a:twinArrow,target,2);
+}
 function forkFinale(source){
   if(!finaleReady('fork'))return;
-  const others=finaleTargets(source,4).slice(0,2);
+  const others=finaleTargets(source,4).slice(0,bossRulesVersion>=13 && refitRank('fork')===3?3:2);
   if(!others.length)return;
   const row=openFinale('fork',source);
   for(const target of others)finaleStrike(row,source,target,2);
@@ -47,7 +64,8 @@ function tickTraceFinale(){
   if(!echo || t<echo.at)return;
   delete row.echo;
   arrowImpact(echo,'detonate');
-  for(const target of finaleTargets(echo,3).slice(0,2))finaleStrike(row,echo,target,2);
+  const power=bossRulesVersion>=13 && refitRank('trace')===3?3:2;
+  for(const target of finaleTargets(echo,3).slice(0,2))finaleStrike(row,echo,target,power);
 }
 function rhythmFinale(enemy){
   const row=m.finals?.rhythm;
@@ -62,13 +80,15 @@ function counterFinale(source){
   if(!targets.length)return;
   const row=openFinale('counter',source);
   arrowImpact(source,'detonate');
-  for(const target of targets)finaleStrike(row,source,target,2);
+  const power=bossRulesVersion>=13 && refitRank('counter')===3?3:2;
+  for(const target of targets)finaleStrike(row,source,target,power);
 }
 // Capture the links before paired-mark and spread can remove or create seals.
 function relayPath(source){
   if(!finaleReady('relay'))return;
   const path=[source];
-  while(path.length<=2){
+  const steps=bossRulesVersion>=13 && refitRank('relay')===3?3:2;
+  while(path.length<=steps){
     const next=finaleTargets(path.at(-1),3).find(e=>e.knot>t && !path.includes(e));
     if(!next)break;
     path.push(next);
@@ -91,7 +111,7 @@ function silentFinale(arrow,enemy){
 }
 function finaleHint(id){
   const card=finaleCards[id];
-  if(!(bossRulesVersion>=10) || !card || training || sparring)return '';
+  if(!(bossRulesVersion>=10) || (id==='twins' && bossRulesVersion<13) || !card || training || sparring)return '';
   return ' 终极 · '+card[0]+'（每舱一次）'+card[1];
 }
 function drawFinaleMeter(){
@@ -101,7 +121,8 @@ function drawFinaleMeter(){
   if(!ready && !charges)return;
   const x=Math.max(.52,Math.min(15.48,p.x)),y=p.y>1.1?p.y-.78:p.y+.78;
   const filled=ready?Math.min(3,Math.floor((t-(m.silentRest??0))*4)):charges;
-  for(let i=0;i<3;i++)mirrorGem(x+(i-1)*.23,y,.085,i<filled?(ready?'#86fdec':'#ffe08d'):'#435776');
+  const size=Math.max(3,filled);
+  for(let i=0;i<size;i++)mirrorGem(x+(i-(size-1)/2)*.23,y,.085,i<filled?(ready?'#86fdec':'#ffe08d'):'#435776');
 }
 function collectFinales(){
   for(const [id,row] of Object.entries(m.finals??{})){
@@ -130,9 +151,11 @@ function validFinaleBattle(data,battle,type,refit){
       !Number.isFinite(silentRest) || silentRest<0 || silentRest>data.time))return false;
   return Object.entries(finals??{}).every(([id,row])=>{
     if(id==='silent'?!silent:id!==refit)return false;
+    if(id==='twins' && (data.bossRulesVersion<13 || type!=='双生'))return false;
     const q=row.echo;
     if(q!==undefined && (id!=='trace' || !q || ![q.x,q.y,q.at].every(Number.isFinite) ||
         Math.abs(q.x)>20 || Math.abs(q.y)>14 || q.at<data.time-1e-8 || q.at>data.time+.3+1e-8))return false;
-    return id==='rhythm'?Number.isInteger(row.charges) && row.charges>=0 && row.charges<=3:row.charges===undefined;
+    const max=id==='rhythm' && data.bossRulesVersion>=13 && growthCards(id,data.owned).length>=3?4:3;
+    return id==='rhythm'?Number.isInteger(row.charges) && row.charges>=0 && row.charges<=max:row.charges===undefined;
   });
 }

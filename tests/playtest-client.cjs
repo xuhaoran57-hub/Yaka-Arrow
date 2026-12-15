@@ -28,7 +28,7 @@ function client({hints=true,twins=false,type='battle',build,url}={}){
     releaseReplayCue:noop,answerBossBeat:noop,sound:{play:noop},recordReplayCue:noop,dial:noop,enemySize:()=>1,caption:noop,
     damage:(enemy,n)=>{enemy.hp-=n;},roundDamage:n=>n,detonateMark:noop,
     earnAchievement:noop,discover:()=>false,fx:[],build});
-  for(const file of ['playtest','trial-transfer','playtest-metrics','arrow-flight','mirror-wall','flight-feedback','ultimates','refits']){
+  for(const file of ['playtest','trial-transfer','playtest-metrics','arrow-flight','mirror-wall','flight-feedback','ultimates','refits','refit-growth']){
     vm.runInContext(source(file),e,{filename:file+'.js'});
   }
   vm.runInContext([
@@ -79,11 +79,46 @@ test('双穿提示按实际绘制和松手计数，双生命中、跨存档与�
   assert.equal(client({build:'2026-12-13.6'}).measureTrialCombat(),undefined);
 });
 
+test('改装首触发时间按战斗时钟记录，追加触发不覆盖，贡献只在结算后写入',()=>{
+  const e=client();
+  e.bossRulesVersion=12;e.rewardHistory.refit='trace';e.t=1.234;
+  assert.equal(e.triggerRefit('trace',e.p),true);
+  e.t=3.4;assert.equal(e.triggerRefit('trace',e.p),false);
+  e.m.advancedUses=1;e.m.refitBlocks=1;e.m.refitDamage=2.75;
+  e.storeTrialRun();
+  assert.equal(e.randomTrialSample().runs[0].doors[0].battle,null);
+  e.recordTrialBattle(true,null);e.storeTrialRun(true);
+  const b=parseSample(structuredClone(e.randomTrialSample()))[0].runs[0].doors[0].battle;
+  assert.equal(b.refitUses,2);
+  assert.deepEqual(b.refitStats,{first:1.23,blocks:1,damage:2.75,marks:0});
+});
+
+test('规则 13 按不同模块计成长，保留多次消弹，拒绝伪造的进度与触发次数',()=>{
+  const e=client();
+  e.bossRulesVersion=13;e.rewardHistory.refit='trace';e.t=1;
+  e.owned=[14,14,15];e.moduleCatalog[14]={id:14,roots:[],name:'快回声'};
+  e.moduleCatalog[15]={id:15,roots:[],name:'返刃'};
+  e.m.refitUsed=true;e.m.refitAt=.5;e.m.refitPulses=3;e.m.refitBlocks=3;
+  e.recordTrialBattle(true,null);e.storeTrialRun(true);
+  const sample=structuredClone(e.randomTrialSample());
+  const battle=parseSample(sample)[0].runs[0].doors[0].battle;
+  assert.equal(battle.refitUses,3);
+  assert.deepEqual(battle.refitStats,{first:.5,blocks:3,damage:0,marks:0,rank:2});
+  const counter=structuredClone(sample);counter.runs[0].refit='打断反击';
+  counter.runs[0].doors[0].battle.refitStats.blocks=6;
+  assert.equal(parseSample(counter)[0].runs[0].doors[0].battle.refitStats.blocks,6);
+  for(const patch of [{rank:4},{blocks:4},{marks:-1}]){
+    const bad=structuredClone(sample);
+    Object.assign(bad.runs[0].doors[0].battle.refitStats,patch);
+    assert.throws(()=>parseSample(bad),/格式/);
+  }
+});
+
 test('旧版收集器只探测不上传，结算保留本机下载',async()=>{
   const e=client({url:'/api/playtest'}),requests=[];
   e.fetch=async(url,options)=>{
     requests.push(options.method);
-    return new Response(null,{status:204,headers:{'X-Playtest-Collector':'1','X-Playtest-Schema':'2026-12-13.2'}});
+    return new Response(null,{status:204,headers:{'X-Playtest-Collector':'1','X-Playtest-Schema':'2026-12-15.1'}});
   };
   await e.connectTrialCollector();
   assert.equal(e.trialUploadActive(),false);

@@ -8,7 +8,7 @@
 <p><a href="?pacing">十二位首领构筑与时长</a> · <a href="?timing">收箭、首领与侧翼增援对照</a> · <a href="?economy">商店与精英路线对照</a> · <a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a> · <a href="?motion">敌人动作</a></p>
 <p><a href="boss-gallery.html">八位轮换首领 · 动作预览</a> · <a href="?trial=random&amp;metrics">航标、消费明细和跨版本重开</a> · <a href="?experience">战斗反馈与构筑体验</a> · <a href="?controls">摇杆与门牌布局</a> · <a href="?trial=random&amp;refits">改装、留货与特卖</a> · <a href="?trial=random&amp;decks">甲板与机关</a> · <a href="?trial=random&amp;beta">Beta 体验</a></p>
 <p><a href="?music">原声解码、分层与循环接缝</a> · <a href="?third">Beta 第三阶段</a> · <a href="?fifth">连战与长期成长</a> · <a href="?rush">四区连战实跑</a></p>
-<p><a href="?opening">起始频段、单门与余音续档</a> · <a href="enemy-gallery.html">特殊敌人、装置与四区首领 · 新旧对照</a></p>
+<p><a href="?opening">起始频段、单门与余音续档</a> · <a href="?steady">十二首领低频发箭对照</a> · <a href="enemy-gallery.html">特殊敌人、装置与四区首领 · 新旧对照</a></p>
 <pre id="results">正在运行…</pre>
 <div hidden>
   <div id="menu-home"><button id="menu-continue"></button><button id="menu-start"><span id="menu-start-label"></span></button><button id="menu-load"></button><button id="menu-training"></button><button id="menu-settings"></button><p id="slot-status"></p></div>
@@ -84,7 +84,7 @@
 </div>
 <template id="controls-layout">
   <link rel="stylesheet" href="../atelier.css"><link rel="stylesheet" href="../mobile.css"><link rel="stylesheet" href="../station.css">
-  <link rel="stylesheet" href="../menu.css"><link rel="stylesheet" href="../career.css">
+  <link rel="stylesheet" href="../menu.css"><link rel="stylesheet" href="../debrief.css"><link rel="stylesheet" href="../career.css">
   <div id="game-screen"><main class="console"><header class="battle-hud"><i></i><i></i><i></i><button id="pause">Ⅱ</button></header>
     <section class="arena"></section><p id="navigation-hint">三门分岔 · 中门通往隐藏航线。点门即可前往，长按预览。</p>
   </main></div>
@@ -138,6 +138,7 @@
 <script src="../goals.js"></script>
 <script src="../station.js"></script>
 <script src="../refits.js"></script>
+<script src="../refit-growth.js"></script>
 <script src="../ultimates.js"></script>
 <script src="../career.js"></script>
 <script src="../loadout.js"></script>
@@ -223,6 +224,9 @@
       document.documentElement.dataset.status='passed';
     }else if(trialMode==='random' && new URLSearchParams(location.search).has('metrics')){
       document.querySelector('#results').textContent=runTrialMetricChecks();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('steady')){
+      document.querySelector('#results').textContent=runSteadyBossPacing();
       document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('pacing')){
       document.querySelector('#results').textContent=runBossPacing();

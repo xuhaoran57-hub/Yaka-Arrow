@@ -5,6 +5,31 @@ const trialNote=document.getElementById('trial-note');
 const trialPurchaseKinds=['购买模块','传说专柜','修理包','重新进货','精炼','拆卸','神秘商人预付','预购航标','截获航标','乘客日志','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'];
 const purchaseSources=['商店','隐藏商人','整备','事件','舱室奖励'];
 
+function validFreeRefit(offer){
+  return offer && Array.isArray(offer.offered) && offer.offered.length>=1 && offer.offered.length<=3 &&
+    offer.offered.every(name=>Object.values(refits).some(([title])=>title===name)) &&
+    new Set(offer.offered).size===offer.offered.length &&
+    (offer.choice===null || offer.choice==='跳过' || offer.offered.includes(offer.choice));
+}
+function validImpactSummary(battle){
+  const s=battle.refitStats,v=s.impact;
+  if(v===undefined)return true;
+  const count=n=>Number.isSafeInteger(n) && n>=0;
+  return v && s.rank!==undefined && count(v.effective) && v.effective<=battle.refitUses &&
+    Number.isFinite(v.total) && v.total>=s.damage && v.total<=1e9 &&
+    count(v.spent) && v.spent<=2*v.effective &&
+    (v.effective>0?Number.isFinite(v.first) && v.first>=s.first && v.first<=battle.seconds && (s.damage>0 || s.blocks>0):
+      v.first===null && !s.damage && !s.blocks);
+}
+function validRefitStats(battle){
+  const s=battle.refitStats;
+  return s && (battle.refitUses>0?Number.isFinite(s.first) && s.first>=0 && s.first<=battle.seconds:
+    battle.refitUses===0 && s.first===null && !(s.damage || s.blocks || s.marks)) &&
+    Number.isFinite(s.damage) && s.damage>=0 && s.damage<=1e9 && validImpactSummary(battle) &&
+    (s.rank===undefined?[0,1].includes(s.blocks) && [0,1,2].includes(s.marks):
+      [0,1,2,3].includes(s.rank) && [s.blocks,s.marks].every(n=>Number.isSafeInteger(n) && n>=0) &&
+      s.blocks<=battle.refitUses*2 && s.marks<=battle.refitUses);
+}
 function validTrialDoor(row){
   const count=n=>Number.isSafeInteger(n) && n>=0;
   const build=ids=>Array.isArray(ids) && ids.length<=60 && ids.every(id=>playableModuleIds.has(id));
@@ -23,6 +48,17 @@ function validTrialDoor(row){
     (row.battle?.phase===undefined || [1,2,3].includes(row.battle.phase)) &&
     (row.battle?.fatal===undefined || (typeof row.battle.fatal==='string' && row.battle.fatal.length<=80)) &&
     (row.battle?.refitUses===undefined || count(row.battle.refitUses)) &&
+    (row.battle?.refitStats===undefined || validRefitStats(row.battle)) &&
+    (row.refitStages===undefined || (row.chosen!==null && Array.isArray(row.refitStages) &&
+      row.refitStages.length>0 && new Set(row.refitStages).size===row.refitStages.length &&
+      row.refitStages.every(stage=>['install','boost','awake'].includes(stage)))) &&
+    (row.refitShelf===undefined || (row.refitShelf && row.chosen!==null &&
+      typeof row.refitShelf.affordable==='boolean' && typeof row.refitShelf.opened==='boolean')) &&
+    (row.battle?.finalHits===undefined || (row.battle.finalHits && typeof row.battle.finalHits==='object' &&
+      !Array.isArray(row.battle.finalHits) && Object.entries(row.battle.finalHits).every(([id,at])=>
+        Object.hasOwn(finaleCards,id) && row.battle.combat?.finals?.[id]>0 && Number.isFinite(at) && at>=0 && at<=row.battle.seconds))) &&
+    (row.freeRefit===undefined || (row.sector===0 && row.battle?.won && row.options.some(o=>o.key===row.chosen && o.kind==='boss') &&
+      validFreeRefit(row.freeRefit))) &&
     (row.formed===undefined || (row.chosen!==null && Array.isArray(row.formed) && row.formed.length<=2 &&
       new Set(row.formed).size===row.formed.length &&
       row.formed.every(id=>typeof id==='string' && Object.hasOwn(finaleCards,id)))) &&
@@ -88,11 +124,49 @@ function measureTrialActions(){
   return trialMode==='random' && trialDraft?.startedAt && bossRulesVersion>=10 &&
     trialBuildAtLeast(trialDraft.build,trialActionBuild);
 }
+function measureTrialImpact(){
+  return bossRulesVersion>=13 && measureTrialActions() && trialBuildAtLeast(trialDraft.build,trialImpactBuild);
+}
+// Stages are earned after a battle or during shopping. Preserve the first door
+// even if a module is removed again before leaving or the panel is reopened.
+function recordTrialGrowth(install=false){
+  if(!measureTrialImpact() || !rewardHistory.refit)return;
+  const door=trialArrival();
+  if(!door)return;
+  const rank=refitRank(rewardHistory.refit);
+  for(const [stage,met] of [['install',install],['boost',rank>=2],['awake',rank>=3]]){
+    if(met && !trialDraft.doors.some(d=>d.refitStages?.includes(stage)))(door.refitStages??=[]).push(stage);
+  }
+}
+function recordRefitShelf(opened=false){
+  if(!measureTrialImpact() || rewardHistory.refit)return;
+  const door=trialArrival();
+  if(!door)return;
+  const shelf=door.refitShelf??={affordable:crystals>=refitCost,opened:false};
+  if(opened && !shelf.opened){
+    shelf.opened=true;
+    storeTrialRun();writeVoyage();
+  }
+}
+// A clear can be saved before the slow-motion animation ends. Only count a
+// presented panel, with one decision per door across redraws and resumes.
+function showTrialRefits(choices){
+  if(!measureTrialActions() || !trialBuildAtLeast(trialDraft.build,trialRefitBuild))return;
+  const door=trialArrival();
+  if(!door?.battle?.won || door.freeRefit)return;
+  door.freeRefit={offered:choices.map(({id})=>refits[id][0]),choice:null};
+  storeTrialRun();
+}
+function chooseTrialRefit(choice){
+  const offer=trialArrival()?.freeRefit;
+  if(offer?.choice===null)offer.choice=choice;
+}
 function recordTrialStyle(id){
-  if(!measureTrialActions() || !Object.hasOwn(finaleCards,id))return;
+  if(!measureTrialActions() || !Object.hasOwn(finaleCards,id) || (id==='twins' && bossRulesVersion<13))return;
   const door=trialArrival();
   if(!door || trialDraft.doors.some(d=>d.formed?.includes(id)))return;
   (door.formed??=[]).push(id);
+  if(id===rewardHistory.refit)recordTrialGrowth(true);
 }
 function recordTrialPurchase(kind,amount,moduleId){
   const row=trialArrival();
@@ -121,7 +195,14 @@ function recordTrialBattle(won,reward){
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
   if(!won && m.fatalHit)row.battle.fatal=m.fatalHit;
   if(boss?.phase)row.battle.phase=boss.phase;
-  if(rewardHistory.refit)row.battle.refitUses=refitCount(m);
+  if(rewardHistory.refit){
+    row.battle.refitUses=refitCount(m);
+    if(measureTrialActions() && trialBuildAtLeast(trialDraft.build,trialRefitBuild) && (!m.refitUsed || m.refitAt!==undefined))
+      row.battle.refitStats={first:m.refitAt??null,damage:m.refitDamage??0,blocks:m.refitBlocks??0,marks:m.refitMarks??0,
+        ...(bossRulesVersion>=13?{rank:refitRank(rewardHistory.refit)}:{}),
+        ...(m.impact?{impact:{effective:m.impact.paid.length,first:m.impact.first,total:m.impact.total,spent:m.impact.spent}}:{})};
+  }
+  if(m.impact && Object.keys(m.impact.finalHits).length)row.battle.finalHits={...m.impact.finalHits};
   if(trialDraft.startedAt)row.battle.recalls={active:m.active,passive:m.passive,system:m.system??0};
   if(m.recallWindows)row.battle.recallWindows=m.recallWindows;
   if(m.effectiveRecalls!==undefined)row.battle.combat=measureTrialCombat();

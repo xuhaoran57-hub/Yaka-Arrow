@@ -175,6 +175,7 @@ function startEncounter(room,spec){
  if(trialMode==='random' && trialDraft?.startedAt && trialBuildAtLeast(trialDraft.build,'2026-12-09.1'))m.recallWindows=newRecallWindows(activeRoomTitle(),layer);
  if(m.recallWindows && measureTrialActions()){
   m.effectiveRecalls=0;
+  if(measureTrialImpact())m.impact={total:0,paid:[],first:null,spent:0,finalHits:{}};
   if(sweepBonusEnabled())m.recallWindows.cue={shown:0,released:0,hit:0};
  }
  if(voyageArrow==='双生')twinArrow={...a};
@@ -250,7 +251,17 @@ function grant(i){
  }
  if(!pairs.length && node && !has(i) && moduleCatalog[i].quality==='legendary')announceLinks([],i);
  if(i===moduleEffects.silentLine && voyageArrow==='静默' && !has(i))recordTrialStyle('silent');
+ const style=bossRulesVersion>=13 && rewardHistory.refit;
+ const before=style && refitRank(style);
  owned.push(i);if(i===17)setHealth(Math.min(capacity(),health+2));
+ if(style && refitRank(style)>before && before>=1){
+  const rank=refitRank(style);
+  recordTrialGrowth();
+  announceRefit(style,true,pairs);
+  logs.push(refitStyle(style)+' · '+growthLabel(style)+' · '+moduleCatalog[i].name);
+  $('#records').textContent=logs.join('\n');
+  sound.play(rank===3?'award':'chord3');
+ }
 }
 function finish(){
  if(phase!=='play')return;
@@ -409,12 +420,14 @@ function pressCast(){
   registerPerfectCatch();
   const third=catchStreak===3;
   if(third){catchStreak=0;resonanceUntil=t+3;}
-  if(third)rhythmRefit();
+  if(bossRulesVersion>=13)rhythmBeat(third);
+  else if(third)rhythmRefit();
   fx=fx.filter(effect=>effect.kind!=='catch');
   fx.push({x:p.x,y:p.y,kind:'catch',msg:third?'三连共鸣':catchStreak===2?'二连共鸣':'共鸣',end:t+.45});
   sound.play(third?'chord3':catchStreak===2?'chord2':'chord');
  }else if(inEchoWindow()){
   catchStreak=0;a.echo=true;
+  if(bossRulesVersion>=13)rhythmBeat(false);
   fx.push({kind:'catch',x:p.x,y:p.y,msg:'余音 +1',end:t+.4});
   sound.play('catch');
  }else if(a.catchRemaining!==undefined)catchStreak=0;
@@ -517,6 +530,10 @@ function recall(manual=true,only=null){
    for(const arrow of flights)if(visibleTideCues.has(arrow))recordTideCue(arrow,'taken');
   }
  if(manual)answerBossBeat(flights);
+ if(manual && bossRulesVersion>=13){
+  leaveRecallTrace(flights[0]);
+  if(flights.length===2 && flights.every(f=>f.hops>0))twinFinale();
+ }
  sound.play('recall');
  const firstRecall=!twinArrow || a.knots===undefined;
  // A pre-metrics checkpoint can contain a twin that has already returned.
@@ -711,10 +728,10 @@ function pullEnemy(enemy,target,distance){
  move(to,target,distance);
  slideAlongWall(enemy,to.x-enemy.x,to.y-enemy.y,wall);
 }
-function clearNearbyShots(origin,radius,limit){
+function clearNearbyShots(origin,radius,limit,hostileOnly=false){
  const machine=n===galleryRoom && es.find(e=>e.hp>0 && e.replay && t>e.replay.start);
  const projectiles=machine?[...shots,machine.replay]:shots;
- let cleared=projectiles.filter(shot=>dist(origin,shot)<=radius);
+ let cleared=projectiles.filter(shot=>(!hostileOnly || !shot.reflected) && dist(origin,shot)<=radius);
  if(limit!==undefined)cleared=cleared.sort((l,r)=>dist(origin,l)-dist(origin,r)).slice(0,limit);
  if(!cleared.length)return cleared;
  shots=shots.filter(shot=>!cleared.includes(shot));
@@ -769,7 +786,8 @@ function interruptCharge(enemy,fromMark,fromReturn=false,arrow=a){
   fx.push({x:enemy.x,y:enemy.y,msg:'休止符 +'+(8*count),end:t+.55});
  }
  ringBell(enemy);
- counterRefit(enemy);
+ if(bossRulesVersion>=13)counterWave(enemy,true);
+ else counterRefit(enemy);
 }
 function ringBell(origin){
  if(!has(moduleEffects.bell) || m.bellReady>t)return;
@@ -811,6 +829,7 @@ function detonateMark(enemy,returning,arrow=a){
  if(!returning)recordModuleUse(moduleEffects.jumpMark);
  const etch=consumeMark(enemy);
  const links=relayPath(enemy);
+ const transmission=bossRulesVersion>=13?prepareRelay(enemy):null;
  // Resolve the neighbouring seal before splash, rewrites or Avalanche can create a new one.
  if(has(moduleEffects.pairedMark) && !a.pairedUsed){
   a.pairedUsed=true;
@@ -841,7 +860,8 @@ function detonateMark(enemy,returning,arrow=a){
  if(cut)interruptCharge(cut,true,false,arrow);
  if(enemy.hp>0)loseEnemyHealth(enemy,2+etch+(returning && has(10) && a.knots>1?2:0));
  fx.push({x:enemy.x,y:enemy.y,msg:'引爆标记',end:t+.55});
- refitBurst('relay',enemy);
+ if(bossRulesVersion>=13)resolveRelay(enemy,transmission);
+ else refitBurst('relay',enemy);
  if(links)relayFinale(links);
  if(has(4)){
   for(const other of live()){
@@ -939,12 +959,12 @@ function burstFallenMark(enemy,kind){
  const nearby=live().filter(e=>!e.boss && !e.part && !e.prism && !e.pillar && !e.relayPost &&
    !(e.knot>t) && dist(enemy,e)<=1.8)
   .sort((left,right)=>dist(enemy,left)-dist(enemy,right)).slice(0,2);
- if(!nearby.length)return;
- frequencyPulse(enemy,1.8,'#79ffdd');
+ if(nearby.length)frequencyPulse(enemy,1.8,'#79ffdd');
  for(const target of nearby){
   loseEnemyHealth(target,1,'markSplash');
   arrowImpact(target,'echo');
  }
+ if(bossRulesVersion>=13)passFallenSeal(enemy);
 }
 // Store damage in hundredths so repeated fractional hits reach exact kill and phase thresholds.
 const roundDamage=value=>Math.round(value*100)/100;
@@ -963,6 +983,7 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a){
  const firstHull=(enemy.type===carrierType || enemy.type===regentType || isFinalCore(enemy) || rotationActor(enemy)) && enemy.phase===1;
  const threshold=firstHull?enemy.maxHp/2:(isFinalCore(enemy) || (rotationActor(enemy) && sector===finaleSector)) && enemy.phase===2?enemy.maxHp*.3:0;
  const dealt=threshold?Math.min(adjusted,Math.max(0,enemy.hp-threshold)):adjusted;
+ if(m.impact)m.impact.total=roundDamage(m.impact.total+Math.min(enemy.hp,dealt));
  if(m.damage5!==undefined && t<=5)m.damage5=roundDamage(m.damage5+Math.min(Math.max(0,enemy.hp),dealt));
  enemy.hp=roundDamage(enemy.hp-dealt);
  enemy.flashUntil=t+2/60;
@@ -1078,7 +1099,12 @@ function strikeOutbound(enemy,primary,impactFrom,arrow=a){
  if(primary){
   arrow.hops=hop;
   chainMilestone(arrow,enemy);
-  if(hop===3)refitBurst('fork',enemy);
+  if(bossRulesVersion>=13){
+   if(enemy.hp<hpBeforeHit){
+    forkVolley(enemy,hop);
+    twinCross(enemy,arrow,false);
+   }
+  }else if(hop===3)refitBurst('fork',enemy);
   if(hop===5){recordCommission('leap');forkFinale(enemy);}
   if(!training)voyageStats.longest=Math.max(voyageStats.longest,hop);
   if(hop===12)earnAchievement('chain');
@@ -1130,6 +1156,7 @@ function hit(impactFrom=a,arrow=a){
   recordModuleUse(moduleEffects.harmony);
  }
  if(cut && !(isFinalCore(cut) && cut.shieldUntil>t))interruptCharge(cut,false,false,arrow);
+ else if(open && bossRulesVersion>=13)counterWave(e,false);
  if(open && first && arrow.resonant)ringBell(e);
  if(open && boost && has(moduleEffects.jumpMark))detonateMark(e,false,arrow);
  if(open && has(moduleEffects.split) && (boost || (first && (arrow.resonant || arrow.echo))))splitArrow(e,!boost && arrow.echo);
@@ -1442,6 +1469,7 @@ function tick(dt){
  }
  dt=precisionTime(dt);
  t+=dt;
+ if(boss?.hp>0 && crossesTime(t,dt,hullWearStart(boss)))bossCue(boss,'装甲松动 · 持续进攻');
  for(const enemy of es){
   if(archiveEnabled && !training && enemy.hp>0 && enemy.spawn<=t && !recordedEnemies.has(enemy)){
    discoverEnemy(enemy);recordedEnemies.add(enemy);
@@ -1515,6 +1543,7 @@ if(arrowsHome()){
 }else{
  stepArrow(a,dt,wall);
  if(twinArrow)stepArrow(twinArrow,dt,wall);
+ if(twinArrow && bossRulesVersion>=13)twinThread();
 }
 fx=fx.filter(f=>f.end>t);
 if(training){tickTraining();return;}

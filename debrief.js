@@ -239,8 +239,17 @@ function showDebrief(won,kept){
   body.append(reportRoute());
   if(route.length || completedRoutes.length)body.append(voyageTimeline());
   body.append(reportBuild());
-  if(rewardHistory.refit && bossRulesVersion>=9)body.append(reportNode('p','report-next',
-    refitStyle(rewardHistory.refit)+' · '+refitContribution(voyageStats)));
+  if(rewardHistory.refit && bossRulesVersion>=9){
+    const id=rewardHistory.refit;
+    const growth=bossRulesVersion>=13?' · '+growthLabel(id):'';
+    body.append(reportNode('p','report-next',refitStyle(id)+growth+' · '+refitContribution(voyageStats)));
+    if(bossRulesVersion>=13){
+      const fitted=growthCards(id).slice(0,3).map(key=>moduleCatalog[key].name);
+      const tip=!voyageStats.finals?.[id]?'触发终极 · '+refitPaths[id].guide:'';
+      const row=[fitted.length?'适配 · '+fitted.join('、'):'',tip].filter(Boolean);
+      if(row.length)body.append(reportNode('p','report-next',row.join('　')));
+    }
+  }
   const highlights=moduleHighlights(voyageStats);
   if(voyageStats.finals)body.append(reportNode('p','report-next','终极 · '+finaleReport(voyageStats.finals)));
   if(highlights.length)body.append(reportNode('p','report-next','模块触发次数 · '+highlights.join('　')));

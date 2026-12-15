@@ -98,7 +98,7 @@ def build(server=False):
         package = {"site/" + name: data for name, data in public.items()}
         for name in ("playtest-collector.cjs", "summarize-playtests.cjs", "playtest-dashboard.cjs"):
             package["server/" + name] = (ROOT / "tools" / name).read_bytes()
-        schema = re.search(rb"const trialActionBuild='([\d.\-]+)'", assets["playtest-metrics.js"])[1]
+        schema = re.search(rb"const trialSchema='([\d.\-]+)'", assets["playtest-metrics.js"])[1]
         if b"'X-Playtest-Schema','" + schema + b"'" not in package["server/playtest-collector.cjs"]:
             raise ValueError("Mismatched playtest collector schema")
         package["Caddyfile"] = (ROOT / "tools/Caddyfile").read_bytes().replace(

@@ -97,5 +97,203 @@ function runRefitChecks(){
     resetSceneState();check(refitReady(id),'新舱恢复改装 '+id);
   }
   for(const key of Object.keys(refits))run(key);
-  return checks+' 项通过 · 六类改装、特卖、留货、交易与存档';
+  // Hold the enemies still and use the actual damage, charge, and reward paths.
+  function scene(id,build,rules=13){
+    begin(0,rules);rewardHistory.refit=id;owned=build.slice();es=[];t=1;
+    const group=[6,7,8,9].map(x=>spawn(1,x,4,0,true));
+    for(const e of group)e.hp=e.maxHp=40;
+    return group;
+  }
+  for(const rules of [12,13]){
+    const [left,right]=scene('relay',[3,38],rules);
+    left.knot=right.knot=t+4;a.knots=0;detonateMark(left,true);
+    check(80-left.hp-right.hp===(rules===13?9:6) && !right.knot &&
+      (m.refitDamage??0)===(rules===13?3:0),'并印与连爆按各自航次规则结算 '+rules);
+  }
+  {
+    const [source,target,third]=scene('relay',[3]);
+    source.knot=t+5;a.knots=0;detonateMark(source,true);
+    check(target.hp===39 && target.knot===t+3 && !m.finals && !third.knot && m.refitMarks===1,'单标传印一次，不能原地连锁');
+    detonateMark(target,true);
+    check(m.refitPulses===1 && !third.knot,'冷却内不能再传');
+    t+=2;source.knot=t+5;detonateMark(source,true);
+    check(m.refitMarks===2 && refitCount(m)===2,'传印冷却后可再次触发');
+    const enemies=scene('relay',[3,34,35,36]);
+    enemies.forEach(e=>e.knot=t+5);a.knots=0;detonateMark(enemies[0],true);
+    check(m.finals.relay.damage===6 && m.refitDamage===3,'觉醒连锁三跳，终极单独计伤');
+    const [killed,near]=scene('relay',[3]);
+    loseEnemyHealth(killed,41,'hit');passFallenSeal(killed);
+    check(near.knot===t+3 && near.hp===38 && m.refitPulses===1 && !m.relayReady,'去程击破保留原溅射，额外传印不抢引爆冷却');
+    const [fallen,jump,carrier]=scene('relay',[3]);
+    jump.hp=2;loseEnemyHealth(fallen,41,'hit');
+    check(jump.hp===1 && !jump.knot && carrier.hp===39 && carrier.knot===t+3,'传印优先选择能存活的邻敌，保留残血续跳目标');
+    const [last,only]=scene('relay',[3]);
+    es=[last,only];only.hp=2;loseEnemyHealth(last,41,'hit');
+    check(only.hp===0 && m.refitDamage===1,'仅剩残血邻敌时仍可击破');
+  }
+  {
+    const [source,target,next]=scene('fork',[0,1,2,29]);
+    forkVolley(source,2);forkVolley(source,2);
+    check(target.hp===38 && m.refitPulses===1,'第 2 跳强化，同趟不重复');
+    forkVolley(source,4);forkVolley(source,4);forkFinale(source);
+    check(m.refitDamage===4 && m.refitPulses===2 && m.finals.fork.damage===6 && next.hp===37,'第 4 跳双箭，觉醒终极多一枚');
+    if(trialMode==='random')check(m.impact.paid.join()==='1,2' && m.impact.total===10 && m.impact.finalHits.fork===1,
+      '多目标分箭按触发去重，终极伤害只计一次');
+    const [solo]=scene('fork',[0]);es=[solo];solo.boss=true;
+    forkVolley(solo,1);forkVolley(solo,1);
+    check(m.refitPulses===1 && solo.hp===39,'单独首领只追加一次');
+  }
+  {
+    begin(0,13);rewardHistory.refit='trace';owned=[0,14,14];
+    check(refitRank('trace')===1 && !growthTip(moduleCatalog[14]) && growthTip(moduleCatalog[15]).includes('强化'),'精炼不重复计数');
+    grant(15);
+    check(refitRank('trace')===2 && $('#link-earned').textContent.includes('改装强化'),'第二件强化提示');
+    for(let i=0;i<270;i++)arrowWake.push({x:p.x,y:p.y,at:t});
+    leaveRecallTrace({x:p.x,y:p.y-4});reload();
+    if(trialMode==='random')check(!m.impact.paid.length && m.impact.first===null,'留痕未挡弹不计收益');
+    check(arrowWake.length<=256,'绘制清理前存档只保留近期箭迹');
+    const spot={x:p.x,y:p.y-1.1};
+    check(m.trace.to && Math.abs(dist(m.trace,m.trace.to)-3)<.001 && refitAbsorbs(spot,spot) && !refitAbsorbs(spot,spot),'三格留痕读档后只挡一枚');
+    leaveRecallTrace(spot);check(!m.trace,'留痕冷却');t+=3.1;
+    leaveRecallTrace(spot);check(refitAbsorbs(spot,spot) && m.refitBlocks===2,'留痕冷却后再次消弹');
+    if(trialMode==='random'){
+      check(m.impact.paid.join()==='1,2' && m.impact.first===0,'首次消弹时点可为零');
+      const saved=captureVoyage();saved.battle.metrics.impact.paid.push(2);
+      check(!validVoyage(saved),'拒绝存档中重复的有效触发');
+    }
+    grant(5);
+    check(refitRank('trace')===3 && $('#link-earned').textContent.includes('流派觉醒'),'第三件觉醒提示');
+    owned.pop();check(refitRank('trace')===2,'拆卸后按在装模块回退');
+    const [source]=scene('trace',[3,5,14,15]);
+    returnRefit(source,{deliberate:true});traceFinale(source);t+=.5;tickTraceFinale();tickResidue();t+=.5;tickResidue();
+    check(m.finals.trace.damage===6 && !m.residue && m.advancedUses===2,'觉醒回声与两次震荡互不干扰');
+    if(trialMode==='random')check(m.impact.paid.length===1 && m.impact.first===1.5,'延时余波按首次真实扣血计时');
+  }
+  {
+    const [source]=scene('counter',[6,7,8,11]);source.next=t+.6;
+    counterWave(source,false);counterWave(source,false);
+    check(m.refitPulses===1 && source.hp===39,'预击反击受冷却限制');
+    shots=[{x:6,y:4,reflected:true},{x:7,y:4},{x:8,y:4}];
+    counterWave(source,true);
+    check(m.refitBlocks===2 && shots.length===1 && shots[0].reflected,'反击波只清敌弹并计入贡献');
+    t+=3;counterWave(source,true);
+    check(m.refitPulses===3 && m.finals.counter.damage===9,'预击不抢打断，觉醒震荡最多三人');
+  }
+  {
+    const [source]=scene('rhythm',[0,13,14,28]);
+    rhythmBeat(false);rhythmBeat(false);rhythmBeat(false);
+    check(m.rhythmUntil===t+5 && !m.finals && !m.beats,'余音也能攒拍，无法代替三连完美');
+    rhythmHit(source);rhythmHit(source);rhythmHit(source);check(source.hp===38,'满拍只加成两击');
+    if(trialMode==='random')check(m.impact.spent===2 && m.impact.paid.length===1,'两次强化命中合为一次有效满拍');
+    rhythmBeat(true);check(m.finals.rhythm.charges===4 && inv===t+.8 && !m.advancedUses,'完美三连开启觉醒并刷新满拍');
+    rhythmFinale(source);rhythmBeat(true);check(m.finals.rhythm.charges===3,'每舱终极不重复补充');
+  }
+  {
+    const [source,target]=scene('twins',[13,14,15]);voyageArrow='双生';
+    a={...a,x:5,y:4,state:'wait',hops:1,visited:new Set([source])};
+    twinArrow={...a,x:10,visited:new Set([target])};
+    twinThread();twinThread();check(m.refitDamage===2,'双箭连线同趟只伤一次');
+    twinCross(target,a,false);twinCross(target,a,false);
+    check(m.crossed && m.refitPulses===2,'同趟去程交汇只共振一次');
+    recall(true);
+    check(m.finals.twins.damage===8,'两箭同步回收，觉醒扫过四名目标');
+  }
+  {
+    begin(0,13);owned=[3];sector=1;rewardHistory.refit='relay';
+    const options=[0,12,16],state=rng;
+    guideRefitOffer(options,voyagePool());
+    check(options[0]===0 && options[1]===12 && growthTip(moduleCatalog[options[2]]) && rng===state &&
+      moduleCatalog[options[2]].quality==='common','引导保留根频段、品质和随机序列');
+    const next=[0,12,16];guideRefitOffer(next,voyagePool());
+    check(next.join()==='0,12,16','出现一次适配模块后停止引导');
+    delete rewardHistory.refitDrafts;
+    const locked=[0,6,26];guideRefitOffer(locked,voyagePool());
+    check(locked.join()==='0,6,26','根频段、传说不被替换');
+  }
+  function outerPrize(rules,arrow,build,paid){
+    begin(0,rules);voyageArrow=arrow;owned=build.slice();
+    rewardHistory.prepClaimed=true;
+    if(paid)rewardHistory.refit=paid;
+    visit(0,chart.boss);
+    for(const e of es)e.hp=0;
+    tick(simulationStep);
+    check(pendingReward?.kind==='notice','外环首领奖励');
+  }
+  const picks=()=>[...instruments.panel.querySelectorAll('[data-refit]')];
+  for(const rules of [12,13]){
+    outerPrize(rules,'标准',[0,3,6,5,14,15]);
+    const modern=rules===13;
+    check(picks()[0].dataset.refit===(modern?'trace':'fork') &&
+      !!picks()[0].querySelector('.refit-demo')===modern,'新航次优先展示已觉醒流派，旧档顺序不变');
+    if(modern){
+      const state=rng;reload();
+      check(picks()[0].textContent.includes('觉醒 3/3') && state===rng,'已装备的适配模块直接计入改装且预览不消耗随机数');
+      const guide=instruments.panel.querySelector('.refit-guide'),toggle=guide.querySelector('summary');
+      toggle.click();
+      check(guide.open && picks().every(b=>guide.textContent.includes(refitPaths[b.dataset.refit].awake)) &&
+        !rewardHistory.refit && rng===state,'触屏展开说明不安装也不重抽');
+      toggle.click();check(!guide.open,'可收起改装说明');
+      picks()[0].click();
+      check($('#link-earned').textContent.includes('觉醒 3/3'),'安装即可觉醒');
+      if(trialMode==='random')check(randomTrialSample().runs.find(r=>r.id===voyageId).doors.find(d=>d.freeRefit)
+        .refitStages.join()==='install,boost,awake','免费安装时同时记录强化与觉醒');
+    }
+  }
+  for(const [arrow,build,expected] of [
+    ['标准',[0],'fork'],['共振',[3],'relay'],['重鸣',[6],'counter'],
+    ['双生',[0,3,6],'twins'],['静默',[0],'trace'],['标准',[3,18],'rhythm']
+  ]){
+    outerPrize(currentBossRules,arrow,build);
+    const keys=()=>picks().map(b=>b.dataset.refit).join(',');
+    const before=keys(),balance=crystals,state=rng;
+    check(picks().every(b=>b.querySelector('canvas.refit-demo') && !refitEffect(b.dataset.refit).includes('undefined')),
+      '动态改装图和完整说明 '+arrow);
+    check(picks().length===3 && picks()[0].dataset.refit===expected && new Set(keys().split(',')).size===3,'三个适配选项 '+arrow);
+    reload();
+    check(keys()===before && state===rng,'续档保留选项和抽卡序列');
+    if(trialMode==='random'){
+      const shown=trialArrival().freeRefit;
+      check(shown?.choice===null && shown.offered.join()===keys().split(',').map(id=>refits[id][0]).join(),'续档保留每项展示');
+    }
+    const pick=picks()[arrow==='静默'||build.includes(18)?2:0],key=pick.dataset.refit;
+    pick.click();pick.onclick();
+    check(rewardHistory.refit===key && crystals===balance && supportsRefit(key,arrow,owned),'免费安装且只领一次 '+key);
+    check(phase==='hub' && doorway.kind==='warp' && !picks().length,'改装后前往船坞');
+    reload();
+    check(rewardHistory.refit===key && crystals===balance && !pendingReward,'安装后续档');
+    if(trialMode==='random'){
+      const prize=randomTrialSample().runs.find(r=>r.id===voyageId).doors.find(d=>d.room===bossTitle(chart.nodes[chart.boss].room));
+      check(prize?.purchases?.length===0 && prize.formed?.join()===key,'免费改装不计消费，终极记录在首领舱 '+key);
+      check(prize.freeRefit?.choice===refits[key][0],'免费选择与安装一致 '+key);
+    }
+  }
+  outerPrize(currentBossRules,'标准',[0]);
+  byName('跳过改装').click();reload();
+  check(!rewardHistory.refit && doorway.kind==='warp','跳过后仍可进店');
+  const nextShop=voyageChart(1).nodes.find(node=>node.type==='shop');
+  visit(1,nextShop.id);
+  const priceBefore=crystals;
+  byName('航程改装').click();
+  const guide=instruments.panel.querySelector('.refit-guide');
+  guide.querySelector('summary').click();
+  check(guide.open && guide.textContent.includes(refitPaths.fork.core) && crystals===priceBefore && !rewardHistory.refit,
+    '商店可在扣款前展开强化说明');
+  byName('取消').click();reload();
+  byName('航程改装').click();byName('连跳分裂').click();reload();
+  check(rewardHistory.refit==='fork' && crystals===priceBefore-refitCost,'跳过后正常付费改装');
+  if(trialMode==='random'){
+    const doors=randomTrialSample().runs.find(r=>r.id===voyageId).doors;
+    check(doors.filter(d=>d.refitShelf?.opened).length===1 && doors.at(-1).refitStages?.join()==='install',
+      '商店取消、续档、重开和购买按一个店次计');
+    check(doors.filter(d=>d.freeRefit).length===1 && doors.find(d=>d.freeRefit).freeRefit.choice==='跳过' &&
+      doors.at(-1).purchases[0].amount===refitCost,'跳过和之后的购买分别记录');
+  }
+  outerPrize(currentBossRules,'标准',[3,18]);
+  rewardHistory.seen.push(0);rewardHistory.banished.push(0);showReward();
+  check(!picks().some(button=>button.dataset.refit==='fork'),'不赠送封禁的频段');
+  outerPrize(11,'标准',[0]);
+  check(!picks().length && byName('开启跃迁门'),'旧航次沿用原通关奖励');
+  outerPrize(currentBossRules,'标准',[0],'fork');
+  check(!picks().length && byName('开启跃迁门') && rewardHistory.refit==='fork','已提前购买的改装保留且不叠加');
+  return checks+' 项通过 · 外环免费改装、六种成长与觉醒、特卖、留货、交易与存档';
 }

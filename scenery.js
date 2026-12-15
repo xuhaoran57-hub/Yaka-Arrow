@@ -257,9 +257,19 @@ function refitTile(id){
   refitTiles.set(id,canvas);return canvas;
 }
 function drawRefitSignals(now){
-  if(!preferences.effects || bossRulesVersion<9 || !rewardHistory.refit || training || sparring)return;
+  if(bossRulesVersion<9 || !rewardHistory.refit || training || sparring)return;
   const id=rewardHistory.refit,ink=refitArt[id][0];
   const motion=preferences.effects===2 && !reducedMotion.matches && arcadeView.cssUnit>=28;
+  if(bossRulesVersion>=13 && id==='twins' && twinSpan()){
+    const ready=!a.threaded && !(m.threadReady>now);
+    pixelLine(a.x,a.y,twinArrow.x,twinArrow.y,ready?ink:'#9f8ca780',1);
+    if(ready)mirrorGem((a.x+twinArrow.x)/2,(a.y+twinArrow.y)/2,.085,ink);
+  }
+  if(bossRulesVersion>=13 && preferences.hints && id==='rhythm'){
+    const y=p.y>8.7?p.y-1.05:p.y+.89;
+    for(let i=0;i<3;i++)mirrorGem(p.x+(i-1)*.22,y,.07,i<(m.beats??0)?ink:'#536588');
+  }
+  if(!preferences.effects)return;
   ctx.save();
   for(const effect of fx){
     if(effect.refit!==id || effect.end<=now)continue;
@@ -282,7 +292,8 @@ function drawRefitSignals(now){
   }
   const remaining=(m.rhythmUntil??m.counterUntil)-now;
   if(remaining>0 && (m.advancedUses??0)<2){
-    const fraction=remaining/(id==='rhythm'?3:4),y=Math.min(9.78,p.y+.65);
+    const duration=id==='rhythm'?(bossRulesVersion>=13 && refitRank(id)>=2?5:3):4;
+    const fraction=Math.min(1,remaining/duration),y=Math.min(9.78,p.y+.65);
     pixelLine(p.x-.36,y,p.x+.36,y,'#19132c',4);
     pixelLine(p.x-.36,y,p.x-.36+.72*fraction,y,ink,2);
   }

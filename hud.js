@@ -148,6 +148,16 @@ function renderModuleCard(button,card,options){
     const band=bands.find(b=>b.root===card.roots[0]);
     button.style.setProperty('--card-band',band?.color??'#9bbac5');
     const stat=document.createElement('small');stat.className='card-stat';stat.textContent=rewardMagnitude(card);button.append(stat);
+    if(bossRulesVersion>=13 && rewardHistory.refit){
+      const tip=growthTip(card);
+      if(tip){
+        const id=rewardHistory.refit,rank=refitRank(id);
+        const path=refitPaths[id];
+        button.title=rank===2?path.awake:rank===1?path.core:path.guide;
+        button.append(reportNode('small','growth-stat',tip+(rank?' · '+button.title:'')));
+        if(!rank)button.setAttribute('aria-description',button.title);
+      }
+    }
     attachCardDemo(button,icon,card);
   }
   if(comboText){
@@ -168,7 +178,7 @@ function readableReport(rows){
 }
 function panel(message,actions=[]) {
   stopCardDemo?.();
-  instruments.panel.classList.remove('voyage-result','boss-prize','station-shop','station-scene','commission-board','station-service','station-prep','loadout');
+  instruments.panel.classList.remove('voyage-result','boss-prize','refit-prize','station-shop','station-scene','commission-board','station-service','station-prep','loadout');
   if(['menu','paused','play'].includes(phase))clearLinkNotice();
   instruments.panel.removeAttribute('data-outcome');
   instruments.panel.setAttribute('aria-label','舱段操作');

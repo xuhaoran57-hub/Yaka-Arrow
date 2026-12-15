@@ -48,6 +48,8 @@ function practiceFocus(room,phase,metrics){
 }
 function bossHint(room,phase=1){
   const hint=rotationRoom(room)?.notes[phase-1]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[phase-1]??'';
+  if(bossRulesVersion>=12 && room===firstRotationRoom+ramBoss-firstRotationType)
+    return hint+' 撞墩扣 '+ramImpactDamage+' 血，飞轮外露 2 秒，趁机追击。';
   if(bossRulesVersion>=3 && room===firstRotationRoom+tideBoss-firstRotationType)return hint+' 反潮露核，同一发连续命中可穿甲。';
   if(bossRulesVersion>=3 && room===firstRotationRoom+tugBoss-firstRotationType)return hint+' 拆掉任一舷会露出舰桥。';
   if(bossRulesVersion>=3 && room===3)return hint+' 同一发折回再中守卫，可以击穿刚打出的裂口。';
@@ -99,13 +101,24 @@ const hullArmor={
   [trainBoss]:{strength:25,chip:.28,pierce:2.6},
   [conductorBoss]:{strength:13,chip:.10,pierce:3.5}
 };
+const ramImpactDamage=4;
+// Wear depends only on the saved combat clock. Shields, protected parts and
+// phase gates still apply, and already piercing damage keeps its multiplier.
+function hullWearStart(e){
+  if(bossRulesVersion<12 || !e?.boss || !hullArmor[e.type] || (isFinalCore(e) && e.phase===3))return Infinity;
+  if(e.type===6)return 32;
+  // Preserve the advantage of a well-timed countercurrent on the orrery.
+  if(e.type===tideBoss && !m.bossMoves)return 80;
+  return 38+10*sector;
+}
 function damageThroughHull(e,amount,kind,arrow){
   const armor=hullArmor[e.type];
   if(bossRulesVersion<3 || !bossRoster || !e.boss || !armor || (e.type===6 && e.breach>t) || (isFinalCore(e) && e.phase===3) ||
     kind==='mechanism' || kind==='reflected')return amount;
   const stress=a.hullStress??0;
   const charge=Math.max(0,(arrow.energy??0)-3);
-  const resistance=armor.strength-(e.breach>t?2:0)-.5*charge;
+  const ram=bossRulesVersion>=12 && e.type===ramBoss;
+  const resistance=armor.strength-(ram?1:0)-(e.breach>t?(ram?3:2):0)-.5*charge;
   const piercing=Math.min(amount,Math.max(0,stress+amount-resistance));
   const rapid=t-(a.hullHitAt??-1)<=.2;
   a.hullStress=Math.min(armor.strength,stress+amount*(rapid?4:1));
@@ -122,7 +135,9 @@ function damageThroughHull(e,amount,kind,arrow){
   // At the first boss fragments open the hull for the main arrow, without
   // multiplying their own damage. Later sectors retain the full build payoff.
   const multiplier=bossRulesVersion>=11 && sector===0 && kind==='split'?1:armor.pierce??6.5;
-  return amount*armor.chip+piercing*(multiplier-armor.chip)+weakPoint;
+  const start=hullWearStart(e);
+  const chip=t>start?armor.chip+(1-armor.chip)*ramp(t,start,start+12):armor.chip;
+  return amount*chip+piercing*(multiplier-chip)+weakPoint;
 }
 function crossesTime(age,dt,at){return age>=at && age-dt<at;}
 function aimedVolley(source,count,spread,speed){source.angle=Math.atan2(p.y-source.y,p.x-source.x);volley(source,count,spread,speed);}
@@ -164,7 +179,13 @@ function stepRailRam(e,s,u,dt){
     if(buffered || wall || u>=ramDashTime+duration){
       s.backing=wall && !buffered;
       s.stall=t+(buffered?2:probe?.55:.9);
-      if(buffered){e.breach=s.stall;rewardBossMove(e,'撞墩 · 飞轮外露');}
+      if(buffered){
+        e.breach=s.stall;
+        const impact=bossRulesVersion>=12?ramImpactDamage:0;
+        rewardBossMove(e,'撞墩 · 飞轮外露',impact);
+        // Impact can cross the half-health gate and replace the rig immediately.
+        if(e.hp<=0 || e.rig!==s)return;
+      }
       if(e.phase===1 && e.hp===e.maxHp/2){enterBossPhase(e);return;}
     }
   }

@@ -101,6 +101,12 @@ function runBossRotationRegressions(){
       tick(simulationStep);
     }
     check(resumed && m.bossMoves===1,names[room]+'可用正常操作触发并续档');
+    if(room===28){
+      check(boss.hp===boss.maxHp-4 && boss.breach>t,'诱撞实际扣血并开放追击窗口');
+      checkpoint();
+      for(let i=0;i<120;i++)tick(simulationStep);
+      check(boss.hp===boss.maxHp-4 && m.bossMoves===1,'撞墩后续档不重复扣血');
+    }
     if(build.includes(18))check(m.back===0,'长线机关保留零回程箭伤');
   }
 
@@ -109,12 +115,20 @@ function runBossRotationRegressions(){
     for(let i=0;i<240*limit && phase==='play' && !done();i++){act();tick(simulationStep);}
     check(done(),label);
   }
-  boardBoss(28,'标准',[],3975435671);
   const lureRam=()=>{
     const buffer=fixedPoint(3,8.35),origin=boss.rig.origin;
     if(t-boss.rig.start<ramLockTime)steer(origin.x+.55*(buffer.x-origin.x),origin.y+.55*(buffer.y-origin.y));
     else steer(rigX(8.1),8.35);
   };
+  boardBoss(28,'标准',[],3975435671,11);
+  until('旧规则诱撞只开放破绽',()=>m.bossMoves===1,lureRam);
+  check(boss.hp===boss.maxHp && boss.breach>t,'旧存档不改变撞击收益');
+  boardBoss(28,'标准',[],3975435671);
+  boss.hp=boss.maxHp/2+2;
+  until('撞击伤害直接触发换相',()=>boss.phase===2,lureRam);
+  check(boss.hp===boss.maxHp/2 && m.bossMoves===1 && boss.breach>=boss.shieldUntil+2-1e-8,'半血门槛不溢出且保留破绽');
+  checkpoint();
+  boardBoss(28,'标准',[],3975435671);
   until('哨车锁定第一条线路',()=>t-boss.rig.start>=ramLockTime,lureRam);
   const lockedRam=checkpoint();
   loseEnemyHealth(boss,boss.maxHp);

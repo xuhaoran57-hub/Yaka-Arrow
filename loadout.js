@@ -79,7 +79,7 @@ function showLoadout(){
   }
   area.append(stats,reportNode('p','loadout-note','单箭 · 零频能 · 主动回程。距离按格，速度按格/秒，未计临时增益和敌方防御。'));
   if(rewardHistory.refit){
-    const id=rewardHistory.refit,extra=bossRulesVersion>=8 && advancedRefits[id] && !!encounter;
+    const id=rewardHistory.refit,extra=bossRulesVersion>=8 && bossRulesVersion<13 && advancedRefits[id] && !!encounter;
     const until=m?.counterUntil??m?.rhythmUntil;
     let progress=extra?' 本舱追加 '+(m.advancedUses??0)+'/2。':'';
     if(bossRulesVersion>=9 && encounter){
@@ -87,6 +87,13 @@ function showLoadout(){
       if(until>t && (m.advancedUses??0)<2)progress+=' · 余 '+(until-t).toFixed(1)+' 秒';
     }
     area.append(reportNode('p','loadout-note','航程改装 · '+refits[id][0]+(bossRulesVersion>=9?' · '+refitStyle(id):'')+'　'+refitEffect(id)+progress));
+    if(bossRulesVersion>=13){
+      const equipped=growthCards(id),rank=refitRank(id),path=refitPaths[id];
+      const next=moduleOptions(voyagePool(),owned,voyageArrow).filter(card=>growthTip(card)).slice(0,3);
+      const hint=rank===3?path.guide:('再装 '+(rank===2?1:2-rank)+' 件不同的适配模块，'+(rank===2?path.awake:path.core));
+      const summary=growthLabel(id)+(equipped.length?' · '+equipped.map(key=>moduleCatalog[key].name).join('、'):'');
+      area.append(reportNode('p','loadout-note',summary+'。'+hint+'。'+(next.length?'本区可找 '+next.map(card=>card.name).join('、')+'。':'')));
+    }
   }
   if(voyageArrow==='静默' && has(moduleEffects.silentLine) && finaleHint('silent'))
     area.append(reportNode('p','loadout-note',finaleHint('silent')+' 三格亮满后发箭。'));
@@ -118,14 +125,20 @@ let linkTimer;
 function clearLinkNotice(){
   clearTimeout(linkTimer);document.getElementById('link-earned')?.remove();
 }
-function announceRefit(id){
+function announceRefit(id,upgrade=false,pairs=[]){
   clearLinkNotice();
   const box=reportNode('aside','link-earned legend-earned'),icon=document.createElement('canvas');
   icon.width=icon.height=32;icon.getContext('2d').drawImage(refitTile(id),0,0);
   box.id='link-earned';box.setAttribute('role','status');box.style.borderColor=refitArt[id][0];
-  box.append(icon,reportNode('small','','改装成型'),reportNode('b','',refitStyle(id)),reportNode('span','',refits[id][0]+' · 每舱重置'));
+  const modern=bossRulesVersion>=13,rank=modern?refitRank(id):0;
+  const title=upgrade?(rank===3?'流派觉醒':'改装强化'):'改装成型';
+  const name=refitStyle(id)+(modern?' · '+growthLabel(id):'');
+  const path=modern && refitPaths[id];
+  const detail=modern?(rank===3?path.awake:rank===2?path.core:path.base):refits[id][0]+' · 每舱重置';
+  box.append(icon,reportNode('small','',title),reportNode('b','',name),reportNode('span','',detail));
+  if(pairs.length)box.append(reportNode('span','','联动 · '+pairs.map(pairName).join('、')));
   instruments.panel.parentNode.append(box);
-  linkTimer=setTimeout(clearLinkNotice,2400);
+  linkTimer=setTimeout(clearLinkNotice,upgrade?3200:2400);
 }
 function announceLinks(pairs,id){
   clearLinkNotice();
@@ -152,6 +165,8 @@ function shelfSuggestion(item){
   const card=moduleCatalog[item.id],links=combosWith(item.id,owned);
   if(links.length)return {score:10+links.length,reason:'补齐 '+links.map(pairName).join('、')};
   if(item.id===17 && health<=2)return {score:8,reason:'体力偏低，立即回复 2 点'};
+  const tip=growthTip(card);
+  if(tip)return {score:refitRank(rewardHistory.refit)>0?9:7,reason:tip};
   if(card.arrow===voyageArrow)return {score:6,reason:voyageArrow+'箭专属'};
   if(card.kind==='dual')return {score:5,reason:'同时利用两种已装频段'};
   if(card.kind==='basic' && has(item.id) && buildDelta(item.id))return {score:4,reason:'强化已有的'+card.name};

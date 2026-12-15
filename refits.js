@@ -18,15 +18,20 @@ const deepRefits={
 function refitStyle(id){
   return bossRulesVersion>=9?refitStyles[id]:refits[id][0];
 }
-function refitCount(row){return Number(!!row.refitUsed)+(row.advancedUses??0);}
+function refitCount(row){return row.refitPulses??(Number(!!row.refitUsed)+(row.advancedUses??0));}
 function refitContribution(row){
   return '触发 '+(row.refitTriggers??refitCount(row))+' 次 · 直伤 '+(row.refitDamage??0)+
     (row.refitBlocks?' · 消弹 '+row.refitBlocks:'')+(row.refitMarks?' · 传印 '+row.refitMarks:'');
 }
-function dealRefitDamage(enemy,amount,kind,arrow){
+function dealRefitDamage(enemy,amount,kind,arrow,pulse){
   const hp=enemy.hp;
   loseEnemyHealth(enemy,amount,kind,arrow);
-  if(bossRulesVersion>=9 && enemy.hp<hp)m.refitDamage=roundDamage((m.refitDamage??0)+hp-Math.max(0,enemy.hp));
+  if(bossRulesVersion>=9 && enemy.hp<hp){
+    m.refitDamage=roundDamage((m.refitDamage??0)+hp-Math.max(0,enemy.hp));
+    if(m.impact)creditRefit(pulse);
+    return true;
+  }
+  return false;
 }
 function counterRefit(enemy){
   if(enemy.hp<=0)return;
@@ -40,16 +45,16 @@ function counterRefit(enemy){
     counterFinale(enemy);
   }
 }
-function refitPulse(center,radius,power){
+function refitPulse(center,radius,power,pulse){
   const targets=live().filter(e=>e!==center && !e.boss && !e.part && !e.elite && !e.ward && !e.pillar &&
     !e.prism && !e.relayPost && !tetherProtected(e) && !(e.shieldUntil>t) && !reflectsArrow(e) && dist(center,e)<=radius)
     .sort((x,y)=>dist(center,x)-dist(center,y)).slice(0,3);
-  for(const target of targets){dealRefitDamage(target,power);arrowImpact(target,'echo');}
+  for(const target of targets){dealRefitDamage(target,power,undefined,undefined,pulse);arrowImpact(target,'echo');}
 }
 function tickResidue(){
   const wave=m.residue;
   if(!wave || t<wave.next)return;
-  refitPulse(wave,2,1);
+  refitPulse(wave,2,1,wave.pulse);
   m.advancedUses=(m.advancedUses??0)+1;
   if(m.advancedUses===2)delete m.residue;
   else wave.next+=.5;
@@ -63,13 +68,17 @@ function rhythmRefit(){
 function rhythmHit(enemy){
   if(!(m.rhythmUntil>t) || enemy.hp<=0 || (m.advancedUses??0)>=2)return;
   m.advancedUses=(m.advancedUses??0)+1;
-  dealRefitDamage(enemy,1);
+  if(dealRefitDamage(enemy,1) && m.impact)m.impact.spent++;
 }
 const advancedRefits={
   fork:'此后每隔至少 2 秒，第三跳还能再分裂，最多追加 2 次。',
   relay:'此后每隔至少 2 秒，引爆给 3 格内一个未标记的小怪挂标 3 秒，最多 2 次。'
 };
 function refitEffect(id){
+  if(bossRulesVersion>=13){
+    const path=refitPaths[id];
+    return path.base+' '+path.detail+' 适配两件 · '+path.core+'。三件觉醒 · '+path.awake+'。'+finaleHint(id);
+  }
   const extra=bossRulesVersion>=9 && deepRefits[id]?'每舱一次。'+deepRefits[id]:
     (bossRulesVersion>=8 && advancedRefits[id] || '每舱一次。');
   return refits[id][1]+extra+finaleHint(id);
@@ -91,6 +100,7 @@ function refitSignal(id,at,msg){
 function triggerRefit(id,at){
   if(!refitReady(id))return false;
   m.refitUsed=true;
+  if(bossRulesVersion>=12 && m.effectiveRecalls!==undefined)m.refitAt=Number(t.toFixed(2));
   refitSignal(id,at,refitStyle(id));
   return true;
 }
@@ -119,6 +129,11 @@ function refitBurst(id,source){
   }else dealRefitDamage(target,3);
 }
 function returnRefit(enemy,arrow){
+  if(bossRulesVersion>=13){
+    if(arrow.deliberate && activeRefit('trace'))pulseOnReturn(enemy);
+    if(rewardHistory.refit==='twins')twinCross(enemy,arrow,true);
+    return;
+  }
   if(arrow.deliberate && triggerRefit('trace',enemy)){
     m.trace={x:enemy.x,y:enemy.y,until:t+1.5};
     if(bossRulesVersion>=9)m.residue={x:enemy.x,y:enemy.y,next:t+.5};
@@ -129,26 +144,116 @@ function returnRefit(enemy,arrow){
 }
 function refitAbsorbs(shot,next){
   const trace=m.trace;
-  if(!trace || shot.reflected || trace.until<=t || segmentDistance(trace,shot,next)>.85)return false;
-  if(bossRulesVersion>=9)m.refitBlocks=1;
+  if(!trace || shot.reflected || trace.until<=t)return false;
+  if(trace.to){
+    if(Math.min(segmentDistance(shot,trace,trace.to),segmentDistance(next,trace,trace.to))>.65)return false;
+  }else if(segmentDistance(trace,shot,next)>.85)return false;
+  if(bossRulesVersion>=9)m.refitBlocks=(m.refitBlocks??0)+1;
+  if(m.impact)creditRefit();
   delete m.trace;arrowImpact(trace,'echo');return true;
+}
+// The first boss uses the existing prize checkpoint. Rebuilding the panel
+// after reload must not draw from the voyage RNG or reroll the offer.
+const refitRoots={fork:0,relay:3,counter:6};
+function outerRefitChoices(){
+  const keys=['twins','fork','relay','counter','trace','rhythm'];
+  const compatible=keys.filter(id=>supportsRefit(id,voyageArrow,owned));
+  // Stable ties preserve the original arrow and root preferences.
+  if(bossRulesVersion>=13)compatible.sort((left,right)=>refitRank(right)-refitRank(left));
+  const choices=compatible.slice(0,3).map(id=>({id}));
+  // Long Line and Silent arrows can leave fewer than three compatible fits.
+  // Only supply a missing root when necessary, respecting banished modules.
+  for(const [id,root] of Object.entries(refitRoots)){
+    if(choices.length===3)break;
+    if(eligible(root) && supportsRefit(id,voyageArrow,[...owned,root]))choices.push({id,root});
+  }
+  return choices;
+}
+function showOuterRefits(prize){
+  const choices=outerRefitChoices();
+  const actions=choices.map(({id,root})=>{
+    const [name,effect]=refits[id],extra=root===undefined?'':' · 赠'+moduleCatalog[root].name;
+    return [name+extra+'　'+(bossRulesVersion>=13?refitPaths[id].base:effect),()=>{
+      if(pendingReward!==prize || rewardHistory.refit || !outerRefitChoices().some(row=>row.id===id && row.root===root))return;
+      if(root!==undefined)grant(root);
+      rewardHistory.refit=id;
+      chooseTrialRefit(name);
+      recordTrialStyle(id);
+      noteUnlock('免费改装 · '+refitStyle(id));
+      sound.play('link');
+      afterReward();
+      announceRefit(id);
+    },{tip:refitEffect(id)}];
+  });
+  actions.push(['跳过改装　之后可在商店花 '+refitCost+' 晶币改装',()=>{
+    if(pendingReward!==prize)return;
+    chooseTrialRefit('跳过');afterReward();
+  }]);
+  panel(prize.text,actions);
+  showBossPrize(prize.text);
+  const host=instruments.panel;
+  host.classList.add('refit-prize');
+  // Multiple first-clear unlocks must not push the actual reward below the fold.
+  host.querySelector('.prize-banner').append(host.querySelector('.panel-copy'));
+  const detail=host.querySelector('.prize-detail'),unlocks=detail.querySelectorAll('.signal-item');
+  if(unlocks.length){
+    const journal=document.createElement('details');
+    journal.append(reportNode('summary','','本次解锁 · '+unlocks.length+' 条记录'),detail);
+    host.append(journal);
+  }else detail.remove();
+  const title='航程改装 · 免费'+(choices.length===3?'三选一':'选一项');
+  const heading=bossRulesVersion>=13?refitGuide(choices.map(row=>row.id),title):reportNode('h3','refit-title',title);
+  if(bossRulesVersion<13)heading.append(reportNode('small','','本航次有效 · 选定后不可更换'));
+  const group=host.querySelector('.panel-actions');
+  group.style.setProperty('--refit-count',choices.length);
+  group.before(heading);
+  const buttons=host.querySelectorAll('.panel-actions button');
+  choices.forEach(({id,root},i)=>{
+    const button=buttons[i],icon=document.createElement('canvas');
+    icon.width=icon.height=32;icon.setAttribute('aria-hidden','true');
+    icon.getContext('2d').drawImage(refitTile(id),0,0);
+    button.classList.add('refit-pick');button.dataset.refit=id;
+    button.style.setProperty('--refit-color',refitArt[id][0]);
+    const title=reportNode('b','',button.firstChild.textContent.trim());
+    if(root!==undefined && bossRulesVersion>=13){
+      title.textContent=refits[id][0];
+      title.append(reportNode('em','refit-gift','赠'+moduleCatalog[root].name));
+    }
+    title.prepend(icon);button.firstChild.replaceWith(title);
+    const finale=id==='twins' && bossRulesVersion<13?null:finaleCards[id];
+    button.append(reportNode('small','',bossRulesVersion>=13?growthLabel(id)+' · '+finale[0]:
+      finale?'终极 · '+finale[0]:'交汇共振 · 范围伤害'));
+  });
+  host.setAttribute('aria-label',title);
+  host.scrollTop=0;
+  if(bossRulesVersion>=13)previewRefits(group);
+  showTrialRefits(choices);
 }
 function refitActions(shop){
   const choice=rewardHistory.refit;
-  const label=choice?'已改装 · '+refits[choice][0]:'航程改装　本航次限选一项（'+refitCost+' 晶币）';
+  if(bossRulesVersion>=13 && !choice)recordRefitShelf();
+  const early=bossRulesVersion>=12 && sector===0;
+  const label=choice?'已改装 · '+refits[choice][0]:'航程改装　'+(early?'提前安装，替代首领后的免费改装':'本航次限选一项')+'（'+refitCost+' 晶币）';
   return [label,()=>{
     if(pendingReward!==shop || rewardHistory.refit)return;
-    const actions=Object.entries(refits).filter(([key])=>supportsRefit(key,voyageArrow,owned)).map(([key,[name]])=>
-      [name+(bossRulesVersion>=9?' · '+refitStyle(key):'')+'　'+refitEffect(key),()=>{
+    if(bossRulesVersion>=13)recordRefitShelf(true);
+    const available=Object.entries(refits).filter(([key])=>supportsRefit(key,voyageArrow,owned));
+    const actions=available.map(([key,[name]])=>
+      [name+(bossRulesVersion>=9?' · '+refitStyle(key):'')+'　'+(bossRulesVersion>=13?growthLabel(key)+' · '+refitPaths[key].base:refitEffect(key)),()=>{
         if(pendingReward!==shop || crystals<refitCost || rewardHistory.refit || !supportsRefit(key,voyageArrow,owned))return;
         rewardHistory.refit=key;spendCrystals(refitCost,'改装·'+name);
         noteUnlock('航程改装 · '+refitStyle(key));sound.play('link');showReward();writeVoyage();
         if(bossRulesVersion>=9)announceRefit(key);
-      },{disabled:crystals<refitCost}]);
+      },{disabled:crystals<refitCost,tip:refitEffect(key)}]);
     actions.push(['取消',showReward]);
-    panel('仅本航次可用，选定后不可更换。每舱重置。花费 '+refitCost+' 晶币，'+
+    panel((early?'击破外环首领后可免费选一次。现在购买将放弃免费机会。':'')+'仅本航次可用，选定后不可更换。每舱重置。花费 '+refitCost+' 晶币，'+
       (crystals<refitCost?'还差 '+(refitCost-crystals)+' 晶币。':'购后余 '+(crystals-refitCost)+' 晶币。'),actions);
     instruments.panel.classList.add('station-service');instruments.panel.scrollTop=0;
+    if(bossRulesVersion>=13){
+      const group=instruments.panel.querySelector('.panel-actions'),ids=available.map(([key])=>key);
+      if(ids.length)group.before(refitGuide(ids,'改装效果'));
+      previewRefits(group,ids);
+    }
     instruments.panel.querySelector('button:enabled')?.focus({preventScroll:true});
   },{badge:'refit',disabled:!!choice}];
 }

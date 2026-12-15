@@ -104,9 +104,10 @@ function captureVoyage() {
     if(encounter)data.encounter=encounter;
   }else{
     data.encounter=encounter;
+    // A checkpoint can precede the draw that prunes expired trails.
     data.battle={wave,reserve:waveReserve,mirror,inv,fast,catchStreak,resonanceUntil,hitstopRemaining,enemies:es,shots,arrow:packArrow(),metrics:m,fx,
-      wake:arrowWake,bursts:arrowBursts,remainder:frameRemainder,endEffectTime};
-    if(twinArrow){data.battle.twinArrow=packArrow(twinArrow);data.battle.twinWake=twinWake;}
+      wake:arrowWake.slice(-256),bursts:arrowBursts,remainder:frameRemainder,endEffectTime};
+    if(twinArrow){data.battle.twinArrow=packArrow(twinArrow);data.battle.twinWake=twinWake.slice(-256);}
   }
   return data;
 }
@@ -187,6 +188,9 @@ function validVoyage(data) {
   if(history?.contract!==undefined && (!(data.bossRulesVersion>=8) || !(data.bossRulesVersion>=9?
     Object.hasOwn(fieldDeals,history.contract):['lab','trader'].includes(history.contract))))return false;
   if(history?.refit!==undefined && (!(data.bossRulesVersion>=7) || !supportsRefit(history.refit,type,data.owned)))return false;
+  if(data.voyageStats?.finals?.twins && (!(data.bossRulesVersion>=13) || history?.refit!=='twins'))return false;
+  if(history?.refitDrafts!==undefined && (!(data.bossRulesVersion>=13) || !history.refit ||
+    data.sector<1 || !between(history.refitDrafts,1,2)))return false;
   if(!(data.bossRulesVersion>=5) && data.voyageMirror?.some(id=>id!=='hull' && id!=='crystal'))return false;
   for(const key of ['redraw','discount']){
     const used=history?.[key+'At'];
@@ -310,6 +314,9 @@ function validVoyage(data) {
     (b.metrics.firstUseBehind!==undefined && (data.room!==regentRoom || !comparisonMode || typeof b.metrics.firstUseBehind!=='boolean')) ||
     (b.metrics.mainHit!==undefined && typeof b.metrics.mainHit!=='boolean') ||
     (b.metrics.refitUsed!==undefined && (!history?.refit || b.metrics.refitUsed!==true)) ||
+    !validRefitProgress(data,b.metrics,history?.refit,point) ||
+    (b.metrics.refitAt!==undefined && (!(data.bossRulesVersion>=12) || !b.metrics.refitUsed ||
+      !Number.isFinite(b.metrics.refitAt) || b.metrics.refitAt<0 || b.metrics.refitAt>data.time+.00500001)) ||
     (b.metrics.advancedReady!==undefined && (!(data.bossRulesVersion>=8) || !b.metrics.refitUsed ||
       !advancedRefits[history.refit] || !positive(b.metrics.advancedReady) || b.metrics.advancedReady>data.time+2+1e-8)) ||
     (b.metrics.advancedUses!==undefined && (!between(b.metrics.advancedUses,1,2) || (!b.metrics.advancedReady &&
@@ -317,12 +324,16 @@ function validVoyage(data) {
     (b.metrics.counterUntil!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || history.refit!=='counter' ||
       !positive(b.metrics.counterUntil) || b.metrics.counterUntil>data.time+4+1e-8)) ||
     (b.metrics.rhythmUntil!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || history.refit!=='rhythm' ||
-      !positive(b.metrics.rhythmUntil) || b.metrics.rhythmUntil>data.time+3+1e-8)) ||
+      !positive(b.metrics.rhythmUntil) || b.metrics.rhythmUntil>data.time+
+      (data.bossRulesVersion>=13 && growthCards('rhythm',data.owned).length>=2?5:3)+1e-8)) ||
     (b.metrics.residue!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || history.refit!=='trace' ||
       !point(b.metrics.residue) || !positive(b.metrics.residue.next) || b.metrics.residue.next>data.time+.5+1e-8 || b.metrics.advancedUses===2)) ||
     (b.metrics.refitDamage!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || !positive(b.metrics.refitDamage) || b.metrics.refitDamage>1e9)) ||
-    (b.metrics.refitBlocks!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed || history.refit!=='trace' || b.metrics.refitBlocks!==1)) ||
-    (b.metrics.refitMarks!==undefined && (!(data.bossRulesVersion>=9) || history?.refit!=='relay' || !between(b.metrics.refitMarks,1,b.metrics.advancedUses??0))) ||
+    (b.metrics.refitBlocks!==undefined && (!(data.bossRulesVersion>=9) || !b.metrics.refitUsed ||
+      !(history.refit==='trace' || (data.bossRulesVersion>=13 && history.refit==='counter')) ||
+      !between(b.metrics.refitBlocks,1,(history.refit==='counter'?2:1)*(b.metrics.refitPulses??1)))) ||
+    (b.metrics.refitMarks!==undefined && (!(data.bossRulesVersion>=9) || history?.refit!=='relay' ||
+      !between(b.metrics.refitMarks,1,b.metrics.refitPulses??b.metrics.advancedUses??0))) ||
     (b.metrics.precision!==undefined && (!(data.bossRulesVersion>=8) || !between(b.metrics.precision,0,3))) ||
     !validReturnStats(b.metrics) ||
     (!(data.bossRulesVersion>=9) && returnFields.some(key=>b.metrics[key]!==undefined)) ||
@@ -540,6 +551,8 @@ function validVoyage(data) {
       (arrow.piercedCount!==undefined && (type!=='静默' || !between(arrow.piercedCount,0,arrow.visited?.length??0))) ||
       (arrow.chargedLine!==undefined && arrow!==b.arrow) ||
       (arrow.pairedUsed!==undefined && (arrow.pairedUsed!==true || !data.owned.includes(moduleEffects.pairedMark))) ||
+      ['splitPair','splitFour','threaded'].some(k=>arrow[k]!==undefined && (arrow[k]!==true || arrow!==b.arrow ||
+        !(data.bossRulesVersion>=13) || history?.refit!==(k==='threaded'?'twins':'fork') || !b.metrics.refitUsed)) ||
       (arrow.chasing!==undefined && (arrow.chasing!==true || !data.owned.includes(moduleEffects.chase) || !['out','wait'].includes(arrow.state))) ||
       (arrow.momentum!==undefined && (arrow.momentum!==true || !data.owned.includes(moduleEffects.momentum) || !['out','wait'].includes(arrow.state))) ||
       (arrow.ballast!==undefined && (arrow.ballast!==true || type!=='重鸣' || !data.owned.includes(moduleEffects.ballast))) ||

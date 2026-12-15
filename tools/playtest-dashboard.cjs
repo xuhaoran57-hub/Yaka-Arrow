@@ -18,14 +18,21 @@ function dashboard(reports){
       const [,name,...values]=s.split(' · ');
       return '<article><strong>'+esc(name)+'</strong>'+values.map(v=>'<small>'+esc(v)+'</small>').join('')+'</article>';
     }).join('');
-    const groups=[['选牌和构筑',/^(模块 · |通关主频段 · )/],['特殊门和消费',/^(特殊门 · |改装 · |留货 · |晶币消费)/],['战败复盘','战败 · ']];
+    const refits=charts(/^(免费改装(展示|领取|首战触发|前两战触发)|内核首战已(强化|觉醒)) /);
+    const timing=lines.find(line=>line.startsWith('免费改装首次触发'));
+    const impact=charts(/^(商店改装打开|商店打开后购买|改装有效触发|安装首战产生收益|航程中曾强化|航程中曾觉醒) /);
+    const gains=lines.filter(s=>/^(成长 · |改装收益 · |改装首次收益 · )/.test(s)).map(s=>'<p>'+esc(s)+'</p>').join('');
+    const groups=[['航程改装明细',/^(免费选项 · |改装 · )/],['选牌和构筑',/^(模块 · |通关主频段 · )/],['特殊门和消费',/^(特殊门 · |留货 · |晶币消费)/],['战败复盘','战败 · ']];
     const extras=groups.map(([title,test])=>{
       const rows=lines.filter(line=>typeof test==='string'?line.startsWith(test):test.test(line));
       return rows.length?'<details><summary>'+title+' · '+rows.length+'</summary><pre>'+esc(rows.join('\n'))+'</pre></details>':'';
     }).join('');
     return '<section id="v'+i+'"><h2>'+esc(build)+'</h2><p>'+esc(lines.slice(0,2).join('　'))+'</p><main>'+overview+'</main>'+
       '<h3>主动收箭与双穿</h3>'+notes+'<main>'+actions+'</main>'+
-      (styles?'<h3>终极流派</h3><p>成型舱位按实际航程从 1 数起。触发与伤害比例仅计已结算、成型位置已知且后续战斗明细完整的航次。累计值取所有有明细的已结束战斗。</p><main>'+styles+'</main>':'')+
+      (refits?'<h3>航程改装与构筑成长</h3><main>'+refits+'</main><p>'+esc(timing??'')+'。触发率按领取后已结算且有明细的首战、前两战分别统计。内核只统计首战已结算且记录改装进度的航次，已强化包含觉醒。</p>':'')+
+      (impact || gains?'<h3>改装实际收益与成长时间</h3><main>'+impact+'</main>'+gains+
+        '<p>改装造成直伤或消弹即计一次有效触发，多目标和延迟伤害去重。直伤占比以有明细的战斗总扣血为分母，终极单列。成长比例只看已结算且有完整记录的改装航次，首次时点含仍在进行的航次。</p>':'')+
+      (styles?'<h3>终极流派</h3><p>获得改装或无声折线即解锁。首次有效终极要求实际扣血，舱位从 1 数起，时间从出航累计战斗秒数。解锁后触发与伤害比例只计已结算且明细完整的航次。</p><main>'+styles+'</main>':'')+
       '<h3>训练与首领练习</h3><main>'+charts(/^(首训步骤|练习击破|练习后同首领|抵达外环首领前)/)+'</main>'+extras+
       '<details><summary>完整报告与样本范围</summary><pre>'+esc(report)+'</pre></details></section>';
   });

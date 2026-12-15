@@ -185,6 +185,7 @@ function renderMilestones(host,wallet,message=''){
   }
 }
 const styleBadges={
+  twins:['双弦合奏',[65,99,54,28,54,99,65],'#e4caff','#9f84ff'],
   fork:['群星四散',[65,99,54,28,8,8,8],'#a4efff','#7b9cfc'],
   trace:['归途留声',[8,16,63,81,33,2,28],'#93ffe2','#3faebd'],
   rhythm:['三拍合鸣',[0,8,42,107,42,8,0],'#ffbee6','#cc85fc'],
@@ -204,7 +205,8 @@ function badgeCount(){
 function renderStyleBadges(host,wallet){
   const cleared=wallet.career?.styles??[];
   for(const id of cleared)discover('style-badge/'+id);
-  const box=careerSection(host,'style-log','流派成就 · 徽章 '+badgeCount()+' / 6 · 通关 '+cleared.length+' / 6');
+  const total=Object.keys(styleBadges).length;
+  const box=careerSection(host,'style-log','流派成就 · 徽章 '+badgeCount()+' / '+total+' · 通关 '+cleared.length+' / '+total);
   box.append(reportNode('p','career-muted','终极效果造成伤害并赢下本舱，即可收藏徽章。带着有效触发记录完成 25 舱，徽章升为金边。'));
   const grid=reportNode('div','style-grid');
   for(const [id,[name,pixels,light,dark]] of Object.entries(styleBadges)){

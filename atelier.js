@@ -452,7 +452,17 @@ function paintCombat(effectTime) {
     if(phase==='play' && boss.phase===1 && t<1.2 && !skipOpening())drawBossBackdrop(n,sector,t);
     if(phase==='end' && p.hp>0 && boss.hp<=0)drawBossWreck(boss,sector,n,1-clearTimeLeft/bossClearTime);
   }
-  if(m.trace?.until>t)dial(m.trace.x,m.trace.y,.85,'#8aeccc');
+  if(m.trace?.until>t){
+    const {x,y,to}=m.trace;
+    if(to){
+      ctx.save();
+      ctx.lineCap='round';
+      line(x,y,to.x,to.y,'#8aeccc1c',1.3);
+      pixelLine(x,y,to.x,to.y,'#8aeccc',2);
+      dial(x,y,.65,'#8aeccc');dial(to.x,to.y,.65,'#8aeccc');
+      ctx.restore();
+    }else dial(x,y,.85,'#8aeccc');
+  }
   drawRefitSignals(effectTime);
   if(rotationActor(boss))drawBossArena(boss);
   const wall=mirrorWallAt(t);

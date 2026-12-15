@@ -94,12 +94,12 @@ function runFifthChecks(){
     check(archiveFacts.has('style-badge/'+id) && voyageStats.unlocks.filter(label=>label.includes(finaleCards[id][0]+'徽章')).length===1,'独立且唯一的徽章 '+id);
   }
   showMainMenu();showJournal();
-  check($('#style-log').querySelectorAll('canvas').length===6 && $('#style-log').textContent.includes('徽章 6 / 6'),'六枚像素徽章可回看');
+  check($('#style-log').querySelectorAll('canvas').length===7 && $('#style-log').textContent.includes('徽章 7 / 7'),'七枚像素徽章可回看');
   archiveFacts.delete('style-badge/fork');
   recoverJournalArchive([{...lost,stats:{...lost.stats,finals:{fork:{count:1,damage:2}}}}]);
   check(!archiveFacts.has('style-badge/fork'),'旧战报战败不推断徽章');
   recoverJournalArchive([{...lost,won:true,stats:{...lost.stats,finals:{fork:{count:1,damage:2}}}}]);
-  check(badgeCount()===6,'旧胜利战报有伤害补发');
+  check(badgeCount()===Object.keys(styleBadges).length,'旧胜利战报有伤害补发');
   renderStyleBadges($('#journal-archive'),{career:{styles:['relay']}});
   check($('#style-log').querySelectorAll('.gilded').length===1 && $('#style-log .gilded').textContent.includes('星印连锁'),'通关流派独立金边');
 

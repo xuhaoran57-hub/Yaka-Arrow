@@ -2,7 +2,7 @@
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
 // The existing run-level rules snapshot also keeps early battles stable after an update.
-const currentBossRules=11;
+const currentBossRules=13;
 let bossRoster=null,bossRulesVersion=0;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,roomVersion=0,voyageTunings=[];
 let voyageArrow='标准',voyageForm=0,standardExclusives=true,voyagePoolVersion=currentPoolVersion;
@@ -596,7 +596,8 @@ function voyagePool(){
 const rewardTiers=['roots','normal','elite','challenge','boss','threat','rescue','prep'];
 function offerModules(tier,band){
   const source=voyageDraftTier(tier,rewardHistory.version===1);
-  const options=drawModules(voyagePool(),owned,source,random,rewardHistory,band,voyageArrow);
+  const pool=voyagePool(),options=drawModules(pool,owned,source,random,rewardHistory,band,voyageArrow);
+  if(bossRulesVersion>=13 && tier!=='roots' && tier!=='prep')guideRefitOffer(options,pool);
   if(tier!=='roots' && tier!=='prep')rewardHistory.screens++;
   if(options.some(id=>moduleCatalog[id].quality==='legendary'))rewardHistory.seenLegendary=true;
   return options;
@@ -718,6 +719,8 @@ function showRewardOptions(choice){
     case 'module':return showModules(choice);
     case 'notice':{
       const node=currentNode();
+      if(bossRulesVersion>=12 && sector===0 && node?.type==='boss' && !rewardHistory.refit &&
+        !tourMode && !dailyMode && !sparring)return showOuterRefits(choice);
       const notice=actions=>{
         panel(choice.text,actions);
         if(node?.type==='boss' && !dailyMode)showBossPrize(choice.text);

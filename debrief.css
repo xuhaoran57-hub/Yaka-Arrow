@@ -88,6 +88,81 @@
 .prize-banner h2 { font-size: clamp(22px,4.5cqh,42px); }
 .prize-detail .signal-list,.prize-warning { margin-top: 8px; }
 .prize-warning { color: #ffbb99; }
+#panel.boss-prize.refit-prize {
+  grid-area:1/1/-1/-1; width:min(850px,96%); max-height:calc(100% - 54px - var(--safe-top,0px) - var(--safe-bottom,0px));
+  margin-block:var(--safe-top,0px) calc(46px + var(--safe-bottom,0px)); overscroll-behavior:contain;
+}
+.console:has(.refit-prize) .battle-hud { visibility:hidden; }
+.refit-prize .prize-banner { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.refit-prize .panel-copy { margin-left:auto; }
+.refit-prize summary { padding:6px 4px; color:#a9f7dc; font-size:14px; line-height:1.4; }
+.refit-prize .refit-title {
+  display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px;
+  font-size:1.1em; color:#ffe584; margin:.9em 0 .35em;
+}
+.refit-title small { font-size:.82em; color:#e0d9ef; font-weight:normal; }
+#panel .refit-guide { min-width:0; font-size:14px; line-height:1.45; color:#e0d9ef; }
+#panel .refit-guide summary {
+  display:flex; align-items:center; gap:6px; min-height:40px; box-sizing:border-box;
+  cursor:pointer; padding:4px; color:#a9f7dc; list-style:none; text-align:left;
+}
+.refit-guide summary::-webkit-details-marker { display:none; }
+.refit-guide summary b { font-size:16px; color:#ffe584; }
+.refit-guide summary span { margin-left:auto; text-align:right; text-decoration:underline; text-underline-offset:3px; }
+.refit-guide summary::after { content:'▾'; }
+.refit-guide[open] summary::after { content:'▴'; }
+.refit-guide summary:focus-visible { outline:2px solid #87ffdb; outline-offset:-2px; }
+.refit-guide section {
+  margin-block:6px; padding:6px 10px; background:#221e39; border-left:3px solid var(--refit-color); text-align:left;
+}
+.refit-guide section b { color:var(--refit-color); }
+#panel .refit-guide p { margin:2px 0; font:inherit; color:inherit; }
+.refit-prize .panel-actions { grid-template-columns:repeat(var(--refit-count),minmax(0,1fr)); margin-top:6px; }
+@container (max-width: 520px) {
+  .refit-prize .panel-actions { grid-template-columns:1fr; }
+}
+.refit-prize .refit-pick {
+  display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:0;
+  color:var(--refit-color); border-left-color:var(--refit-color); padding:12px;
+}
+.refit-pick b { display:flex; gap:6px; align-items:center; }
+.refit-gift { color:#ffe584; font-size:.92em; font-style:normal; white-space:nowrap; }
+.refit-pick b canvas { width:28px; height:28px; image-rendering:pixelated; }
+.refit-pick .refit-demo {
+  height:clamp(32px,6.5cqh,56px); width:100%; object-fit:contain; align-self:stretch;
+  background:#171729; image-rendering:pixelated; border-radius:3px;
+}
+.station-service canvas.refit-demo { width:116px; height:32px; margin-right:8px; vertical-align:middle; }
+.module-card .growth-stat { font-weight:bold; color:#ffe08d; }
+.refit-pick small { margin-top:auto; font-size:.92em; }
+.refit-prize .refit-pick:is(:hover,:focus-visible) { background:#392f52; border-color:var(--refit-color); }
+.refit-prize .action:last-child { grid-column:1/-1; text-align:center; border-left-color:#8279aa; background:#1d1831; }
+@container (max-height: 560px) {
+  #panel.boss-prize.refit-prize { padding:5px 8px; }
+  .refit-prize .prize-banner { padding:3px 6px; margin-bottom:0; }
+  .refit-prize .prize-banner h2 { font-size:18px; }
+  .refit-prize .prize-banner .report-portrait { height:26px; width:auto; }
+  .refit-prize .panel-copy { font-size:13px; }
+  .refit-prize .refit-title { margin:4px 0; font-size:16px; line-height:1.3; }
+  #panel.refit-prize .panel-actions { gap:5px; margin-top:4px; }
+  #panel.refit-prize .action { padding:5px 6px; min-height:38px; line-height:1.32; font-size:14px; gap:3px; }
+  .refit-pick b canvas { width:20px; height:20px; }
+  .refit-pick .refit-demo { height:clamp(21px,6.8cqh,32px); }
+  #panel.refit-prize .refit-pick { gap:2px; padding-block:4px; }
+  .refit-prize summary { padding:4px; }
+}
+@container (max-height: 350px) and (min-width: 521px) {
+  #panel .refit-guide summary { min-height:36px; }
+  #panel.refit-prize .refit-pick { display:grid; grid-template-columns:auto minmax(0,1fr); align-content:start; gap:3px 4px; }
+  .refit-pick b:has(.refit-gift) { display:grid; grid-template-columns:auto auto; line-height:1.16; row-gap:1px; }
+  .refit-pick b:has(.refit-gift) canvas { grid-row:span 2; }
+  .refit-gift { grid-column:2; }
+  .refit-pick .refit-demo { width:100%; height:20px; min-width:0; align-self:center; }
+  .refit-pick :is(span,small) { grid-column:1/-1; }
+  .refit-pick b { font-size:13px; gap:3px; }
+  .refit-pick b canvas { width:16px; height:16px; }
+  .refit-pick small { font-size:12px; }
+}
 @container (max-height: 500px) {
   #panel.voyage-result {
     padding: max(10px,var(--safe-top,0px)) max(3cqw,var(--safe-right,0px))

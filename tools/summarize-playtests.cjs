@@ -2,7 +2,8 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
-const finaleNames={fork:'星群分裂',relay:'星印连锁',trace:'回声复奏',counter:'截频震荡',rhythm:'重奏蓄能',silent:'静海贯星'};
+const finaleNames={twins:'双弦扫荡',fork:'星群分裂',relay:'星印连锁',trace:'回声复奏',counter:'截频震荡',rhythm:'重奏蓄能',silent:'静海贯星'};
+const refitNames=['连跳分裂','标记连爆','回程留痕','打断反击','双生交汇','连贯接箭'];
 const rate=(n,d)=>n+'/'+d+(d?'（'+(n/d*100).toFixed(1)+'%）':'（暂无样本）');
 function median(values){
   if(!values.length)return '—';
@@ -13,16 +14,17 @@ function median(values){
 // Runs are already deduplicated, restricted to one build and sorted by actual launch.
 // A saved battle still in progress can change its outcome on resume.
 function actionReport(orderedRuns){
-  const styles=new Map(Object.keys(finaleNames).map(id=>[id,{rooms:[],trips:0,used:0,hits:0,triggers:0,damage:0}]));
+  const styles=new Map(Object.keys(finaleNames).map(id=>[id,{rooms:[],firstRooms:[],firstTimes:[],trips:0,used:0,hits:0,triggers:0,damage:0}]));
   let battles=0,measured=0,unfinished=0,active=0,effective=0,damage=0,kills=0,sweeps=0;
   let thirdActive=0,thirdEffective=0,casts=0,opportunities=0,shown=0,released=0,hit=0;
   for(const runs of orderedRuns)for(const [index,run] of runs.entries()){
     const formed=new Map(),used=new Set(),hitStyles=new Set();
-    let lastMissing=0;
+    let lastMissing=0,clock=0;
     if(run.endedAt===null)unfinished++;
     for(const [i,d] of (run.doors??[]).entries()){
       for(const id of d.formed??[])if(!formed.has(id))formed.set(id,i+1);
       if(!d.battle)continue;
+      const before=clock;clock+=d.battle.seconds;
       battles++;
       if(!d.combat){lastMissing=i+1;continue;}
       const c=d.combat,w=d.recallWindows;
@@ -36,7 +38,13 @@ function actionReport(orderedRuns){
       for(const [id,n] of Object.entries(c.finals)){
         const style=styles.get(id);
         style.triggers++;style.damage+=n;used.add(id);
-        if(n>0)hitStyles.add(id);
+        if(n>0 && !hitStyles.has(id)){
+          hitStyles.add(id);
+          if(!run.doorsPartial && !lastMissing){
+            style.firstRooms.push(i+1);
+            if(d.battle.finalHits?.[id]!==undefined)style.firstTimes.push(before+d.battle.finalHits[id]);
+          }
+        }
       }
     }
     for(const [id,room] of formed)if(!run.doorsPartial){
@@ -57,9 +65,11 @@ function actionReport(orderedRuns){
     '双穿提示时松手 '+rate(released,shown)+' · 提示仍在屏幕时主动召回',
     '提示松手后双穿 '+rate(hit,released)+' · 同一发实际触发双穿加伤');
   for(const [id,s] of styles){
-    lines.push('终极 · '+finaleNames[id]+' · 首次成型 '+s.rooms.length+' 趟 · 中位舱位 '+median(s.rooms)+
-      ' · 成型后触发 '+rate(s.used,s.trips)+' · 造成伤害 '+rate(s.hits,s.trips)+
-      ' · 累计触发 '+s.triggers+' 次 · 直伤 '+Number(s.damage.toFixed(2)));
+    lines.push('终极 · '+finaleNames[id]+' · 已解锁 '+s.rooms.length+' 趟 · 中位舱位 '+median(s.rooms)+
+      ' · 解锁后触发 '+rate(s.used,s.trips)+' · 造成伤害 '+rate(s.hits,s.trips)+
+      ' · 累计触发 '+s.triggers+' 次 · 直伤 '+Number(s.damage.toFixed(2))+
+      (s.firstRooms.length?' · 首次有效终极中位舱位 '+median(s.firstRooms)+'（'+s.firstRooms.length+' 趟）':'')+
+      (s.firstTimes.length?' · 首次有效终极战斗用时中位 '+median(s.firstTimes)+' 秒（'+s.firstTimes.length+' 趟）':''));
   }
   return lines;
 }
@@ -313,14 +323,147 @@ function summarize(samples,activity){
     '观察截止 · '+[...players.values()].filter(p=>p.activity.observed.extended).length+' 人按收集截止时间延长观察，其余截至本机导出',
     '抵达外环首领前见过传说 '+rate(gold,bossArrivals),
     '双频可选时选取 '+rate(dualPicked,dualAvailable)+' · 威胁可避开时进入 '+rate(threatTaken,threatOffered),
-    ...actionReport(launched),...betaReport(players),...doorReport(players)].join('\n');
+    ...actionReport(launched),...refitReport(launched),...growthReport(launched),...betaReport(players),...doorReport(players)].join('\n');
 }
 
+// A choice, a panel view and a purchase are independent events. Accumulate
+// simulation time from installation, excluding travel, menus and pauses.
+function refitReport(orderedRuns){
+  const byName=new Map(),choices=new Map(),times=[];
+  let firstSeen=0,firstUsed=0,coreRuns=0,enhanced=0,awake=0;
+  let eligible=0,shown=0,skips=0,claimed=0,prepaid=0,early=0,observed=0,incomplete=0;
+  for(const runs of orderedRuns)for(const row of runs){
+    const doors=row.doors??[];
+    const boss=doors.findIndex(d=>d.sector==='外环' && d.options[d.chosen]?.kind==='首领' && d.battle?.won);
+    const purchase=doors.findIndex(d=>d.purchases?.some(p=>p.kind==='改装·'+row.refit));
+    const panel=doors[boss]?.freeRefit;
+    const gift=panel?.choice && panel.choice!=='跳过';
+    if(row.bossRulesVersion>=12 && boss>=0){
+      if(purchase>=0 && purchase<boss)prepaid++;
+      else if(!panel && (row.doorsPartial || doors.slice(0,boss).some(d=>!d.purchases || d.purchasesPartial)))incomplete++;
+      else eligible++;
+    }
+    if(panel){
+      shown++;
+      if(panel.choice==='跳过')skips++;
+      if(gift)claimed++;
+      for(const name of panel.offered){
+        const c=choices.get(name)??{shown:0,picks:0};
+        c.shown++;c.picks+=Number(panel.choice===name);choices.set(name,c);
+      }
+    }
+    if(!row.refit)continue;
+    const r=byName.get(row.refit)??{paid:0,free:0,unknown:0,rooms:0,triggers:0,measured:0,damage:0,blocks:0,marks:0};
+    if(gift)r.free++;
+    else if(purchase>=0 || row.bossRulesVersion<12)r.paid++;
+    else r.unknown++;
+    for(const {battle:b} of doors){
+      if(b?.refitUses===undefined)continue;
+      r.rooms++;r.triggers+=b.refitUses;
+      if(!b.refitStats)continue;
+      r.measured++;r.damage+=b.refitStats.damage;r.blocks+=b.refitStats.blocks;r.marks+=b.refitStats.marks;
+    }
+    byName.set(row.refit,r);
+    if(row.bossRulesVersion>=13 && !row.doorsPartial){
+      const rank=doors.find(d=>d.sector==='内核' && d.battle)?.battle.refitStats?.rank;
+      if(rank!==undefined){coreRuns++;enhanced+=Number(rank>=2);awake+=Number(rank===3);}
+    }
+    if(!gift || row.doorsPartial)continue;
+    const after=doors.slice(boss+1).map(d=>d.battle).filter(Boolean);
+    if(after[0]?.refitUses!==undefined){firstSeen++;firstUsed+=Number(after[0].refitUses>0);}
+    if(after.length>=2 && after.slice(0,2).every(b=>b.refitUses!==undefined)){
+      observed++;early+=Number(after[0].refitUses>0 || after[1].refitUses>0);
+    }
+    let elapsed=0;
+    for(const b of after){
+      if(!b.refitStats)break;
+      if(b.refitStats.first!==null){times.push(elapsed+b.refitStats.first);break;}
+      elapsed+=b.seconds;
+    }
+  }
+  const lines=[];
+  if(eligible || shown || prepaid || incomplete){
+    lines.push('免费改装展示 '+rate(shown,eligible)+' · 提前购买 '+prepaid+' 趟 · 来源明细不足 '+incomplete+' 趟',
+      '免费改装领取 '+rate(claimed,shown)+' · 跳过 '+skips+' 趟 · 未选择 '+(shown-claimed-skips)+' 趟',
+      '免费改装首战触发 '+rate(firstUsed,firstSeen)+' · 不足一战或明细不全 '+(claimed-firstSeen)+' 趟',
+      '免费改装前两战触发 '+rate(early,observed)+' · 不足两战或明细不全 '+(claimed-observed)+' 趟',
+      '免费改装首次触发 · 战斗用时中位 '+(times.length?median(times)+' 秒':'暂无')+' · 有完整计时 '+times.length+' 趟');
+    for(const [name,c] of choices)lines.push('免费选项 · '+name+' · 展示后被选 '+rate(c.picks,c.shown));
+  }
+  if(coreRuns)lines.push('内核首战已强化 '+rate(enhanced,coreRuns),'内核首战已觉醒 '+rate(awake,coreRuns));
+  for(const [name,r] of byName)lines.push('改装 · '+name+' 购入 '+r.paid+' 趟 · 已结算 '+r.rooms+' 战 · 触发 '+r.triggers+
+    ' 次 · 免费 '+r.free+' 趟 · 来源未明 '+r.unknown+' 趟 · 贡献明细 '+r.measured+' 战'+
+    (r.measured?' · 直伤 '+Number(r.damage.toFixed(2))+' · 消弹 '+r.blocks+' · 传印 '+r.marks:''));
+  return lines;
+}
+// Measure observed outcomes only. Previous builds do not report proc credits.
+// Door 1 is the first arrival. Rewards are collected after the door's fight.
+function growthReport(orderedRuns){
+  const stats=new Map(),stages={install:[],boost:[],awake:[]},first=[];
+  let shelves=0,open=0,bought=0,afford=0,used=0,earned=0,rooms=0;
+  let firstKnown=0,firstPaid=0,settled=0,boosted=0,awakened=0;
+  for(const runs of orderedRuns)for(const run of runs){
+    let clock=0,installed=null,timed=true,paid=false,firstFight=true;
+    const reached=new Set();
+    for(const [idx,d] of (run.doors??[]).entries()){
+      const b=d.battle,s=b?.refitStats,v=s?.impact;
+      if(d.refitShelf && d.purchases && !d.purchasesPartial){
+        shelves++;afford+=Number(d.refitShelf.affordable);open+=Number(d.refitShelf.opened);
+        bought+=Number(d.refitShelf.opened && d.purchases.some(p=>p.kind==='改装·'+run.refit));
+      }
+      if(v){
+        const item=stats.get(run.refit)??{uses:0,effective:0,damage:0,total:0,blocks:0,spent:0,rooms:0};
+        rooms++;item.rooms++;item.uses+=b.refitUses;item.effective+=v.effective;
+        used+=b.refitUses;earned+=v.effective;
+        item.damage+=s.damage;item.total+=v.total;item.blocks+=s.blocks;item.spent+=v.spent;
+        stats.set(run.refit,item);
+      }
+      if(run.doorsPartial)continue;
+      if(b && installed!==null){
+        if(!v)timed=false;
+        if(firstFight && v){firstKnown++;firstPaid+=Number(v.effective>0);}
+        firstFight=false;
+        if(timed && !paid && v.first!==null){
+          first.push(clock-installed+v.first);paid=true;
+        }
+      }
+      clock+=b?.seconds??0;
+      for(const stage of d.refitStages??[]){
+        if(reached.has(stage))continue;
+        reached.add(stage);
+        if(stage==='install')installed=clock;
+        stages[stage].push({room:idx+1,seconds:clock});
+      }
+    }
+    if(installed!==null && run.endedAt!==null){
+      settled++;boosted+=Number(reached.has('boost'));awakened+=Number(reached.has('awake'));
+    }
+  }
+  const lines=[];
+  if(shelves)lines.push('商店改装打开 '+rate(open,shelves)+' · 初见可负担 '+afford+' 店次',
+    '商店打开后购买 '+rate(bought,open)+' · 同一商店重复打开只计一次');
+  if(rooms)lines.push('改装有效触发 '+rate(earned,used)+' · 有明细 '+rooms+' 战',
+    '安装首战产生收益 '+rate(firstPaid,firstKnown)+' · 包含免费和付费改装',
+    '改装首次收益 · 安装后战斗用时中位 '+(first.length?median(first)+' 秒':'暂无')+' · '+first.length+' 趟');
+  if(settled)lines.push('航程中曾强化 '+rate(boosted,settled),'航程中曾觉醒 '+rate(awakened,settled));
+  for(const [id,rows] of Object.entries(stages))if(rows.length){
+    const title={install:'安装',boost:'强化',awake:'觉醒'}[id];
+    lines.push('成长 · 首次'+title+' · '+rows.length+' 趟 · 中位舱位 '+median(rows.map(r=>r.room))+
+      ' · 出航后战斗用时中位 '+median(rows.map(r=>r.seconds))+' 秒');
+  }
+  for(const [name,s] of stats){
+    const share=s.total?(100*s.damage/s.total).toFixed(1)+'%':'暂无';
+    lines.push('改装收益 · '+name+' · '+s.rooms+' 战 · 有效触发 '+rate(s.effective,s.uses)+
+      ' · 改装直伤 '+Number(s.damage.toFixed(2))+' / '+Number(s.total.toFixed(2))+'（'+share+'） · 消弹 '+s.blocks+
+      (name==='连贯接箭'?' · 满拍强化命中 '+rate(s.spent,2*s.uses):''));
+  }
+  return lines;
+}
 function betaReport(players){
   const ratings=[...players.values()].map(p=>p.agreement).filter(Number.isInteger);
   const bands=new Map(['跃频','标频','截频'].map(b=>[b,0]));
   let classified=0,mixed=0,drills=0,finished=0,practiceKills=0,followed=0,followKills=0,waiting=0;
-  const cards=new Map(),causes=new Map(),specials=new Map(),refits=new Map();
+  const cards=new Map(),causes=new Map(),specials=new Map();
   let first=0,kills=0,open=0,full=0,exits=0,settled=0,withOffers=0,reserved=0,delivered=0,expired=0;
   let next=0,hard=0,noNext=0;
   const card=name=>{
@@ -370,12 +513,6 @@ function betaReport(players){
         }
       }
       for(const item of row.uses??[])card(item.name).uses+=item.count;
-      if(row.refit){
-        const r=refits.get(row.refit)??{runs:0,rooms:0,triggers:0};
-        r.runs++;
-        for(const d of row.doors??[])if(d.battle?.refitUses!==undefined){r.rooms++;r.triggers+=d.battle.refitUses;}
-        refits.set(row.refit,r);
-      }
       for(const d of row.doors??[]){
         for(const {special} of d.options)if(special){
           const label=row.guided && d.sector==='外环'?special+'（保底航次外环）':special;
@@ -403,7 +540,6 @@ function betaReport(players){
     '首次完整通关后下一趟启用静默 '+rate(hard,next)+' · 尚无可判断后续 '+noNext+' 人（同版本）',
     ...[...causes].map(([name,n])=>'战败 · '+name+' '+n+' 次'),
     ...[...specials].map(([name,[seen,choices,picked]])=>'特殊门 · '+name+' 出现 '+seen+' 次 · 已选分岔中进入 '+rate(picked,choices)),
-    ...[...refits].map(([name,r])=>'改装 · '+name+' 购入 '+r.runs+' 趟 · 已结算 '+r.rooms+' 战 · 触发 '+r.triggers+' 次'),
     '留货 · 带出 '+reserved+' 次 · 到店兑现 '+delivered+' 次 · 失效 '+expired+' 次',
     '完整选牌记录 '+withOffers+' 趟 · 每个已关闭牌面只计一次，触发为可计数效果累计，携带胜率仅按终局配装统计',
     ...[...cards].map(([name,c])=>'模块 · '+name+' 展示 '+c.seen+' 屏 · 可选时选取 '+rate(c.picked,c.available)+
@@ -435,6 +571,40 @@ function parseSample(s){
     o.available.every(item=>o.offered.includes(item)) && o.picked.every(item=>o.available.includes(item));
   const validBuild=b=>typeof b==='string' && /^[A-Za-z0-9._-]{1,64}$/.test(b);
   const rowBuild=r=>r.build==null || validBuild(r.build);
+  function validImpact(b,run){
+    const s=b.refitStats,v=s.impact;
+    if(v===undefined)return true;
+    return run.bossRulesVersion>=13 && refitNames.includes(run.refit) && v &&
+      count(v.effective) && v.effective<=b.refitUses && damage(v.total) && v.total>=s.damage &&
+      count(v.spent) && v.spent<=2*v.effective && (!v.spent || run.refit==='连贯接箭') &&
+      (v.effective>0?Number.isFinite(v.first) && v.first>=s.first && v.first<=b.seconds && (s.damage>0 || s.blocks>0):
+        v.first===null && !s.damage && !s.blocks);
+  }
+  function validRefitStats(b,run){
+    const s=b.refitStats;
+    return s && damage(s.damage) && validImpact(b,run) && (run.bossRulesVersion>=13?
+      [0,1,2,3].includes(s.rank) && count(s.blocks) && s.blocks<=b.refitUses*(run.refit==='打断反击'?2:1) &&
+        count(s.marks) && s.marks<=b.refitUses:
+      s.rank===undefined && [0,1].includes(s.blocks) && [0,1,2].includes(s.marks)) &&
+      (b.refitUses>0?Number.isFinite(s.first) && s.first>=0 && s.first<=b.seconds:
+        b.refitUses===0 && s.first===null && !(s.damage || s.blocks || s.marks));
+  }
+  function validRefitChoice(row){
+    const stages=row.doors.flatMap(d=>d.refitStages??[]);
+    if(stages.length && (!refitNames.includes(row.refit) || new Set(stages).size!==stages.length ||
+      (!row.doorsPartial && stages.some((s,i)=>s!==['install','boost','awake'][i]))))return false;
+    if(!(row.bossRulesVersion>=13) && row.doors.some(d=>d.formed?.includes('twins') || Object.hasOwn(d.combat?.finals??{},'twins')))return false;
+    const shown=row.doors.filter(d=>d.freeRefit!==undefined);
+    if(!shown.length)return true;
+    const d=shown[0],p=d.freeRefit;
+    if(shown.length!==1 || !(row.bossRulesVersion>=12) || d.sector!=='外环' || d.options[d.chosen]?.kind!=='首领' ||
+      !d.battle?.won || !p || !names(p.offered,3) || !p.offered.length ||
+      !p.offered.every(name=>refitNames.includes(name)) || new Set(p.offered).size!==p.offered.length)return false;
+    const buy=row.doors.findIndex(door=>door.purchases?.some(item=>item.kind.startsWith('改装·')));
+    if(p.choice==='跳过')return buy<0 || buy>row.doors.indexOf(d);
+    if(p.choice===null)return buy<0 && row.refit===undefined;
+    return buy<0 && p.offered.includes(p.choice) && p.choice===row.refit;
+  }
   const purchase=p=>p && ['商店','隐藏商人','整备','事件','舱室奖励'].includes(p.source) &&
     ['购买模块','传说专柜','修理包','重新进货','精炼','拆卸','神秘商人预付','预购航标','截获航标','乘客日志','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'].includes(p.kind) &&
     count(p.amount) && p.amount>0 && count(p.balance) &&
@@ -455,11 +625,20 @@ function parseSample(s){
     return tide===undefined || (tide && ['offered','taken','hit'].every(k=>count(tide[k])) &&
       tide.hit<=tide.taken && tide.taken<=tide.offered && tide.offered<=w.casts);
   }
-  const door=d=>d && typeof d.sector==='string' && count(d.layer) && count(d.hp) && Array.isArray(d.options) &&
+  const door=(d,run)=>d && typeof d.sector==='string' && count(d.layer) && count(d.hp) && Array.isArray(d.options) &&
     d.options.length>=1 && d.options.length<=3 && d.options.every(o=>o && typeof o.kind==='string' && (o.threat===null || typeof o.threat==='string') && (o.special===undefined || name(o.special))) &&
     (d.reserved===undefined || d.reserved===true) && (d.hold===undefined || ['兑现','失效'].includes(d.hold)) &&
     (d.battle?.fatal===undefined || name(d.battle.fatal)) && (d.battle?.phase===undefined || [1,2,3].includes(d.battle.phase)) &&
     (d.battle?.refitUses===undefined || count(d.battle.refitUses)) &&
+    (d.battle?.refitStats===undefined || validRefitStats(d.battle,run)) &&
+    (d.refitStages===undefined || (run.bossRulesVersion>=13 && d.chosen!==null && Array.isArray(d.refitStages) &&
+      d.refitStages.length>0 && d.refitStages.length<=3 && d.refitStages.every(s=>['install','boost','awake'].includes(s)))) &&
+    (d.refitShelf===undefined || (run.bossRulesVersion>=13 && d.chosen!==null && d.refitShelf &&
+      typeof d.refitShelf.affordable==='boolean' && typeof d.refitShelf.opened==='boolean')) &&
+    (d.battle?.finalHits===undefined || (run.bossRulesVersion>=13 && d.battle.finalHits &&
+      typeof d.battle.finalHits==='object' && !Array.isArray(d.battle.finalHits) &&
+      Object.entries(d.battle.finalHits).every(([id,t])=>style(id) && d.combat?.finals?.[id]>0 &&
+        Number.isFinite(t) && t>=0 && t<=d.battle.seconds))) &&
     (d.formed===undefined || (d.chosen!==null && Array.isArray(d.formed) && d.formed.length<=2 &&
       d.formed.every(style) && new Set(d.formed).size===d.formed.length)) &&
     (d.combat===undefined || (d.chosen!==null && validCombat(d.combat,d.recallWindows))) &&
@@ -503,7 +682,7 @@ function parseSample(s){
       (r.refit===undefined || name(r.refit)) &&
       (r.launchedAt===undefined || (r.launchedAt===null?r.endedAt===null:
         time(r.launchedAt) && r.launchedAt>=r.startedAt)) &&
-      (r.doors===undefined || (Array.isArray(r.doors) && r.doors.length<=25 && r.doors.every(door) && typeof r.doorsPartial==='boolean')) &&
+      (r.doors===undefined || (Array.isArray(r.doors) && r.doors.length<=25 && r.doors.every(d=>door(d,r)) && typeof r.doorsPartial==='boolean' && validRefitChoice(r))) &&
       r.recalls && ['active','passive','system'].every(k=>count(r.recalls[k])) && (r.choices===undefined || choices(r.choices)))){
     throw Error('文件格式不符合随机试玩导出格式');
   }
