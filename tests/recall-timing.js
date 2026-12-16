@@ -126,7 +126,7 @@ function runTimingComparisons(){
       }
     },()=>{
       if(boss.rig===first && t-first.start>=ramLockTime)lockAt??=t;
-      if(boss.rig===first && t-first.start>=ramDashTime)dashAt??=t;
+      if(boss.rig===first && t-first.start>=ramLaunchTime(rules))dashAt??=t;
       if(first.stall!==undefined)stopAt??=t;
       if(boss.hp<=boss.maxHp/2)halfAt??=t;
       if(boss.phase>1)phaseAt??=t;

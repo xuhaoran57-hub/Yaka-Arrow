@@ -1,19 +1,29 @@
-// Rules 14. Keep telegraphs and collisions on the same saved cycle clock.
+// Keep telegraphs and collisions on the same saved cycle clock.
 // All positions in these rigs are world positions, including in mirrored rooms.
-const interactionNotes={
+const oldGateNotes={
   [crabBoss]:['引开两钳，再往外走。金线亮时松手穿双轴，卸钳露核 3 秒。','肩灯换侧。双钳各锁一次，单穿也能停一钳。'],
-  [ramBoss]:['站在入场箭头和条纹墩之间，虚线变实再横移。撞墩扣 4 血，眩晕 2 秒。','看边缘预警，换向连冲。诱撞一座亮墩就能打断连冲。'],
+  [ramBoss]:['站在入场箭头和条纹墩之间，虚线变实再横移。撞墩扣 4 血，眩晕 2 秒。','看边缘预警，换向连冲。诱撞一座亮墩就能打断连冲。']
+};
+const interactionNotes={
+  [crabBoss]:['黄圈跟人，变红就走。双钳依次砸落，金线亮时松手穿双轴，露核 3 秒。','肩灯换侧。躲开第一钳后再看第二个圈，回箭穿轴可停下对应的钳子。'],
+  [ramBoss]:['虚线变实就横移，车身入场后发箭。引它撞条纹墩可扣 4 血，眩晕 2 秒。','换向连冲也会先锁线。横移后追击，诱撞一座亮墩就能打断连冲。'],
   [craneBoss]:['引吊钩到方座上，回程切扣砸座扣 6 血。没切开就躲开圆影。','轮流引向发亮的支座。远轨会折返，红圈固定后撤离。'],
   [tugBoss]:['引带缆蜂挡住锁定重弹，反炸蜂巢。也可先拆炮，趁舰桥外露追击。','两舷分开时引蜂挡炮，合拢时连打。双舷停工后留意舰桥瞄线。'],
   [conductorBoss]:['去程碰亮领拍号角，双环合拢时松手回送，消波并扣 5 血。','读两格短拍、三格长拍。漏拍往亮缝躲。','换边接第二拍。第一拍漏掉可补救，连中加 1 秒破绽。']
 };
 function interactionHint(room,stage=1){
-  return interactionNotes[firstRotationType+room-firstRotationRoom]?.[stage-1];
+  const type=firstRotationType+room-firstRotationRoom;
+  return (bossRulesVersion<16 && oldGateNotes[type] || interactionNotes[type])?.[stage-1];
 }
 function bounded(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
 function pilotPoint(){return {x:p.x,y:p.y};}
 
 const clawFirst=.8,clawSecond=1.6,clawClose=2.65,clawEnd=3.04;
+const clawDropRadius=.88;
+const clawDrops=[
+  {slot:'farClaw',bit:1,key:'first',y:5.25,start:0,lock:clawFirst,land:1.45},
+  {slot:'nearClaw',bit:2,key:'second',y:6.65,start:clawFirst,lock:clawSecond,land:2.55}
+];
 function clawSide(e,s){
   return (mirror?-1:1)*(e.phase===2 && s.round%2?-1:1);
 }
@@ -29,11 +39,11 @@ function stepTrackingClaws(e,s,u,dt){
     return;
   }
   const side=clawSide(e,s);
-  if(!s.first || u<clawFirst)s.first=pilotPoint();
-  if(u>=clawFirst && (!s.second || u<clawSecond))s.second=pilotPoint();
-  if(crossesTime(u,dt,clawFirst)||crossesTime(u,dt,clawSecond))sound.play('warn');
+  for(const {key,start,lock} of clawDrops){
+    if(u>=start && (!s[key] || u<lock))s[key]=pilotPoint();
+    if(crossesTime(u,dt,lock))sound.play('warn');
+  }
   // Keep the lamp, both axles and a walkable spot beyond them collinear.
-  // The two tips still bite exactly where the pilot was marked.
   const other=s.second??s.first,span=other.x-s.first.x;
   const dx=(Math.abs(span)<.45?side:Math.sign(span))*bounded(Math.abs(span)*.48,.82,1.32);
   const mid=bounded((s.first.x+other.x)/2,3.8,12.2);
@@ -42,11 +52,14 @@ function stepTrackingClaws(e,s,u,dt){
   const reach=ramp(u,0,clawFirst)*(1-ramp(u,clawEnd,3.85));
   e.x=lane(3.95);e.y=3.95;
   const lamp=rigPart('lamp');lamp.x=lane(2.55);lamp.y=2.55;
-  for(const [slot,y,bit] of [['farClaw',5.25,1],['nearClaw',6.65,2]]){
+  for(const {slot,y,bit,key,land} of clawDrops){
     const arm=rigPart(slot),ext=bit===1?reach:reach*ramp(u,clawFirst,clawSecond);
     arm.x=e.x+(lane(y)-e.x)*ext;arm.y=e.y+(y-e.y)*ext;
     arm.hp=ext>0 && !open && !(s.stopped&bit)?1:0;
-    if(arm.hp && !s.bitPlayer && u>=clawClose && u<clawEnd){
+    if(!arm.hp)continue;
+    if(bossRulesVersion>=16){
+      if(crossesTime(u,dt,land) && dist(p,s[key])<clawDropRadius)hurt(e,'落钳');
+    }else if(!s.bitPlayer && u>=clawClose && u<clawEnd){
       const {mark,end}=clawJaw(s,bit);
       if(segmentDistance(p,mark,end)<.88){hurt(e,'合钳');s.bitPlayer=true;}
     }
@@ -76,6 +89,7 @@ function clawsAligned(arrow,radius){
   let mask=0,blocked=(dist(tip,far)<radius?1:0)|(dist(tip,near)<radius?2:0);
   for(let age=u+simulationStep;age<clawEnd;age+=simulationStep){
     movePilot(simulationStep,pace,home);
+    resolveHullContact(boss,home,s.start+age);
     const from={x:tip.x,y:tip.y},done=move(tip,home,speed*simulationStep);
     for(let bit=1;bit<=2;bit++){
       const part=bit===1?far:near;
@@ -91,6 +105,23 @@ function clawsAligned(arrow,radius){
 // A transit car remains alive at the boundary. Only its in-bounds travel
 // and its stunned stop are targets. The edge arrow is not an enemy.
 const crossingBuffers=[[3.4,3.1],[12.6,7.75]];
+const bufferRadius=.72;
+// The silent arrow keeps its launch heading. Lead the car along the locked
+// lane only as far as its first buffer contact (or the edge of the arena).
+function crossingAim(e,speed){
+  const s=e.rig,dx=s.exit.x-e.x,dy=s.exit.y-e.y;
+  if(!dx && !dy)return e;
+  const post=s.buffer===null?null:fixedPoint(...crossingBuffers[s.buffer]);
+  const end=post?returnEntryTime(post,e.x,e.y,dx,dy,bufferRadius)??1:1;
+  const ratio=crossingSpeed(s)/(speed*Math.hypot(dx,dy));
+  const aim={x:e.x,y:e.y};
+  // Each estimate of flight time refines the car's travel by a factor <= .55.
+  for(let i=0;i<8;i++){
+    const f=Math.min(end,dist(p,aim)*ratio);
+    aim.x=e.x+dx*f;aim.y=e.y+dy*f;
+  }
+  return aim;
+}
 function planCrossing(e,s){
   const vertical=s.edge%2===1,fromEnd=s.edge>=2,extent=vertical?10:16,width=vertical?16:10;
   const along=vertical?p.y:rigX(p.x),across=vertical?rigX(p.x):p.y;
@@ -110,7 +141,7 @@ function planCrossing(e,s){
   let nearest=Infinity;
   crossingBuffers.forEach(([x,y],i)=>{
     const post=fixedPoint(x,y),distance=dist(post,s.origin);
-    if(s.cooling!==i && distance<nearest && segmentDistance(post,s.origin,s.exit)<.72){
+    if(s.cooling!==i && distance<nearest && segmentDistance(post,s.origin,s.exit)<bufferRadius){
       s.buffer=i;nearest=distance;
     }
   });
@@ -131,13 +162,13 @@ function stepCrossing(e,s,u,dt){
     planCrossing(e,s);e.x=s.origin.x;e.y=s.origin.y;
   }
   if(crossesTime(u,dt,ramLockTime))sound.play('warn');
-  if(u<ramDashTime)return;
+  if(u<ramLaunchTime())return;
   s.transit=false;
   const old={x:e.x,y:e.y};
   e.angle=Math.atan2(s.exit.y-e.y,s.exit.x-e.x);
-  const left=move(e,s.exit,(s.followUp?11:9)*dt);
+  const left=move(e,s.exit,crossingSpeed(s)*dt);
   const post=s.buffer===null?null:fixedPoint(...crossingBuffers[s.buffer]);
-  const hit=post && segmentDistance(post,old,e)<.72;
+  const hit=post && segmentDistance(post,old,e)<bufferRadius;
   if(!hit && segmentDistance(p,old,e)<.70)hurt(e,'冲锋');
   if(hit){
     s.hitPost=s.buffer;s.stall=t+2;e.breach=s.stall;s.transit=false;

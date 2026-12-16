@@ -32,6 +32,17 @@ function drawRigHull(e,pose,u,now){
   }
   switch(e.type){
     case crabBoss:{
+      if(bossRulesVersion>=16){
+        panel(0,0,0,2*kick);
+        for(const {bit,start,land} of clawDrops){
+          const side=bit===1?-1:1;
+          const raise=ramp(u,start,start+.35)*(1-ramp(u,land-.25,land));
+          const press=ramp(u,land-.2,land)*(1-ramp(u,land+.08,land+.46));
+          const open=s.unlatched || s.stopped&bit?-.25:.36*raise-.42*press+.035*idle;
+          panel(bit,side*open,side*(load-kick),2*cut+3*press);
+        }
+        break;
+      }
       const at=bossRulesVersion>=14?clawClose:3.8,end=bossRulesVersion>=14?clawEnd:4.45;
       const clamp=s.unlatched?0:ramp(u,.15,.95)*(1-ramp(u,at,at+.3));
       const press=s.unlatched?0:ramp(u,at,at+.12)*(1-ramp(u,end,end+.65));
@@ -42,7 +53,7 @@ function drawRigHull(e,pose,u,now){
     case ramBoss:{
       // The nose of this sprite points down at rest.
       if(s.aim)ctx.rotate(Math.atan2(s.aim.y-s.origin.y,s.aim.x-s.origin.x)-Math.PI/2);
-      const prep=s.stall?0:beforeRigBeat(u,ramDashTime),drive=u>=ramDashTime && !s.stall;
+      const prep=s.stall?0:beforeRigBeat(u,ramLaunchTime()),drive=u>=ramLaunchTime() && !s.stall;
       const tread=drive?Math.sin(u*30)*2:0;
       panel(0,0,0,-4*prep+(drive?2:0)+(s.stall?3:0)+cut);
       panel(1,.07*prep,-2*prep,tread+2*kick);panel(2,-.07*prep,2*prep,-tread+2*kick);break;}
@@ -90,6 +101,14 @@ function drawRigHull(e,pose,u,now){
 }
 function drawRigPart(e,pose,u,now){
   const b=boss,s=b.rig,x=e.x,y=e.y,tile=partTiles[e.part],sheet=bossPartSheet(e.flashUntil>now);
+  if(bossRulesVersion>=16 && (e.part==='nearClaw' || e.part==='farClaw')){
+    const drop=clawDrops[e.part==='farClaw'?0:1];
+    const lit=u>=drop.lock && u<clawEnd,ink=lit?'#ffea93':'#92c7ca';
+    if(s[drop.key] && !(s.stopped&drop.bit) && !s.unlatched)drawFallingClaw(e,s[drop.key],drop,u,sheet);
+    // Only the axle can be hit by a returning arrow.
+    dial(x,y,.42,ink);mirrorGem(x,y,.33,e.flashUntil>now?'#fff':ink);
+    return;
+  }
   if(!sheet){mirrorGem(x,y,.35,'#9ae8d7');return;}
   const sx=tile%4*40,sy=Math.floor(tile/4)*40;
   ctx.save();ctx.translate(snap(x),snap(y));ctx.scale(1/pixelsPerUnit,1/pixelsPerUnit);
@@ -105,13 +124,7 @@ function drawRigPart(e,pose,u,now){
     case 'nearClaw':case 'farClaw':{
       const at=bossRulesVersion>=14?clawClose:3.8;
       const clamp=ramp(u,.2,.9)*(1-ramp(u,at,at+.14));
-      piece(0,0,40,17);
-      for(const side of [-1,1]){
-        const pivot=side*11;
-        ctx.save();ctx.translate(pivot,-3);ctx.rotate(-side*(.26*clamp-.33*(1-clamp)));
-        ctx.translate(-pivot,3);piece(side===-1?0:20,16,20,24);ctx.restore();
-      }
-      rigGlint(0,-5,'#ffb54a',.2+beforeRigBeat(u,at));break;}
+      paintPincer(sheet,clamp,.2+beforeRigBeat(u,at));break;}
     case 'lamp':case 'lens':case 'reel':case 'probe':{
       const turn=e.part==='lens'?tideDirection(b)*(s.reversed?-1:1)*Math.PI/4:0;
       ctx.rotate(turn+(e.part==='reel' && b.replay?u*5:pose.idle*.22));
@@ -212,6 +225,19 @@ function drawCraneDrop(e){
       pixelLine(cx,cy,cx-side*.26,cy,ink,width);
       pixelLine(cx,cy,cx,cy-sign*.21,ink,width);
     }
+  }
+  ctx.restore();
+}
+function drawHullWarning(e){
+  const r=rotationHullRadius;
+  ctx.save();
+  ctx.beginPath();ctx.arc(e.x,e.y,r,0,Math.PI*2);
+  ctx.lineWidth=4/pixelsPerUnit;ctx.strokeStyle='#2a1428';ctx.stroke();
+  ctx.lineWidth=2/pixelsPerUnit;ctx.strokeStyle='#ff726b';ctx.stroke();
+  // Inward ticks distinguish contact from the larger, open weak-point ring.
+  for(let i=0;i<8;i++){
+    const dx=Math.cos(i*Math.PI/4),dy=Math.sin(i*Math.PI/4);
+    pixelLine(e.x+dx*(r-.13),e.y+dy*(r-.13),e.x+dx*r,e.y+dy*r,'#ffd6ab',2);
   }
   ctx.restore();
 }
@@ -327,11 +353,61 @@ function warningPath(from,to,width,locked){
   line(from.x,from.y,to.x,to.y,locked?'#ff9482':'#ffd082',.05);
   ctx.restore();
 }
+function paintPincer(sheet,open,glint){
+  const sx=partTiles.farClaw*40;
+  ctx.drawImage(sheet,sx,0,40,17,-20,-20,40,17);
+  for(const side of [-1,1]){
+    const pivot=side*11,dx=side<0?0:20;
+    ctx.save();ctx.translate(pivot,-3);ctx.rotate(-side*(.26*open-.33*(1-open)));
+    ctx.translate(-pivot,3);ctx.drawImage(sheet,sx+dx,16,20,24,dx-20,-4,20,24);ctx.restore();
+  }
+  rigGlint(0,-5,'#ffb54a',glint);
+}
+function drawFallingClaw(arm,mark,{start,land,bit},u,sheet){
+  const reach=ramp(u,start,start+.22)*(1-ramp(u,land+.16,land+.62));
+  if(!reach)return;
+  const fall=ramp(u,land-.36,land)**2,lift=1-fall+ramp(u,land+.1,land+.35);
+  const x=arm.x+(mark.x-arm.x)*reach;
+  const y=arm.y+(mark.y-arm.y-Math.min(mark.y-.35,bit===1?1.38:1.94)*lift)*reach;
+  line(arm.x,arm.y,x,y,'#241930',.12);line(arm.x,arm.y,x,y,'#dac298',.05);
+  const size=1.72*reach;
+  if(!sheet){arenaBox(x,y,size,size*.7,'#ffe0a1','#824031');return;}
+  ctx.save();ctx.translate(snap(x),snap(y));ctx.scale(size/40,size/40);ctx.imageSmoothingEnabled=false;
+  paintPincer(sheet,1-ramp(u,land-.12,land+.03),.25+.75*beforeRigBeat(u,land));
+  ctx.restore();
+}
+function drawClawTargets(e,s,u){
+  // Draw the first, locked impact above the second tracking circle if they overlap.
+  for(let i=clawDrops.length-1;i>=0;i--){
+    const {slot,key,bit,lock,land}=clawDrops[i],arm=rigPart(slot),mark=s[key];
+    if(!mark || !arm.hp || s.stopped&bit)continue;
+    line(e.x,e.y,arm.x,arm.y,'#163443',.18);line(e.x,e.y,arm.x,arm.y,'#9ad2c9',.085);
+    const {x,y}=mark,r=clawDropRadius;
+    if(u>=land){
+      const flash=ramp(u,land,land+.22);
+      if(flash<1){
+        ctx.save();ctx.globalAlpha*=1-flash;dial(x,y,r+.28*flash,'#fff4b1');ctx.restore();
+      }
+      continue;
+    }
+    const locked=u>=lock,ink=locked?'#ff806e':'#ffdc85';
+    ctx.save();ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);
+    ctx.fillStyle=locked?'#ff553c48':'#ffbf4526';ctx.fill();
+    if(!locked)ctx.setLineDash([.19,.12]);
+    ctx.lineWidth=.06;ctx.strokeStyle=ink;ctx.stroke();
+    if(locked){
+      ctx.beginPath();ctx.arc(x,y,r-.13,-Math.PI/2,Math.PI*(1.5-2*ramp(u,lock,land)));
+      ctx.lineWidth=.075;ctx.strokeStyle='#fff1bc';ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
 function drawClawLocks(e,s,u){
   if(s.unlatched){
     if(e.breach>t)dial(e.x,e.y,.55,'#fff192');
     return;
   }
+  if(bossRulesVersion>=16)return drawClawTargets(e,s,u);
   for(const [part,bit,at] of [['farClaw',1,clawFirst],['nearClaw',2,clawSecond]]){
     const arm=rigPart(part),jaw=clawJaw(s,bit);
     if(!jaw || s.stopped&bit || u>=3.85)continue;
@@ -380,11 +456,12 @@ function drawCrossing(e,s,u){
     for(const sign of [-1,1])pixelLine(x-.33,sign*.35,x,0,locked?'#ff9482':'#ffdf8c',3);
   }
   ctx.restore();
-  const delta=ramDashTime-u;
+  const delta=ramLaunchTime()-u;
   if(delta<.25){
     // Draw the approaching nose outside the collision space.
     ctx.save();ctx.globalAlpha*=.78;
-    drawRigHull({...e,x:e.x-Math.cos(angle)*delta*9,y:e.y-Math.sin(angle)*delta*9},
+    const approach=delta*(bossRulesVersion>=16?crossingSpeed(s):9);
+    drawRigHull({...e,x:e.x-Math.cos(angle)*approach,y:e.y-Math.sin(angle)*approach},
       {load:1,kick:0,cut:0,idle:0},u,t);
     ctx.restore();
   }

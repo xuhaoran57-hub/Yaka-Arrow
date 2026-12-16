@@ -168,10 +168,16 @@ function stepGateCrab(e,s,u,dt){
 }
 const trackBuffers=[[3,8.35],[13,8.35]];
 const ramLockTime=.95,ramDashTime=1.62,ramDashDuration=1.6;
+// Give the extra second to the fixed lane, after the pilot can safely dodge.
+function ramLaunchTime(rules=bossRulesVersion){return ramDashTime+(rules>=16?1:0);}
+function crossingSpeed(s,rules=bossRulesVersion){
+  return rules>=16?(s.followUp?5.5:4.5):(s.followUp?11:9);
+}
 function ramChargeCommitted(e,clock,rules){
   if(!rules || e.type!==ramBoss || e.phase!==1 || !e.rig?.aim || e.rig.stall)return false;
   const age=clock-e.rig.start;
-  if(rules>=14)return !!e.rig.exit && !!e.rig.origin && age>=ramLockTime && age<=ramDashTime+dist(e.rig.origin,e.rig.exit)/9+simulationStep;
+  if(rules>=14)return !!e.rig.exit && !!e.rig.origin && age>=ramLockTime &&
+    age<=ramLaunchTime(rules)+dist(e.rig.origin,e.rig.exit)/crossingSpeed(e.rig,rules)+simulationStep;
   return age>=ramLockTime && age<=ramDashTime+ramDashDuration+simulationStep;
 }
 function stepRailRam(e,s,u,dt){
@@ -289,6 +295,7 @@ function tideRecallAligned(arrow,radius){
   for(let when=t+simulationStep;when-boss.rig.start<tideEnd;when+=simulationStep){
     movePilot(simulationStep,pilotSpeed,home);
     driftTidePilot(home,flow,simulationStep);
+    resolveHullContact(boss,home,when);
     lens.x=rigX(tideLensX(boss,when-boss.rig.start));
     const x=tip.x,y=tip.y,arrived=move(tip,home,speed*simulationStep),dx=tip.x-x,dy=tip.y-y;
     const lensHit=lensBlocked || crossedLens?null:returnEntryTime(lens,x,y,dx,dy,radius);
@@ -368,14 +375,34 @@ function stepFinalConductor(e,s,u,dt){
   if(u>=3.3*phrases+1.65)newBossCycle(e,t);
 }
 const bossPatterns=[stepGateCrab,stepRailRam,stepCargoCrane,stepTwinTug,stepEchoScribe,stepTideOrrery,stepSwitchTrain,stepFinalConductor];
+// The ram and train use their own moving hitboxes and safe stops.
+const rotationHullRadius=1.05;
+function solidRotationHull(e,when=t){
+  return bossRulesVersion>=15 && rotationActor(e) && e.type!==ramBoss && e.type!==trainBoss &&
+    e.hp>0 && when>=e.spawn+.5 && !(e.shieldUntil>when);
+}
+// Also used on a copy of the pilot by the return guides. Invulnerability
+// prevents damage, but must not allow zero-length casts inside the hull.
+function resolveHullContact(e,pilot,when=t){
+  if(!solidRotationHull(e,when))return false;
+  const d=dist(e,pilot);
+  if(d>rotationHullRadius+1e-8)return false;
+  if(d<rotationHullRadius){
+    pilot.x=e.x+(d?(pilot.x-e.x)*rotationHullRadius/d:0);
+    pilot.y=e.y+(d?(pilot.y-e.y)*rotationHullRadius/d:rotationHullRadius);
+    constrainPilot(pilot);
+  }
+  return true;
+}
 function stepRotationBoss(e,dt){
   if(t<e.spawn || e.shieldUntil>t)return;
   const s=e.rig,u=t-s.start;
   const pattern=bossRulesVersion>=14?interactivePatterns[e.type]:null;
   (pattern??bossPatterns[e.type-firstRotationType])(e,s,u,dt);
+  if(resolveHullContact(e,p))hurt(e,'机身碰撞');
   if(pattern && e.type===ramBoss && (e.rig.transit || e.rig.stall)){e.charge=false;return;}
   if(e.hp<=0 || e.rig!==s)return;
-  const echoAt=pattern && e.type===ramBoss?ramDashTime:.3;
+  const echoAt=pattern && e.type===ramBoss?ramLaunchTime():.3;
   if(silenceLevel>=8 && s.round%4===3 && crossesTime(u,dt,echoAt)){e.action='回声齐射';e.charge=true;e.interruptible=true;e.until=t+1;}
   if(e.charge && t>=e.until){e.echoFiredAt=t;aimedVolley(e,5,.3,4.5);e.charge=false;}
 }
@@ -482,10 +509,12 @@ function validRotationBattle(data,battle){
       if(!point(s.aim) || !point(s.exit) || ![0,1,2,3].includes(s.edge) ||
          !(s.cooling===null || post(s.cooling)) || !(s.buffer===null || post(s.buffer)) ||
          (s.hitPost!==undefined && (!post(s.hitPost) || s.buffer!==s.hitPost || !s.stall)) ||
-         typeof s.transit!=='boolean' || s.transit!==(!s.stall && data.time-s.start<ramDashTime) ||
+         typeof s.transit!=='boolean' || s.transit!==(!s.stall && data.time-s.start<ramLaunchTime(data.bossRulesVersion)) ||
          dist(s.origin,s.exit)<9.99)return false;
     }else if(s.transit!==undefined)return false;
     if(type===crabBoss && (s.second && !s.first || s.cellReady && !s.unlatched))return false;
+    if(type===crabBoss && data.bossRulesVersion>=16 && !s.unlatched &&
+       clawDrops.some(({key,lock})=>data.time-s.start>=lock && !s[key]))return false;
     if(type===craneBoss && s.drop && typeof s.drop.cut!=='boolean')return false;
     if(type===tugBoss && ((s.aim && !s.muzzle) || (s.shell && !s.aim) ||
        foes.some(f=>f.snared!==undefined && (!f.tugBee || !time(f.snared)))))return false;

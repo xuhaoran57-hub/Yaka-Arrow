@@ -356,6 +356,13 @@ function launchedArrow(goal,resonant,boost){
  return {x:p.x,y:p.y,state:'out',goal,first:true,visited:new Set(),chain:new Set(),power:boost,storedCutBoost:boost,
    energy:0,hops:0,resonant,heading:Math.atan2(goal.y-p.y,goal.x-p.x),bend:null,newTrace:true};
 }
+function silentAim(goal,arrow){
+ if(bossRulesVersion>=16 && goal.type===ramBoss && !goal.rig.transit && !goal.rig.stall){
+  const shot=arrow??{goal,first:true,power:a.storedCutBoost,resonant:a.resonant || inCatchWindow()};
+  return crossingAim(goal,launchSpeed(shot,false));
+ }
+ return outboundAim(goal,p);
+}
 function launch(){
  if(phase!=='play' || !arrowsHome() || training?.step===3)return;
  const goal=firstTarget();
@@ -367,7 +374,7 @@ function launch(){
  if(echo){a.echo=true;a.energy=1;}
  if(m.recallWindows){m.recallWindows.casts++;a.observedWindows=0;}
  if(voyageArrow==='静默'){
-  const aim=outboundAim(goal,p);
+  const aim=silentAim(goal,a);
   a.heading=Math.atan2(aim.y-p.y,aim.x-p.x);a.silentEnd=silentEndpoint(p,a.heading);
   if(silentCharged())a.chargedLine=true;
   delete m.silentRest;
@@ -1185,8 +1192,8 @@ function hurt(attacker,attack='接触',sourceType=attacker?.type){
    m.fatalType=sourceType===rigPartType?boss?.type:sourceType;
    const source=labels[m.fatalType];
    m.fatalHit=source?source+' · '+attack:attack;
-   m.dodgeTip=({接触:'横移与追兵拉开距离。',冲刺:'方向锁定后，横移离开冲刺路线。',冲锋:'哨车锁线后横移，让它撞向缓冲墩。',
-      横扫:'首领蓄力时先退出近身范围。',合钳:'在钳臂闭合前移出钳口。',配重落点:'锁定后离开落点，或提前回切吊扣。',重弹:'炮线变实后横移，引带缆蜂挡炮。',
+   m.dodgeTip=({接触:'横移与追兵拉开距离。',机身碰撞:'退到首领红圈外，沿侧面移动再发箭。',冲刺:'方向锁定后，横移离开冲刺路线。',冲锋:'哨车锁线后横移，让它撞向缓冲墩。',
+      横扫:'首领蓄力时先退出近身范围。',合钳:'在钳臂闭合前移出钳口。',落钳:'黄圈变红后移出落点，留意下一钳。',配重落点:'锁定后离开落点，或提前回切吊扣。',重弹:'炮线变实后横移，引带缆蜂挡炮。',
      回程重放:'看到紫色预告线时横移出线。',车组撞击:'先离开机车和供电车的轨道。'})[attack]??'横向移动，离开弹道。';
  }
 }
@@ -1370,9 +1377,9 @@ function swapWithArrow(){
  fx.push({x:p.x,y:p.y,msg:'换位',end:t+.4});sound.play('swap');
  writeVoyage();
 }
-function launchSpeed(arrow){
+function launchSpeed(arrow,record=true){
  const quickdraw=volleyFirst(arrow) && has(moduleEffects.quickdraw) && arrow.goal && interruptTarget(arrow.goal);
- if(quickdraw && !arrow.quickdrawUsed){arrow.quickdrawUsed=true;recordModuleUse(moduleEffects.quickdraw);}
+ if(record && quickdraw && !arrow.quickdrawUsed){arrow.quickdrawUsed=true;recordModuleUse(moduleEffects.quickdraw);}
  return (outboundPowered(arrow)?20:10)*arrowProfile().speedScale*(1+.2*level(13))*(arrow.resonant?1.3:1)*(quickdraw?1.4:1);
 }
 function stepStraightArrow(arrow,dt,wall){

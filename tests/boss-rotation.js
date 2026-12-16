@@ -115,6 +115,56 @@ function runBossRotationRegressions(){
     for(let i=0;i<240*limit && phase==='play' && !done();i++){act();tick(simulationStep);}
     check(done(),label);
   }
+  // Follow the hull at 60 Hz, recall at the first hit and recast up to six times a second.
+  const outer=timingCards('跃频、快回声、标频、连锁回响、追击、蓄鸣');
+  const dock=timingCards('跃频、标频、择新、扩幅、穿甲尖、加速箭、返刃');
+  for(const room of [27,29,30,31,32,34]){
+    boardBoss(room,'标准',room===27?outer:room<=30?dock:mixedTimingBuild);
+    let last=-Infinity,casts=0,closest=Infinity;
+    for(let step=0;phase==='play' && step<240*15;step++){
+      if(step%4===0){
+        steer(boss.x,boss.y);
+        if(arrowsHome() && t-last>=1/6-1e-9){
+          input(' ',true);
+          if(!arrowsHome()){last=t;casts++;}
+        }
+        if(volleyState()==='wait' || (volleyState()==='out' && a.hops>=1))input(' ',false);
+      }
+      tick(simulationStep);
+      if(t>=boss.spawn+.5 && !(boss.shieldUntil>t))closest=Math.min(closest,dist(p,boss));
+    }
+    check(Math.abs(closest-rotationHullRadius)<1e-8,names[room]+'贴身连发无法穿入机身');
+    check(casts>=10 && p.hp<=0 && boss.hp>0 && m.hurt===6,names[room]+'持续顶住本体连发会先耗尽体力');
+  }
+
+  boardBoss(29,'标准',[],undefined,14);
+  p.x=boss.x;p.y=boss.y;
+  until('旧吊机与玩家重叠',()=>t>1.4);
+  checkpoint();tick(simulationStep);
+  check(bossRulesVersion===14 && dist(p,boss)===0 && !m.hurt,'旧航次读档保持原接触规则');
+  boardBoss(29);
+  p.x=boss.x;p.y=boss.y;
+  until('吊机入场缓冲',()=>t>boss.spawn+.45);
+  check(!m.hurt && dist(p,boss)===0,'入场缓冲内不碰撞');
+  until('吊机机身开始碰撞',()=>t>=boss.spawn+.5);
+  check(m.hurt===1 && voyageStats.hurt===1 && p.hp===5 && !sectorClean &&
+    Math.abs(dist(p,boss)-rotationHullRadius)<1e-8,'完全重合时沿确定方向分离并结算一次受击');
+  const protectedUntil=inv;
+  checkpoint();
+  until('碰撞保护即将结束',()=>t>=protectedUntil-.02,()=>steer(boss.x,boss.y));
+  check(inv===protectedUntil && m.hurt===1 && dist(p,boss)>=rotationHullRadius-1e-8,'续档保留无敌时间且无法继续挤入');
+  until('持续碰撞再次扣血',()=>t>=protectedUntil);
+  check(m.hurt===2 && p.hp===4,'机身碰撞沿用受击间隔');
+  loseEnemyHealth(boss,100,'mechanism');
+  until('换相保护内可穿过机身',()=>t>=boss.shieldUntil-.1,()=>steer(boss.x,boss.y));
+  check(dist(p,boss)<.1 && m.hurt===2,'换相护盾内无机身伤害');
+  clearControlInputs();p.y=boss.y+rotationHullRadius+.02;
+  until('换相后站在圈外',()=>t>boss.shieldUntil+.1);
+  check(m.hurt===2,'圈外安全');
+  p.hp=1;
+  until('贴身撞击致命',()=>phase==='end',()=>steer(boss.x,boss.y));
+  check(m.fatalHit==='落锤吊机 · 机身碰撞' && m.dodgeTip.includes('红圈'),'复盘标明碰撞来源和躲避方法');
+
   // Keep the authored (rule 13) replays above. These scenarios drive the
   // new attack patterns using ordinary movement and press/release controls.
   const playCounter=()=>{
@@ -136,23 +186,102 @@ function runBossRotationRegressions(){
   until('两钳就位',()=>t-boss.rig.start>=1.7);
   bossReturnContact(rigPart('farClaw'),a);bossReturnContact(rigPart('nearClaw'),twinArrow);
   check(!boss.rig.unlatched && boss.rig.stopped===3 && !m.bossMoves,'双生各拆一根不可拼成一次双穿');
-  boardBoss(27);
+  boardBoss(27,'标准',[],undefined,15);
   until('合钳盯住出生点',()=>t-boss.rig.start>=3.1);
   check(m.hurt===1,'两个重叠钳口同轮只扣一次');
 
+  boardBoss(27);
+  const age=()=>t-boss.rig.start;
+  until('第一钳即将落地',()=>age()>=1.44);
+  check(!m.hurt,'跟踪和下落期间不扣血');
+  const pendingClaw=JSON.parse(checkpoint().raw);
+  delete pendingClaw.battle.enemies.find(e=>e.boss).rig.first;
+  check(!validVoyage(pendingClaw),'锁定后不可丢失落点');
+  until('第一钳落地',()=>age()>=1.45);
+  check(m.hurt===1 && p.hp===5,'第一钳只在落地时命中');
+  checkpoint();
+  until('第二钳即将落地',()=>age()>=2.54);
+  check(m.hurt===1,'续档后留在第一钳下不会重复受伤');
+  checkpoint();
+  until('第二钳落地',()=>age()>=2.55);
+  check(m.hurt===2 && p.hp===4,'留在同一落点会再吃第二钳');
+  until('两钳收回',()=>age()>=3.85);
+  check(m.hurt===2,'收钳没有持续伤害');
+  boardBoss(27);
+  until('第一钳开始跟随',()=>age()>=.4);
+  const initial={...boss.rig.first};
+  until('向右引第一钳',()=>age()>=clawFirst,()=>steer(12,9));
+  const right={...boss.rig.first};
+  check(dist(initial,right)>1 && dist(right,p)<.04,'第一钳跟随玩家到锁定时刻');
+  until('向左引第二钳',()=>age()>=clawSecond,()=>steer(4,9));
+  const left={...boss.rig.second};
+  check(!dist(right,boss.rig.first) && dist(left,right)>3 && dist(left,p)<.04,'第二钳独立追踪，第一钳落在原地');
+  until('站在两落点中间',()=>age()>=2.75,()=>steer((left.x+right.x)/2,9));
+  check(!m.hurt && !dist(left,boss.rig.second),'落点之间没有横扫伤害');
+  until('落地后走回原位',()=>age()>=3.5,()=>steer(left.x,left.y));
+  check(!m.hurt && dist(p,left)<.1,'落地后走回钳口安全');
+  boardBoss(27);
+  until('单穿远轴',()=>age()>=1);
+  bossReturnContact(rigPart('farClaw'),a);checkpoint();
+  until('停住第一钳',()=>age()>=2);
+  check(!m.hurt && boss.rig.stopped===1,'回程停钳取消对应的落地伤害');
+  p.hp=1;
+  until('第二钳仍可命中',()=>phase==='end');
+  check(m.fatalHit==='双钳门卫 · 落钳' && m.dodgeTip.includes('移出落点'),'复盘明确落钳的躲避方式');
+
+  boardBoss(28,'标准',[],undefined,15);
+  until('旧版哨车入场',()=>!boss.rig.transit);
+  const oldLaunch=age();
+  checkpoint();
+  check(Math.abs(oldLaunch-1.62)<=simulationStep && bossRulesVersion===15,'旧版预警保持 1.62 秒');
   boardBoss(28);
   until('屏外首次锁定',()=>t-boss.rig.start>=ramLockTime);
   check(boss.rig.transit && !firstTarget() && !live().includes(boss),'屏外不索敌');
   const entry=checkpoint(),edge=boss.rig.edge;
   const bad=JSON.parse(entry.raw);bad.battle.enemies.find(e=>e.boss).rig.exit.x=100;
   check(!validVoyage(bad),'不接受越界终点');
+  const lane={...boss.rig.aim};
+  until('额外一秒预警内横移',()=>age()>=2.5,()=>steer(8,5));
+  check(boss.rig.transit && !firstTarget() && !dist(lane,boss.rig.aim) && dist(lane,p)>2,'额外预警不再改线，不开放屏外目标');
+  checkpoint();
   input(' ',true);
   until('屏内才发出预按的箭',()=>!arrowsHome(),()=>steer(8,5));
-  check(!boss.rig.transit,'入场后箭可追击');
+  check(!boss.rig.transit && Math.abs(age()-oldLaunch-1)<=simulationStep+1e-8,'预警延长一秒，入场后箭可追击');
   input(' ',false);
   until('未撞墩则从另一边离场',()=>boss.rig.round===1,()=>steer(8,5));
   check(!m.hurt && !m.bossMoves && boss.rig.edge!==edge && boss.rig.transit,'躲避后换边');
   checkpoint();
+
+  // Sidestep two tiles, react 300 ms after entry, recall on the first hit.
+  for(const arrow of Object.keys(arrowTypes)){
+    boardBoss(28,arrow);
+    for(const vertical of [false,true]){
+      const s=boss.rig;
+      let entered=null,step=0,hits=0,remaining=boss.hp;
+      until('无墩横纵穿场',()=>boss.rig!==s,()=>{
+        if(!s.transit)entered??=t;
+        if(boss.hp<remaining){hits++;remaining=boss.hp;}
+        if(step++%4)return;
+        const dodge=age()>=ramLockTime;
+        steer(vertical && dodge?10:8,!vertical && dodge?7:5);
+        if(entered!==null && t-entered>=.3 && arrowsHome()){
+          const preview=arrow==='静默' && silentAim(boss);
+          input(' ',true);
+          if(preview)check(a.heading===Math.atan2(preview.y-p.y,preview.x-p.x),'静默箭预判线与发箭方向一致');
+        }
+        if(volleyState()==='wait' || a.hops>=1)input(' ',false);
+      });
+      check(s.buffer===null && !m.hurt && !m.bossMoves && hits>=2,arrow+'箭可在哨车不撞墩时多次命中 '+s.edge);
+      check(Math.abs(t-entered-(vertical?10:16)/4.5)<=simulationStep+1e-8,'普通冲锋每秒 4.5 格');
+    }
+  }
+  boardBoss(28);
+  until('哨车进入场内可受伤',()=>!boss.rig.transit);
+  loseEnemyHealth(boss,boss.maxHp);
+  until('未撞墩后换向连冲',()=>boss.rig.followUp && !boss.rig.transit,()=>steer(age()<ramLockTime?8:10,5.45));
+  const car={x:boss.x,y:boss.y};
+  tick(simulationStep);
+  check(Math.abs(dist(car,boss)/simulationStep-5.5)<1e-8 && Math.abs(age()-2.62)<2*simulationStep,'连冲同样延长预警，每秒 5.5 格');
 
   boardBoss(29);
   until('锁死圆影',()=>t-boss.rig.start>craneLock);
@@ -201,6 +330,8 @@ function runBossRotationRegressions(){
   until('撞击伤害直接触发换相',()=>boss.phase===2,lureRam);
   check(boss.hp===boss.maxHp/2 && m.bossMoves===1 && boss.breach>=boss.shieldUntil+2-1e-8,'半血门槛不溢出且保留破绽');
   checkpoint();
+  until('撞墩眩晕期间',()=>t>boss.shieldUntil+.1);
+  check(!solidRotationHull(boss) && boss.rig.stall>t,'哨车眩晕时没有附加机身碰撞');
   boardBoss(28,'标准',[],3975435671);
   until('哨车锁定第一条线路',()=>t-boss.rig.start>=ramLockTime,lureRam);
   checkpoint();
@@ -210,6 +341,9 @@ function runBossRotationRegressions(){
   const pendingRam=checkpoint();
   const early=JSON.parse(pendingRam.raw);early.battle.enemies.find(e=>e.boss).rig.start=early.time;
   check(!validVoyage(early),'锁线前不可保存待换相状态');
+  until('减速后仍在冲向远端条纹墩',()=>age()>=ramLaunchTime()+2,lureRam);
+  check(boss.phase===1 && !boss.rig.stall && !boss.rig.transit,'慢速冲锋完成前暂缓换相');
+  checkpoint();
   until('撞墩后换相',()=>boss.phase===2,lureRam);
   check(m.bossMoves===1 && boss.breach>=boss.shieldUntil+2-1e-8,'续档后撞墩计数一次并保留两秒破绽');
   checkpoint();
@@ -334,6 +468,7 @@ function runBossRotationRegressions(){
   const cut=t,engineX=boss.x,wagonX=rigPart('wagon').x;
   checkpoint();until('断电停车一秒',()=>t>cut+1);
   check(Math.abs(boss.x-engineX)<1e-6 && Math.abs(rigPart('wagon').x-wagonX)<1e-6,'断电后两车原地停留');
+  check(!solidRotationHull(boss),'断电列车没有附加机身碰撞');
   until('两秒后恢复运行',()=>t>cut+2.45 && Math.abs(boss.x-engineX)>.25);
 
   newRun(0,undefined,0,false);
