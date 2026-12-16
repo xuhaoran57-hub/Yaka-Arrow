@@ -28,6 +28,7 @@ function drawReturnCue(spot,r,cue){
 }
 function returnContactFeedback(arrow,enemy){
   arrow.passes=(arrow.passes??0)+1;
+  if(arrow.laidTrace && arrow.passes===2)extendTrace();
   precisionBreak(enemy,arrow);
   if(arrow.deliberate && arrow.passes===2){traceFinale(enemy);precisionReturn();}
   if(enemy.hp<=0)arrow.finishes=(arrow.finishes??0)+1;

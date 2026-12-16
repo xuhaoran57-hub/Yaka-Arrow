@@ -88,6 +88,7 @@ function newBossCycle(e,start,phaseChange=false){
 }
 function bossCue(e,msg){fx.push({x:e.x,y:e.y-.55,msg,end:t+.8});}
 function rewardBossMove(e,message,damage=0){
+  if(e.breach>t || e.rig.suppressed)delete e.fireLock;
   m.bossMoves=(m.bossMoves??0)+1;bossCue(e,message);sound.play('chord');
   if(damage)loseEnemyHealth(e,damage,'mechanism');
 }
@@ -121,15 +122,20 @@ function damageThroughHull(e,amount,kind,arrow){
   const armor=hullArmor[e.type];
   if(bossRulesVersion<3 || !bossRoster || !e.boss || !armor || (e.type===6 && e.breach>t) || (isFinalCore(e) && e.phase===3) ||
     kind==='mechanism' || kind==='reflected')return amount;
-  const stress=a.hullStress??0;
   if(bossRulesVersion>=14 && e.type===crabBoss && e.breach>t && e.rig.cellReady){
     e.rig.cellReady=false;return amount;
   }
+  // During a lock the hull braces against rapid follow-ups on the same flight.
+  const locked=e.fireLock?.at!==undefined && !(e.breach>t);
+  const rapid=t-(a.hullHitAt??-1)<=.2;
+  if(locked && rapid)amount*=.5;
+  const stress=locked?0:(a.hullStress??0);
   const charge=Math.max(0,(arrow.energy??0)-3);
   const ram=bossRulesVersion>=12 && e.type===ramBoss;
-  const resistance=armor.strength-(ram?1:0)-(e.breach>t?(ram?3:2):0)-.5*charge;
+  // Primary hits increment the hop counter only after applying damage.
+  const longFork=bossRulesVersion>=18 && !locked && arrow.hops>=2 && (kind==='hit' || kind==='boost') && activeRefit('fork');
+  const resistance=armor.strength-(ram?1:0)-(e.breach>t?(ram?3:2):0)-.5*charge-(longFork?2:0);
   const piercing=Math.min(amount,Math.max(0,stress+amount-resistance));
-  const rapid=t-(a.hullHitAt??-1)<=.2;
   a.hullStress=Math.min(armor.strength,stress+amount*(rapid?4:1));
   a.hullHitAt=t;
   if(piercing>0 && !a.hullPierced){
@@ -410,7 +416,7 @@ function changeRotationPhase(e){
   const old=e.rig,parked={x:e.x,y:e.y};
   const carry=bossRulesVersion>=14 && interactivePatterns[e.type]?Math.max(0,(e.breach??0)-t):0;
   const flywheelTime=bossRulesVersion && e.type===ramBoss?Math.max(0,(e.breach??0)-t):0;
-  delete e.nextPath;delete e.replay;delete e.breach;
+  delete e.nextPath;delete e.replay;delete e.breach;delete e.fireLock;
   for(const f of [a,twinArrow])if(f){delete f.mirrorTrace;delete f.lensCycle;delete f.hornBeat;delete f.clawMask;}
   for(const [slot,x,y] of rotationActor(e).parts){
     if(carry && e.type===crabBoss && slot==='lamp')continue;
@@ -485,6 +491,7 @@ function inertRigPart(e){return e.type===rigPartType && e.part!=='gun' && e.part
 // Every moving attachment has a stable enemy index, including while retracted or destroyed.
 function validRotationBattle(data,battle){
   const spec=rotationRoom(data.room),foes=battle.enemies;
+  if(foes.some(e=>e.fireLock!==undefined && (!spec || !e.boss || !fireLockBosses.has(e.type))))return false;
   if(!spec)return foes.every(e=>e.type<firstRotationType && e.part===undefined && e.rig===undefined);
   const type=firstRotationType+data.room-firstRotationRoom,leaders=foes.filter(e=>e.boss),e=leaders[0];
   const point=v=>v && Number.isFinite(v.x) && Number.isFinite(v.y) && v.x>=0 && v.x<=16 && v.y>=0 && v.y<=10;
@@ -500,6 +507,10 @@ function validRotationBattle(data,battle){
     f.maxHp===(type===tugBoss?6:1) && f.hp<=f.maxHp)))return false;
   if(foes.some(f=>f!==e && f.type!==rigPartType && (f.type!==0 || !(f.silenceWing || type===craneBoss || type===tugBoss))))return false;
   const s=e.rig;
+  const lock=e.fireLock;
+  if(lock!==undefined && (!(data.bossRulesVersion>=17) || !point(lock) || ![1,2,3].includes(lock.shots) ||
+     !time(lock.last) || lock.last<e.spawn || lock.last>data.time || data.time-lock.last>fireLockGap+1e-8 ||
+     (lock.shots===3?(!time(lock.at) || lock.at<data.time || lock.at>data.time+fireLockDelay+1e-8):lock.at!==undefined)))return false;
   if(type===ramBoss && (!point(s.origin) || (s.aim!==undefined && !point(s.aim))))return false;
   if(data.bossRulesVersion>=14 && interactivePatterns[type]){
     if(![s.aim,s.first,s.second,s.muzzle,s.shell,s.bridge].every(v=>v===undefined || point(v)) ||

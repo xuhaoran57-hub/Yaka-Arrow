@@ -76,7 +76,7 @@ const advancedRefits={
 };
 function refitEffect(id){
   if(bossRulesVersion>=13){
-    const path=refitPaths[id];
+    const path=refitPath(id);
     return path.base+' '+path.detail+' 适配两件 · '+path.core+'。三件觉醒 · '+path.awake+'。'+finaleHint(id);
   }
   const extra=bossRulesVersion>=9 && deepRefits[id]?'每舱一次。'+deepRefits[id]:
@@ -144,13 +144,15 @@ function returnRefit(enemy,arrow){
 }
 function refitAbsorbs(shot,next){
   const trace=m.trace;
-  if(!trace || shot.reflected || trace.until<=t)return false;
+  if(!trace || trace.spent || shot.reflected || trace.until<=t)return false;
   if(trace.to){
-    if(Math.min(segmentDistance(shot,trace,trace.to),segmentDistance(next,trace,trace.to))>.65)return false;
+    if(Math.min(segmentDistance(shot,trace,trace.to),segmentDistance(next,trace,trace.to))>traceRadius)return false;
   }else if(segmentDistance(trace,shot,next)>.85)return false;
   if(bossRulesVersion>=9)m.refitBlocks=(m.refitBlocks??0)+1;
   if(m.impact)creditRefit();
-  delete m.trace;arrowImpact(trace,'echo');return true;
+  if(bossRulesVersion>=18)trace.spent=true;
+  else delete m.trace;
+  arrowImpact(bossRulesVersion>=18?shot:trace,'echo');return true;
 }
 // The first boss uses the existing prize checkpoint. Rebuilding the panel
 // after reload must not draw from the voyage RNG or reroll the offer.
@@ -173,7 +175,7 @@ function showOuterRefits(prize){
   const choices=outerRefitChoices();
   const actions=choices.map(({id,root})=>{
     const [name,effect]=refits[id],extra=root===undefined?'':' · 赠'+moduleCatalog[root].name;
-    return [name+extra+'　'+(bossRulesVersion>=13?refitPaths[id].base:effect),()=>{
+    return [name+extra+'　'+(bossRulesVersion>=13?refitPath(id).base:effect),()=>{
       if(pendingReward!==prize || rewardHistory.refit || !outerRefitChoices().some(row=>row.id===id && row.root===root))return;
       if(root!==undefined)grant(root);
       rewardHistory.refit=id;
@@ -239,7 +241,7 @@ function refitActions(shop){
     if(bossRulesVersion>=13)recordRefitShelf(true);
     const available=Object.entries(refits).filter(([key])=>supportsRefit(key,voyageArrow,owned));
     const actions=available.map(([key,[name]])=>
-      [name+(bossRulesVersion>=9?' · '+refitStyle(key):'')+'　'+(bossRulesVersion>=13?growthLabel(key)+' · '+refitPaths[key].base:refitEffect(key)),()=>{
+      [name+(bossRulesVersion>=9?' · '+refitStyle(key):'')+'　'+(bossRulesVersion>=13?growthLabel(key)+' · '+refitPath(key).base:refitEffect(key)),()=>{
         if(pendingReward!==shop || crystals<refitCost || rewardHistory.refit || !supportsRefit(key,voyageArrow,owned))return;
         rewardHistory.refit=key;spendCrystals(refitCost,'改装·'+name);
         noteUnlock('航程改装 · '+refitStyle(key));sound.play('link');showReward();writeVoyage();

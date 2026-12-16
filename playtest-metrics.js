@@ -1,7 +1,7 @@
 // The journal export and optional same-origin upload share the same local records.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-16.2';
+const trialBuild='2026-12-16.4';
 const trialSchema='2026-12-15.3';
 const trialImpactBuild='2026-12-15.3';
 const trialRefitBuild='2026-12-15.1';

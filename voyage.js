@@ -2,7 +2,7 @@
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
 // The existing run-level rules snapshot also keeps early battles stable after an update.
-const currentBossRules=16;
+const currentBossRules=18;
 let bossRoster=null,bossRulesVersion=0;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,roomVersion=0,voyageTunings=[];
 let voyageArrow='标准',voyageForm=0,standardExclusives=true,voyagePoolVersion=currentPoolVersion;

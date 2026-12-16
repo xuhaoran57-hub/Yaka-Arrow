@@ -115,9 +115,91 @@ function runBossRotationRegressions(){
     for(let i=0;i<240*limit && phase==='play' && !done();i++){act();tick(simulationStep);}
     check(done(),label);
   }
-  // Follow the hull at 60 Hz, recall at the first hit and recast up to six times a second.
   const outer=timingCards('跃频、快回声、标频、连锁回响、追击、蓄鸣');
   const dock=timingCards('跃频、标频、择新、扩幅、穿甲尖、加速箭、返刃');
+  // Replay the same stationary inputs on both sides of the rules change.
+  // A zero hold recalls at the first hit, with at least ten frames between casts.
+  for(const [room,y,hold,refit] of [[27,5.12,12],[27,5.12,15,'relay'],[29,5.12,0],[29,4.6,12],[30,5.12,0],[31,5.12,15],[34,5.6,15]]){
+    for(const rules of [16,currentBossRules]){
+      boardBoss(room,'标准',room===27?outer:room<=30?dock:mixedTimingBuild,undefined,rules);
+      if(refit)rewardHistory.refit=refit;
+      let last=0;
+      for(let step=0;phase==='play' && step<240*32;step++){
+        if(step%4===0){
+          steer(8,y);
+          if(hold){
+            const down=step/4%(2*hold)<hold;
+            if(keys.has(' ')!==down)input(' ',down);
+          }else{
+            if(arrowsHome() && t-last>=1/6-1e-9){input(' ',true);last=t;}
+            if(volleyState()==='wait' || a.hops>=1)input(' ',false);
+          }
+        }
+        tick(simulationStep);
+      }
+      check(rules===16?boss.hp<=0 && p.hp>0:p.hp<=0 && boss.hp>0,names[room]+'固定站位连发对照 '+rules+' '+(refit??''));
+    }
+  }
+
+  boardBoss(29,'标准',[3]);rewardHistory.refit='relay';
+  until('首领挂标',()=>t>=boss.spawn);
+  markEnemy(boss,true);
+  until('移出第一枚标记位置',()=>canAddSeal(boss),()=>steer(11,9));
+  markEnemy(boss,true);
+  const marked=checkpoint();
+  check(boss.relaySeal.layers===2 && !canAddSeal(boss),'续档保留上次叠印位置');
+  const invalidSeal=JSON.parse(marked.raw);
+  invalidSeal.battle.enemies.find(e=>e.boss).relaySeal.layers=4;
+  check(!validVoyage(invalidSeal),'拒绝超过三层的首领标记');
+  loseEnemyHealth(boss,100,'mechanism');
+  check(!boss.relaySeal && boss.shieldUntil>t,'换相清除额外标记');
+
+  boardBoss(29,'双生');
+  until('吊机入场后原地等待',()=>t>=1.1);
+  check(!boss.fireLock,'站定不发箭不会被锁定');
+  function castAndRecall(){
+    input(' ',true);
+    for(let step=0;step<24;step++)tick(simulationStep);
+    input(' ',false);
+    until('哨箭回手',arrowsHome);
+  }
+  castAndRecall();castAndRecall();
+  check(boss.fireLock.shots===2 && !boss.fireLock.at,'双生两次出手只计两次');
+  checkpoint();
+  const launchPoint=pilotPoint();
+  input(' ',true);
+  const impact=boss.fireLock.at;
+  check(Math.abs(impact-t-1)<1e-8,'第三次出手给足一秒预警');
+  input(' ',false);
+  until('预警进行中',()=>t>=impact-.65,()=>steer(8.5,9));
+  const savedLock=checkpoint();
+  check(boss.fireLock.at===impact && !dist(boss.fireLock,launchPoint) && dist(p,launchPoint)>.3,'小幅走动与续档不移动锁定圈或重置计时');
+  const invalidLock=JSON.parse(savedLock.raw);
+  invalidLock.battle.enemies.find(e=>e.boss).fireLock.at+=5;
+  check(!validVoyage(invalidLock),'拒绝异常锁定时间');
+  until('横移出圈',()=>!boss.fireLock,()=>steer(11,9));
+  check(t<impact && dist(p,launchPoint)>=fireLockRadius,'离圈立即解除锁定');
+  clearControlInputs();
+  until('越过原反击时间',()=>t>=impact+.02);
+  check(!m.hurt,'原位置锁定取消后安全');
+  castAndRecall();
+  until('停火清空累计',()=>!boss.fireLock);
+  check(!m.hurt,'单次出手没有反击');
+
+  boardBoss(29);
+  until('吊机本体可选',()=>t>=boss.spawn);
+  castAndRecall();castAndRecall();castAndRecall();
+  const strike=boss.fireLock.at;
+  until('反击前一刻',()=>t+simulationStep>=strike);
+  check(!m.hurt,'预警结束前不扣血');
+  checkpoint();tick(simulationStep);
+  check(m.hurt===1 && p.hp===5 && boss.fireLock.at>t,'原地吃到一次反击');
+  checkpoint();tick(simulationStep);
+  check(m.hurt===1,'反击后读档不重复扣血');
+  loseEnemyHealth(boss,100,'mechanism');
+  check(!boss.fireLock && boss.shieldUntil>t,'换相清除反击');
+
+  // Follow the hull at 60 Hz, recall at the first hit and recast up to six times a second.
   for(const room of [27,29,30,31,32,34]){
     boardBoss(room,'标准',room===27?outer:room<=30?dock:mixedTimingBuild);
     let last=-Infinity,casts=0,closest=Infinity;
@@ -184,6 +266,7 @@ function runBossRotationRegressions(){
   checkpoint();
   boardBoss(27,'双生');
   until('两钳就位',()=>t-boss.rig.start>=1.7);
+  check(Math.abs(rigPart('nearClaw').x-rigPart('farClaw').x)>2,'原地引钳时两轴错开');
   bossReturnContact(rigPart('farClaw'),a);bossReturnContact(rigPart('nearClaw'),twinArrow);
   check(!boss.rig.unlatched && boss.rig.stopped===3 && !m.bossMoves,'双生各拆一根不可拼成一次双穿');
   boardBoss(27,'标准',[],undefined,15);
@@ -293,6 +376,9 @@ function runBossRotationRegressions(){
   const life=boss.hp;checkpoint();
   until('延迟落锤砸座',()=>boss.rig.landed);
   check(boss.rig.suppressed && life-boss.hp===6 && m.bossMoves===1,'配重扣六血并取消扇射');
+  until('砸座后回手',arrowsHome);
+  castAndRecall();castAndRecall();castAndRecall();
+  check(boss.rig.suppressed && !boss.fireLock,'砸中支座后的追击不触发反击');
 
   boardBoss(30);
   const bait=()=>steer(rigX(t-boss.rig.start<tugLock?11:3),8.55);

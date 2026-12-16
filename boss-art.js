@@ -241,6 +241,23 @@ function drawHullWarning(e){
   }
   ctx.restore();
 }
+function drawFireLock(mark){
+  const {x,y,at}=mark,r=fireLockRadius,remaining=clampUnit((at-t)/fireLockDelay);
+  ctx.save();screenAxes();
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.fillStyle='#ff572224';ctx.fill();
+  ctx.lineWidth=5/pixelsPerUnit;ctx.strokeStyle='#36182e';ctx.stroke();
+  ctx.lineWidth=2/pixelsPerUnit;ctx.strokeStyle='#ff7559';ctx.stroke();
+  // Keep the escape boundary fixed as the bright countdown runs out.
+  ctx.beginPath();ctx.arc(x,y,r-.12,-Math.PI/2,Math.PI*(2*remaining-.5));
+  ctx.lineWidth=3/pixelsPerUnit;ctx.strokeStyle='#ffdf88';ctx.stroke();
+  for(const side of [-1,1]){
+    pixelLine(x+side*(r-.24),y,x+side*(r+.12),y,'#fff0bc',2);
+    pixelLine(x,y+side*(r-.24),x,y+side*(r+.12),'#fff0bc',2);
+  }
+  if(preferences.hints)caption('连发锁定 · 移出圈',x,y+(y<8.2?1.48:-1.48),.26,'#ffce99',12);
+  ctx.restore();
+}
 function drawBossArena(e){
   if(!e.rig || e.hp<=0)return;
   const s=e.rig,u=t-s.start,ink='#8aadc099',warm='#ffd082',hazard='#ff9385';

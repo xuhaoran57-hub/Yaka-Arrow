@@ -152,7 +152,7 @@ function renderModuleCard(button,card,options){
       const tip=growthTip(card);
       if(tip){
         const id=rewardHistory.refit,rank=refitRank(id);
-        const path=refitPaths[id];
+        const path=refitPath(id);
         button.title=rank===2?path.awake:rank===1?path.core:path.guide;
         button.append(reportNode('small','growth-stat',tip+(rank?' · '+button.title:'')));
         if(!rank)button.setAttribute('aria-description',button.title);

@@ -149,12 +149,19 @@ function recallContact(e,from,to,radius){
   return entry;
 }
 function mirrorGuideHits(e,points,radius,arrow=a){
+  return mirrorGuideDistance(e,points,radius,arrow)!==null;
+}
+function mirrorGuideDistance(e,points,radius,arrow){
   const target=e.type===regentType?regentCore(e):e;
   let blocked=arrow.state==='back'?arrow.block.has(e):dist(target,points[0])<radius;
-  if(e.prism || (arrow.state==='back' && arrow.hit.has(e)))return false;
+  if(e.prism || (arrow.state==='back' && arrow.hit.has(e)))return null;
+  let distance=0;
   for(let i=1;i<points.length;i++){
-    if(!blocked && recallContact(e,points[i-1],points[i],radius)!==null)return !(e.type===regentType && points[i].shielded);
+    const entry=blocked?null:recallContact(e,points[i-1],points[i],radius);
+    const length=dist(points[i-1],points[i]);
+    if(entry!==null)return e.type===regentType && points[i].shielded?null:distance+length*entry;
+    distance+=length;
     if(dist(target,points[i])>=radius)blocked=false;
   }
-  return false;
+  return null;
 }

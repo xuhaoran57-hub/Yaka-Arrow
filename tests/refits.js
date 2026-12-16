@@ -210,6 +210,95 @@ function runRefitChecks(){
     const locked=[0,6,26];guideRefitOffer(locked,voyagePool());
     check(locked.join()==='0,6,26','根频段、传说不被替换');
   }
+  // Keep the previous voyage's damage and targeting thresholds reproducible.
+  for(const rules of [17,18]){
+    const [source,target]=scene('fork',[0],rules);
+    a=launchedArrow(source,false,false);a.hops=2;a.first=false;
+    strikeOutbound(source,true,p);
+    check(source.hp===(rules===18?37:38),'第三跳强化按开局规则生效 '+rules);
+    a.hops=6;
+    const normal=jumpReach(false,a);
+    a.hops=7;
+    check(jumpReach(false,a)===normal+(rules===18?3:0),'第七跳后远索 '+rules);
+    a.hops=8;
+    check(jumpReach(false,a)===normal,'远索只持续一跳 '+rules);
+    forkVolley(source,10);forkVolley(source,10);
+    check(target.hp===(rules===18?37:40) && (m.refitDamage??0)===(rules===18?9:0),'第十跳范围爆发同趟仅一次 '+rules);
+  }
+  for(const size of [2,3,4]){
+    const group=scene('relay',[3],18).slice(0,size);
+    es=group;
+    for(const enemy of group)markEnemy(enemy,true);
+    p.x=6;p.y=9;a=launchedArrow(group[0],false,false);a.x=6;a.y=1;a.knots=0;
+    const before=JSON.stringify([es,m,a,rng]);
+    const cue=relayPreview([a]);drawRefitSignals(t);
+    check(cue.aligned && cue.group.length===size && cue.group[0]===group[0] && before===JSON.stringify([es,m,a,rng]),
+      '连爆预览跟随回程线且不改战斗状态 '+size);
+    detonateMark(group[0],true);
+    check(m.refitDamage===[0,0,3,4,7][size] && !relayPreview([a]),'紫线档位与伤害一致，冷却时收起 '+size);
+    check(group.slice(1).every(e=>e.knot>t),'扩散不提前消耗邻印');
+    if(size===4)reload();
+  }
+  {
+    const far=scene('relay',[3],18);
+    for(const e of far)e.y=7;
+    const near=[6,7].map(x=>spawn(1,x,2.5,0,true));
+    for(const enemy of [...far,...near]){enemy.hp=enemy.maxHp=40;markEnemy(enemy,true);}
+    p.x=6;p.y=9;
+    input(' ',true);Object.assign(a,{x:6,y:.5,first:false,hops:2});
+    const cue=relayPreview([a]);
+    check(cue.aligned && cue.group.length===2 && cue.group[0]===near[0],'优先提示先命中的双标，不抢报后方四标');
+    near[0].knot=t+.01;
+    check(relayPreview([a]).group[0]===far[0],'不提示回程命中前已过期的标记');
+    near[0].knot=t+5;input(' ',false);a.y=9;hitReturningEnemies(6,.5);
+    check(m.refitDamage===3 && m.refitPulses===1,'实飞先连爆双标，后方四标受冷却限制');
+  }
+  {
+    const group=scene('relay',[0,3,47],18);
+    for(const enemy of group)markEnemy(enemy,true);
+    a.recallTargets=new Set(group);
+    check(relayPreview([a]).group[0]===group[0],'群星归线按收箭引爆顺序提示');
+    recallStars(p);
+    check(m.refitPulses===1 && m.refitDamage===7 && group.every(e=>!e.knot),'群星归线在消耗标记前确定连爆，仅结算一组');
+  }
+  {
+    const [source]=scene('relay',[3],18);es=[source];source.boss=true;
+    for(let i=0;i<5;i++)markEnemy(source,true);
+    check(source.relaySeal.layers===1,'原地多次命中不额外叠印');
+    for(const x of [10,12,14]){p.x=x;markEnemy(source,true);}
+    check(source.relaySeal.layers===3 && consumeMark(source,true)===2 && !source.relaySeal,'首领封顶三层，回程结算后清空');
+    source.breach=t+1;markEnemy(source,true);markEnemy(source,true);
+    check(source.relaySeal.layers===2,'破绽期间可原地叠印');
+    delete source.breach;source.fireLock={at:t+1};
+    check(consumeMark(source,true)===0,'定点锁定不享受叠印加成');
+    markEnemy(source,true);markEnemy(source,true);t+=6;markEnemy(source,true);
+    check(source.relaySeal.layers===1,'过期标记重新从一层开始');
+  }
+  {
+    const [first,second,walker]=scene('trace',[],18);
+    p.x=8;p.y=9;
+    Object.assign(first,{x:8,y:3});Object.assign(second,{x:8,y:5});
+    Object.assign(walker,{x:6,y:4});
+    input(' ',true);Object.assign(a,{x:8,y:1,first:false,hops:2});
+    const end=traceEnd(a);input(' ',false);
+    check(end.y===6 && !dist(m.trace.to,end) && m.trace.until===t+1.5,'留痕按松手时的五格预览固定');
+    const shot={x:8,y:5.7};
+    check(!refitAbsorbs({...shot,reflected:true},shot) && refitAbsorbs(shot,shot) && m.trace.spent,'挡一枚敌弹，保留伤敌轨迹');
+    returnContactFeedback({passes:1},walker);
+    check(!m.trace.extended,'另一支箭双穿不能延长留痕');
+    a.y=6;hitReturningEnemies(8,1);
+    check(m.trace.extended && m.trace.until===t+2.5,'实飞双穿延长留痕一秒');
+    walker.x=7.5;crossTrace(walker,{x:6,y:4});
+    check(walker.hp===38 && walker.traceHit,'穿入留痕扣两点');
+    reload();
+    crossTrace(es[2],{x:6,y:4});
+    check(es[2].hp===38 && !refitAbsorbs(shot,shot) && m.trace.until===t+2.5,'读档不重复消弹、伤敌或延时');
+    const broken=JSON.parse(readVoyage().raw);broken.battle.metrics.trace.until+=.1;
+    check(!validVoyage(broken),'拒绝超时留痕');
+    owned=[14,15];check(traceEnd({x:8,y:1}).y===8,'两件适配后留痕长七格');
+    t=m.trace.until;tick(simulationStep);
+    check(!m.trace && es.every(e=>!e.traceHit),'到期清除留痕和穿越记录');
+  }
   function outerPrize(rules,arrow,build,paid){
     begin(0,rules);voyageArrow=arrow;owned=build.slice();
     rewardHistory.prepClaimed=true;

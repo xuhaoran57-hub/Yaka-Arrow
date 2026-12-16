@@ -232,7 +232,11 @@ function drawWhistleArrow(arrow=a) {
     const dx=Math.cos(angle),dy=Math.sin(angle);
     pixelLine(arrow.x-.13*dx+.1*dy,arrow.y-.13*dy-.1*dx,arrow.x-.13*dx-.1*dy,arrow.y-.13*dy+.1*dx,'#ffe19b',2);
   }
-  if(arrow.hops>=3){
+  if(bossRulesVersion>=18 && preferences.hints && activeRefit('fork') && arrow.state==='out' && arrow.hops>0 && arrow.hops<10){
+    const hops=arrow.hops;
+    const goal=hops<2?'2 分裂':hops<3?'3 加伤':hops<4?'4 分裂':hops<5 && finaleReady('fork')?'5 星群':hops<7?'7 远跳':'10 爆发';
+    caption('×'+hops+' → '+goal,arrow.x,arrow.y-.53,.24,'#ffe584',12);
+  }else if(arrow.hops>=3){
     caption('×'+arrow.hops,arrow.x,arrow.y-.39,.25,arrow.energy>=6?'#ffe79a':'#ffc4a0');
   }
 }
@@ -289,7 +293,8 @@ function drawEnemyStatus(e,elite,r) {
   if(e.listenUntil>t)dial(e.x,e.y,r+.11,'#ffd78b');
   if(preferences.hints && e.knot>t){
     const y=Math.max(.36,e.y-size*.5-.27);
-    caption('◇ '+Math.ceil(e.knot-t)+'s',Math.max(.7,Math.min(15.3,e.x)),y,.27,'#baffdf',14);
+    const mark=e.relaySeal?'◆×'+e.relaySeal.layers+(canAddSeal(e)?' ↑ ':' '):'◇ ';
+    caption(mark+Math.ceil(e.knot-t)+'s',Math.max(.7,Math.min(15.3,e.x)),y,.27,e.relaySeal?'#e0b4ff':'#baffdf',14);
   }
   if(e.knot>t && e.etch){
     for(let i=0;i<e.etch;i++)pixelLine(e.x-.16+i*.19,e.y-r-.20,e.x-.08+i*.19,e.y-r-.32,'#baffdf',2);
@@ -456,7 +461,8 @@ function paintCombat(effectTime) {
   }
   if(m.trace?.until>t){
     const {x,y,to}=m.trace;
-    if(to){
+    if(bossRulesVersion>=18)drawTraceLine(m.trace,to,false,m.trace.spent);
+    else if(to){
       ctx.save();
       ctx.lineCap='round';
       line(x,y,to.x,to.y,'#8aeccc1c',1.3);
@@ -564,6 +570,7 @@ function paintCombat(effectTime) {
     if(e.elite)drawEliteCrest(e,r);
   }
   if(boss?.type===craneBoss)drawCraneDrop(boss);
+  if(boss?.fireLock?.at && boss.hp>0)drawFireLock(boss.fireLock);
   const banner=encounter?.type==='boss' && boss && bossRulesVersion>=5;
   if(banner && phase==='play')drawBossBanner();
   drawPilot();drawArrowWake(effectTime);

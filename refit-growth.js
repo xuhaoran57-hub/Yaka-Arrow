@@ -20,6 +20,19 @@ const refitPaths={
     detail:'满拍后 3 秒内两次去程主命中各加 1 点。首次连续三次完美接箭另获 0.8 秒无敌。',
     core:'满拍强化时间 3 → 5 秒',awake:'重奏蓄能增加一层',guide:'连续三次完美接箭，触发重奏'}
 };
+// Use the voyage's rules for descriptions as well as combat, including same-seed retries.
+const refitTechniques={
+  fork:{...refitPaths.fork,base:'按住连跳。第 3 跳加伤，第 7 跳后搜得更远，第 10 跳爆发。',
+    detail:'第 2、4 跳分箭，第 3 跳伤害 +1。第 7 跳后多搜 3 格，第 10 跳对 4 格内最多四名邻敌各造成 3 点伤害。第 3 跳起命中首领更易破甲。'},
+  relay:{...refitPaths.relay,base:'看紫线收箭。双标连爆，三标扩散，四标强爆。',
+    detail:'回程引爆紫线首端，邻印受 3 点伤害。三标扩散 1 点，四标扩散 2 点。无邻印时传印，冷却 2 秒。走开 1.05 格再击中首领可叠印，破绽时可原地叠。最多三层，回程每多一层加 1 点。'},
+  trace:{...refitPaths.trace,base:'横移调整绿线，松手留痕。挡弹、伤敌，双穿延时。',
+    detail:'绿线从箭尖延伸 5 格，持续 1.5 秒，挡一枚敌弹。穿入的非首领敌人各受 2 点伤害一次。同一支回箭穿伤两敌再延长 1 秒，冷却 3 秒。',
+    core:'留痕长度 5 → 7 格'}
+};
+function refitPath(id){
+  return bossRulesVersion>=18 && refitTechniques[id] || refitPaths[id];
+}
 function validRefitProgress(data,stats,id,point){
   const active=data.bossRulesVersion>=13 && !!id;
   if(active && stats.refitUsed && stats.refitPulses===undefined)return false;
@@ -35,8 +48,16 @@ function validRefitProgress(data,stats,id,point){
   }
   const trace=stats.trace;
   if(active && trace && !trace.to)return false;
-  if(trace?.to!==undefined && (!active || id!=='trace' || !point(trace.to) ||
-    dist(trace,trace.to)>(growthCards('trace',data.owned).length>=2?3:2)+1e-8))return false;
+  if(trace?.to!==undefined){
+    if(!active || id!=='trace' || !point(trace.to) ||
+      dist(trace,trace.to)>traceLength(data.bossRulesVersion,growthCards('trace',data.owned).length)+1e-8)return false;
+    if(data.bossRulesVersion>=18){
+      if(!Number.isFinite(stats.traceReady) || !(trace.until>data.time) ||
+        Math.abs(trace.until-(stats.traceReady-1.5+(trace.extended?1:0)))>1e-8 ||
+        (trace.spent!==undefined && (trace.spent!==true || !stats.refitBlocks)) ||
+        (trace.extended!==undefined && trace.extended!==true))return false;
+    }else if(trace.spent!==undefined || trace.extended!==undefined)return false;
+  }
   if(stats.impact!==undefined){
     const v=stats.impact;
     const at=value=>Number.isFinite(value) && value>=0 && value<=data.time+.00500001;
@@ -83,7 +104,7 @@ function refitGuide(ids,title){
   summary.append(reportNode('b','',title),reportNode('span','','2 件强化 · 3 件觉醒 · 详情'));
   guide.append(summary,reportNode('p','','同一模块只算一件，基础频段不计。选定后本航次不可更换。'));
   for(const id of ids){
-    const path=refitPaths[id],row=document.createElement('section');
+    const path=refitPath(id),row=document.createElement('section');
     row.style.setProperty('--refit-color',refitArt[id][0]);
     row.append(reportNode('b','',refits[id][0]+' · '+growthLabel(id)),reportNode('p','',path.detail),
       reportNode('p','','强化 · '+path.core),reportNode('p','','觉醒 · '+path.awake),
@@ -128,34 +149,66 @@ function flowProc(id,at){
     sound.play(({fork:'sweep',relay:'link',trace:'align',counter:'chord',twins:'chord2'})[id]);
   }
 }
+function refitTarget(e){
+  return !e.boss && !e.part && !e.prism && !e.pillar && !e.ward && !e.relayPost &&
+    !tetherProtected(e) && !reflectsArrow(e) && !(e.shieldUntil>t);
+}
 function flowTargets(from,radius){
-  return live().filter(e=>e!==from && !e.boss && !e.part && !e.prism && !e.pillar && !e.ward && !e.relayPost &&
-    !tetherProtected(e) && !reflectsArrow(e) && !(e.shieldUntil>t) && dist(from,e)<=radius)
+  return live().filter(e=>e!==from && refitTarget(e) && dist(from,e)<=radius)
     .sort((x,y)=>dist(from,x)-dist(from,y));
 }
 function forkVolley(source,hop){
-  if(!activeRefit('fork') || (hop!==2 && hop!==4 && !(hop===1 && source.boss)))return;
-  const flag=hop===2?'splitPair':'splitFour';
+  if(!activeRefit('fork'))return;
+  const burst=bossRulesVersion>=18 && hop===10;
+  if(!burst && hop!==2 && hop!==4 && !(hop===1 && source.boss))return;
+  const flag=burst?'splitTen':hop===2?'splitPair':'splitFour';
   if(a[flag])return;
   const wall=mirrorWallAt(t,wallArrowMargin);
-  const targets=flowTargets(source,4).filter(e=>!wall || wallEntry(source,e,wall)===null).slice(0,hop===2?1:2);
+  const targets=flowTargets(source,4).filter(e=>!wall || wallEntry(source,e,wall)===null).slice(0,burst?4:hop===2?1:2);
   const solo=!targets.length && source.hp>0 && source.boss && !(source.shieldUntil>t) && !(m.forkReady>t);
   if(hop===1 && !solo)return;
   if(solo){targets.push(source);m.forkReady=t+2;}
   if(!targets.length)return;
   if(hop!==1)a[flag]=true;
   flowProc('fork',source);
+  if(burst)frequencyPulse(source,4,'#ffe584');
   for(const target of targets){
     recordArrowRay(source.x,source.y,target,'splitRay');
-    dealRefitDamage(target,solo?1:hop===2 && refitRank('fork')>=2?2:1,'split');
+    dealRefitDamage(target,solo?1:burst?3:hop===2 && refitRank('fork')>=2?2:1,'split');
     arrowImpact(target,'echo');
   }
 }
+function relayRange(){return refitRank('relay')>=2?4:3;}
+function canAddSeal(e){
+  return e.relaySeal && e.relaySeal.layers<3 && !e.fireLock?.at &&
+    (e.breach>t || e.rig?.suppressed || dist(p,e.relaySeal)>=fireLockRadius);
+}
+function stackBossSeal(e,main){
+  if(e.hp<=0 || e.shieldUntil>t)return;
+  if(!e.relaySeal || !(e.knot>t))e.relaySeal={...pilotPoint(),layers:1};
+  else if(main && canAddSeal(e))e.relaySeal={...pilotPoint(),layers:e.relaySeal.layers+1};
+}
+// Preview and detonation follow the same nearest unused seal at each step.
+function relayGroup(source,marked){
+  const group=[source],range=relayRange();
+  while(group.length<4){
+    const from=group.at(-1);
+    const target=nearest(from,marked.filter(e=>!group.includes(e) && dist(from,e)<=range));
+    if(!target)break;
+    group.push(target);
+  }
+  return group;
+}
+function relaySeals(){return live().filter(e=>e.knot>t && refitTarget(e));}
 // Snapshot before paired-mark consumes the other seal. A fresh seal cannot
 // recurse or become a link in the detonation that created it.
-function prepareRelay(source){
+function prepareRelay(source,returning=false){
   if(!activeRefit('relay') || m.relayReady>t)return;
-  const nearby=flowTargets(source,refitRank('relay')>=2?4:3);
+  if(bossRulesVersion>=18 && returning){
+    const group=relayGroup(source,relaySeals());
+    if(group.length>1)return {target:group[1],marked:true,size:group.length};
+  }
+  const nearby=flowTargets(source,relayRange());
   const marked=nearby.find(e=>e.knot>t);
   const target=marked??nearby[0];
   if(target)return {target,marked:!!marked};
@@ -163,7 +216,7 @@ function prepareRelay(source){
 function passFallenSeal(source){
   if(!activeRefit('relay') || m.fallenSeal)return;
   // Keep a low-health jump target alive when a neighbour can carry the mark.
-  const unmarked=flowTargets(source,refitRank('relay')>=2?4:3).filter(e=>!(e.knot>t));
+  const unmarked=flowTargets(source,relayRange()).filter(e=>!(e.knot>t));
   const target=unmarked.find(e=>e.hp>(e.tunedUntil>t?1.5:1))??unmarked[0];
   if(!target)return;
   m.fallenSeal=true;
@@ -181,13 +234,48 @@ function resolveRelay(source,link){
     dealRefitDamage(target,1);
   }
   arrowImpact(target,marked?'detonate':'echo');
+  if(link.size>=3){
+    const full=link.size===4,radius=full?3.5:2.5;
+    frequencyPulse(target,radius,'#cd9bff');
+    refitSignal('relay',target,full?'四印强爆':'三印扩散');
+    for(const other of flowTargets(target,radius).filter(e=>e!==source).slice(0,4)){
+      dealRefitDamage(other,full?2:1);
+      arrowImpact(other,'echo');
+    }
+  }
+}
+const traceRadius=.65;
+function traceLength(rules,rank){
+  if(rules>=18)return rank>=2?7:5;
+  return rank>=2?3:2;
+}
+// Commit the preview at release. Later pilot movement bends the arrow, not the barrier.
+function traceEnd(arrow){
+  const modern=bossRulesVersion>=18;
+  const length=traceLength(bossRulesVersion,refitRank('trace'));
+  const aim=modern && mirrorWallAt(t,wallArrowMargin)?mirrorRecallPreview(arrow)[1]??arrow:p;
+  const f=Math.min(1,length/Math.max(.01,dist(arrow,aim)));
+  return {x:arrow.x+(aim.x-arrow.x)*f,y:arrow.y+(aim.y-arrow.y)*f};
 }
 function leaveRecallTrace(arrow){
   if(!activeRefit('trace') || m.traceReady>t)return;
-  const f=Math.min(1,(refitRank('trace')>=2?3:2)/Math.max(.01,dist(arrow,p)));
-  const end={x:arrow.x+(p.x-arrow.x)*f,y:arrow.y+(p.y-arrow.y)*f};
-  m.trace={x:arrow.x,y:arrow.y,to:end,until:t+1.5};m.traceReady=t+3;
+  m.trace={x:arrow.x,y:arrow.y,to:traceEnd(arrow),until:t+1.5};m.traceReady=t+3;
+  if(bossRulesVersion>=18)arrow.laidTrace=true;
   flowProc('trace',arrow);
+}
+function crossTrace(e,from){
+  const trail=m.trace;
+  if(e.traceHit || e.hp<=0 || !refitTarget(e) || segmentDistance(e,trail,trail.to)>traceRadius ||
+    segmentDistance(from,trail,trail.to)<=traceRadius)return;
+  e.traceHit=true;
+  dealRefitDamage(e,2);
+  arrowImpact(e,'echo');
+}
+function extendTrace(){
+  const trail=m.trace;
+  if(!trail || trail.extended || trail.until<=t)return;
+  trail.extended=true;trail.until+=1;
+  refitSignal('trace',trail,'双穿 · 留痕 +1 秒');
 }
 function pulseOnReturn(enemy){
   if(m.residue || m.advancedUses)return;

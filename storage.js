@@ -346,7 +346,7 @@ function validVoyage(data) {
     (b.metrics.grazeReady!==undefined && (!(data.bossRulesVersion>=8) || !positive(b.metrics.grazeReady) || b.metrics.grazeReady>data.time+1.2+1e-8)) ||
     (b.metrics.coverReady!==undefined && (!cover || !positive(b.metrics.coverReady) || b.metrics.coverReady>data.time+coverRecharge+1e-8)) ||
     (b.metrics.trace!==undefined && (!b.metrics.refitUsed || history?.refit!=='trace' || !point(b.metrics.trace) ||
-      !positive(b.metrics.trace.until) || b.metrics.trace.until>data.time+1.5+1e-8)) ||
+      !positive(b.metrics.trace.until) || b.metrics.trace.until>data.time+(data.bossRulesVersion>=18?2.5:1.5)+1e-8)) ||
     (b.metrics.damage5!==undefined && !positive(b.metrics.damage5)) ||
     (b.metrics.starBursts!==undefined && (!data.owned.includes(moduleEffects.starRecall) || !list(b.metrics.starBursts,4,uint) || b.metrics.starBursts.length!==4)) ||
     ['coreShots','coreReturns','bellClears','pillarCrossings','restBreaks','restExpired','crossHits','mergeHits','twinCasts','dividedCasts','grabs','pullouts'].some(k=>b.metrics[k]!==undefined && !uint(b.metrics[k])) ||
@@ -376,6 +376,10 @@ function validVoyage(data) {
       (e.contactAt===undefined||(positive(e.contactAt) && e.contactAt<=data.time+1e-8)) &&
       (e.cutWind===undefined||(positive(e.cutWind) && e.cutWind<=1)) &&
       (e.etch===undefined||between(e.etch,1,2)) &&
+      (e.relaySeal===undefined || (data.bossRulesVersion>=18 && history?.refit==='relay' && e.boss &&
+        e.knot>data.time && point(e.relaySeal) && e.relaySeal.x>=0 && e.relaySeal.x<=16 &&
+        e.relaySeal.y>=0 && e.relaySeal.y<=10 && between(e.relaySeal.layers,1,3))) &&
+      (e.traceHit===undefined || (data.bossRulesVersion>=18 && b.metrics.trace && e.traceHit===true && !e.boss && !e.part)) &&
       (e.aftermarks===undefined||list(e.aftermarks,128,(at,i)=>positive(at) && at>=data.time-1e-8 && at<=data.time+.4+1e-8 && (!i || at>=e.aftermarks[i-1]))) &&
       (e.rests===undefined||(data.owned.includes(moduleEffects.rest) && list(e.rests,512,(at,i)=>positive(at) &&
         at>=data.time-1e-8 && at<=data.time+2+1e-8 && (!i || at>=e.rests[i-1])))) &&
@@ -403,8 +407,10 @@ function validVoyage(data) {
       (e.reflected===undefined || (e.reflected===true && (cover?.zone===2 ||
         (data.bossRulesVersion>=2 && data.room===firstRotationRoom+tideBoss-firstRotationType && e.speed===7))))) ||
     !list(b.fx,256,e=>point(e)&&typeof e.msg==='string'&&positive(e.end) &&
-      (e.kind!=='pulse' || (data.bossRulesVersion>=11 && [1.6,1.8,2.5].includes(e.radius) &&
-        ['#79ffdd','#ffcc7a'].includes(e.ink) && e.end<=data.time+.24+1e-8)) &&
+      (e.kind!=='pulse' || (data.bossRulesVersion>=11 && e.end<=data.time+.24+1e-8 &&
+        (([1.6,1.8,2.5].includes(e.radius) && ['#79ffdd','#ffcc7a'].includes(e.ink)) ||
+         (data.bossRulesVersion>=18 && history?.refit==='relay' && [2.5,3.5].includes(e.radius) && e.ink==='#cd9bff') ||
+         (data.bossRulesVersion>=18 && history?.refit==='fork' && e.radius===4 && e.ink==='#ffe584')))) &&
       (e.refit===undefined || (data.bossRulesVersion>=9 && e.refit===history?.refit))) ||
     !list(b.wake,256,e=>point(e)&&Number.isFinite(e.at)&&(e.energy===undefined||between(e.energy,0,maxEnergy))) ||
     !list(b.bursts,24,e=>point(e)&&Number.isFinite(e.at)&&Number.isFinite(e.heading) &&
@@ -553,6 +559,10 @@ function validVoyage(data) {
       (arrow.pairedUsed!==undefined && (arrow.pairedUsed!==true || !data.owned.includes(moduleEffects.pairedMark))) ||
       ['splitPair','splitFour','threaded'].some(k=>arrow[k]!==undefined && (arrow[k]!==true || arrow!==b.arrow ||
         !(data.bossRulesVersion>=13) || history?.refit!==(k==='threaded'?'twins':'fork') || !b.metrics.refitUsed)) ||
+      (arrow.splitTen!==undefined && (arrow.splitTen!==true || arrow!==b.arrow || !(data.bossRulesVersion>=18) ||
+        history?.refit!=='fork' || !b.metrics.refitUsed)) ||
+      (arrow.laidTrace!==undefined && (arrow.laidTrace!==true || arrow.state!=='back' || !(data.bossRulesVersion>=18) ||
+        !b.metrics.trace || (arrow!==b.arrow && b.arrow.laidTrace))) ||
       (arrow.chasing!==undefined && (arrow.chasing!==true || !data.owned.includes(moduleEffects.chase) || !['out','wait'].includes(arrow.state))) ||
       (arrow.momentum!==undefined && (arrow.momentum!==true || !data.owned.includes(moduleEffects.momentum) || !['out','wait'].includes(arrow.state))) ||
       (arrow.ballast!==undefined && (arrow.ballast!==true || type!=='重鸣' || !data.owned.includes(moduleEffects.ballast))) ||

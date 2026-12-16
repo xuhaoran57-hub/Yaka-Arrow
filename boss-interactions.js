@@ -5,7 +5,7 @@ const oldGateNotes={
   [ramBoss]:['站在入场箭头和条纹墩之间，虚线变实再横移。撞墩扣 4 血，眩晕 2 秒。','看边缘预警，换向连冲。诱撞一座亮墩就能打断连冲。']
 };
 const interactionNotes={
-  [crabBoss]:['黄圈跟人，变红就走。双钳依次砸落，金线亮时松手穿双轴，露核 3 秒。','肩灯换侧。躲开第一钳后再看第二个圈，回箭穿轴可停下对应的钳子。'],
+  [crabBoss]:['黄圈跟人，变红就横移。引开两钳，金线亮时松手穿双轴，露核 3 秒。','肩灯换侧。躲开第一钳后再看第二个圈，回箭穿轴可停下对应的钳子。'],
   [ramBoss]:['虚线变实就横移，车身入场后发箭。引它撞条纹墩可扣 4 血，眩晕 2 秒。','换向连冲也会先锁线。横移后追击，诱撞一座亮墩就能打断连冲。'],
   [craneBoss]:['引吊钩到方座上，回程切扣砸座扣 6 血。没切开就躲开圆影。','轮流引向发亮的支座。远轨会折返，红圈固定后撤离。'],
   [tugBoss]:['引带缆蜂挡住锁定重弹，反炸蜂巢。也可先拆炮，趁舰桥外露追击。','两舷分开时引蜂挡炮，合拢时连打。双舷停工后留意舰桥瞄线。'],
@@ -17,6 +17,31 @@ function interactionHint(room,stage=1){
 }
 function bounded(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
 function pilotPoint(){return {x:p.x,y:p.y};}
+
+// Count successful volleys at the first launch point, including a twin volley only once.
+const fireLockBosses=new Set([crabBoss,craneBoss,tugBoss,scribeBoss,conductorBoss]);
+const fireLockRadius=1.05,fireLockGap=1.25,fireLockDelay=1;
+function updateFireLock(e,launched=false){
+  if(!fireLockBosses.has(e.type))return;
+  if(t<e.spawn || e.hp<=0 || e.shieldUntil>t || e.breach>t || e.rig.suppressed){
+    delete e.fireLock;return;
+  }
+  const mark=e.fireLock;
+  if(mark && (dist(mark,p)>=fireLockRadius || t-mark.last>fireLockGap))delete e.fireLock;
+  if(launched){
+    const lock=e.fireLock??={...pilotPoint(),shots:0};
+    lock.last=t;
+    if(lock.shots<3 && ++lock.shots===3){
+      lock.at=t+fireLockDelay;
+      bossCue(e,'连击受阻');
+      sound.play('warn');
+    }
+  }
+  if(e.fireLock?.at!==undefined && t>=e.fireLock.at){
+    e.fireLock.at=t+fireLockDelay;
+    hurt(e,'定点反击');
+  }
+}
 
 const clawFirst=.8,clawSecond=1.6,clawClose=2.65,clawEnd=3.04;
 const clawDropRadius=.88;
@@ -43,18 +68,20 @@ function stepTrackingClaws(e,s,u,dt){
     if(u>=start && (!s[key] || u<lock))s[key]=pilotPoint();
     if(crossesTime(u,dt,lock))sound.play('warn');
   }
-  // Keep the lamp, both axles and a walkable spot beyond them collinear.
+  // Luring the drops apart lines up both axles with the lamp and the return lane.
   const other=s.second??s.first,span=other.x-s.first.x;
   const dx=(Math.abs(span)<.45?side:Math.sign(span))*bounded(Math.abs(span)*.48,.82,1.32);
   const mid=bounded((s.first.x+other.x)/2,3.8,12.2);
   const lane=y=>mid+(y-5.95)*dx/1.4;
   const open=e.breach>t;
   const reach=ramp(u,0,clawFirst)*(1-ramp(u,clawEnd,3.85));
+  const spread=bossRulesVersion>=17?Math.sign(dx)*ramp(u,clawFirst,clawSecond)*(1-ramp(Math.abs(span),.25,1.2)):0;
   e.x=lane(3.95);e.y=3.95;
   const lamp=rigPart('lamp');lamp.x=lane(2.55);lamp.y=2.55;
   for(const {slot,y,bit,key,land} of clawDrops){
     const arm=rigPart(slot),ext=bit===1?reach:reach*ramp(u,clawFirst,clawSecond);
     arm.x=e.x+(lane(y)-e.x)*ext;arm.y=e.y+(y-e.y)*ext;
+    arm.x+=spread*ext*(bit===1?-.95:.8);
     arm.hp=ext>0 && !open && !(s.stopped&bit)?1:0;
     if(!arm.hp)continue;
     if(bossRulesVersion>=16){

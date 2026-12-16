@@ -88,7 +88,7 @@ function showLoadout(){
     }
     area.append(reportNode('p','loadout-note','航程改装 · '+refits[id][0]+(bossRulesVersion>=9?' · '+refitStyle(id):'')+'　'+refitEffect(id)+progress));
     if(bossRulesVersion>=13){
-      const equipped=growthCards(id),rank=refitRank(id),path=refitPaths[id];
+      const equipped=growthCards(id),rank=refitRank(id),path=refitPath(id);
       const next=moduleOptions(voyagePool(),owned,voyageArrow).filter(card=>growthTip(card)).slice(0,3);
       const hint=rank===3?path.guide:('再装 '+(rank===2?1:2-rank)+' 件不同的适配模块，'+(rank===2?path.awake:path.core));
       const summary=growthLabel(id)+(equipped.length?' · '+equipped.map(key=>moduleCatalog[key].name).join('、'):'');
@@ -133,7 +133,7 @@ function announceRefit(id,upgrade=false,pairs=[]){
   const modern=bossRulesVersion>=13,rank=modern?refitRank(id):0;
   const title=upgrade?(rank===3?'流派觉醒':'改装强化'):'改装成型';
   const name=refitStyle(id)+(modern?' · '+growthLabel(id):'');
-  const path=modern && refitPaths[id];
+  const path=modern && refitPath(id);
   const detail=modern?(rank===3?path.awake:rank===2?path.core:path.base):refits[id][0]+' · 每舱重置';
   box.append(icon,reportNode('small','',title),reportNode('b','',name),reportNode('span','',detail));
   if(pairs.length)box.append(reportNode('span','','联动 · '+pairs.map(pairName).join('、')));

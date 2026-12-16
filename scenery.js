@@ -256,9 +256,77 @@ function refitTile(id){
   }
   refitTiles.set(id,canvas);return canvas;
 }
+// Show one chain at a time. A solid line starts at a seal on the return path,
+// a dashed line shows a nearby group the pilot can still line up with.
+function relayPreview(flights){
+  if(m.relayReady>t || has(18))return;
+  const seals=relaySeals();
+  if(!seals.length)return;
+  // Group detonations on release take precedence over travelling arrows.
+  if(flights.length && has(moduleEffects.starRecall)){
+    for(const source of starRecallTargets()){
+      const group=relayGroup(source,seals);
+      if(group.length>1)return {group,aligned:true};
+    }
+  }
+  const paths=flights.map(f=>mirrorWallAt(t,wallArrowMargin)?mirrorRecallPreview(f):[f,p]);
+  const sources=boss?.knot>t && !(boss.shieldUntil>t)?[boss,...seals]:seals;
+  // The first transmission spends the cooldown, even if a longer chain lies behind it.
+  const radius=recallRadius();
+  let best,first,arrival=Infinity;
+  for(const source of sources){
+    const group=relayGroup(source,seals);
+    if(group.length>1 && (!best || group.length>best.length))best=group;
+    for(const [i,f] of flights.entries()){
+      if(source.type===carrierType && !f.visited?.has(source))continue;
+      const distance=mirrorGuideDistance(source,paths[i],radius,f);
+      if(distance===null)continue;
+      const delay=distance/recallSpeed(f);
+      if(delay>=arrival || source.knot<=t+delay)continue;
+      if(group.length===1 && !flowTargets(source,relayRange()).length)continue;
+      first=relayGroup(source,seals.filter(e=>e.knot>t+delay));
+      arrival=delay;
+    }
+  }
+  if(first?.length>1)return {group:first,aligned:true};
+  if(best)return {group:best,aligned:false};
+}
+function drawRelayLinks(flights){
+  const preview=relayPreview(flights);
+  if(!preview)return;
+  const {group,aligned}=preview,source=group[0];
+  const ink=aligned?'#f6dcff':'#c196ff';
+  ctx.save();
+  if(!aligned)ctx.setLineDash([.14,.11]);
+  for(let i=1;i<group.length;i++){
+    const from=group[i-1],to=group[i];
+    line(from.x,from.y,to.x,to.y,'#33194f',.11);
+    line(from.x,from.y,to.x,to.y,ink,.025+group.length*.01);
+    mirrorGem((from.x+to.x)/2,(from.y+to.y)/2,.10,ink);
+  }
+  ctx.restore();
+  const label=['','','双印连爆','三印扩散','四印强爆'][group.length];
+  caption((aligned?'松手 · ':'')+label,source.x,source.y+(source.y<8.4?1.06:-1.35),.25,ink,12);
+}
+function drawTraceLine(from,to,preview,spent){
+  const ink=spent?'#93afbb':preview?'#9dffbe':'#75f9da';
+  ctx.save();
+  ctx.lineCap='round';
+  line(from.x,from.y,to.x,to.y,ink+'21',2*traceRadius);
+  if(preview || spent)ctx.setLineDash([.18,.13]);
+  line(from.x,from.y,to.x,to.y,ink,2/pixelsPerUnit);
+  for(const point of [from,to])dial(point.x,point.y,traceRadius,ink);
+  if(!spent)mirrorGem((from.x+to.x)/2,(from.y+to.y)/2,.12,ink);
+  ctx.restore();
+}
 function drawRefitSignals(now){
   if(bossRulesVersion<9 || !rewardHistory.refit || training || sparring)return;
   const id=rewardHistory.refit,ink=refitArt[id][0];
+  if(bossRulesVersion>=18 && preferences.hints && (id==='relay' || id==='trace')){
+    const flights=[a,twinArrow].filter(f=>f && ['out','wait','held'].includes(f.state));
+    if(id==='relay')drawRelayLinks(flights);
+    else if(flights.length && !(m.traceReady>t))drawTraceLine(flights[0],traceEnd(flights[0]),true,false);
+  }
   const motion=preferences.effects===2 && !reducedMotion.matches && arcadeView.cssUnit>=28;
   if(bossRulesVersion>=13 && id==='twins' && twinSpan()){
     const ready=!a.threaded && !(m.threadReady>now);

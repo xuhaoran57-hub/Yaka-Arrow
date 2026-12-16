@@ -392,10 +392,12 @@ function launch(){
    }
   }
  }
+ if(boss && bossRulesVersion>=17)updateFireLock(boss,true);
  sound.play('launch');
 }
 function catchArrow(arrow=a){
  arrow.state='hand';arrow.energy=0;arrow.hops=0;arrow.resonant=false;
+ delete arrow.laidTrace;
  delete arrow.echo;
  delete arrow.chargedLine;
  if(voyageArrow==='静默' && finaleReady('silent'))m.silentRest=t;
@@ -466,6 +468,7 @@ function activeJammer(enemy){
 }
 function jumpReach(powered,from=a,bonus=0){
  const leap=powered && bossRulesVersion>=11 && !boss && has(0)?1:0;
+ if(bossRulesVersion>=18 && from.hops===7 && activeRefit('fork'))bonus+=3;
  const reach=(powered&&has(1)?8:arrowProfile().jumpRadius+leap)+(has(18)?2:0)+(resonanceUntil>t?1:0)+bonus;
  const jammed=n===freightRoom && es.some(e=>activeJammer(e) && dist(from,e)<=jammerRadius);
  return Math.max(0,reach-(jammed?jammerPenalty:0));
@@ -586,12 +589,16 @@ function recall(manual=true,only=null){
  }
 }
 
-function recallStars(origin){
+function starRecallTargets(){
  const targets=[];
  for(const enemy of a.recallTargets??[]){
   if(enemy.hp>0 && enemy.knot>t && !(enemy.shieldUntil>t))targets.push(enemy);
   if(targets.length===4)break;
  }
+ return targets;
+}
+function recallStars(origin){
+ const targets=starRecallTargets();
  if(!targets.length)return;
  const bonus=targets.length===1?5:2,first={x:targets[0].x,y:targets[0].y};
  let from=origin,detonated=0;
@@ -600,7 +607,9 @@ function recallStars(origin){
   if(enemy.hp<=0 || !(enemy.knot>t) || enemy.shieldUntil>t)continue;
   recordArrowRay(from.x,from.y,enemy,'starRay');
   from={x:enemy.x,y:enemy.y};
-  loseEnemyHealth(enemy,2+bonus+consumeMark(enemy));
+  const link=bossRulesVersion>=18 && prepareRelay(enemy,true);
+  loseEnemyHealth(enemy,2+bonus+consumeMark(enemy,true));
+  if(link?.marked)resolveRelay(enemy,link);
   detonated++;
  }
  (m.starBursts??=[0,0,0,0])[detonated-1]++;
@@ -808,6 +817,7 @@ function ringBell(origin){
  }
 }
 function writeMark(enemy,main,duration){
+ if(bossRulesVersion>=18 && enemy.boss && activeRefit('relay'))stackBossSeal(enemy,main);
  if(!(enemy.knot>t))delete enemy.etch;
  else if(main && has(moduleEffects.etch)){
   enemy.etch=Math.min(2,(enemy.etch??0)+1);recordModuleUse(moduleEffects.etch);
@@ -827,17 +837,19 @@ function markEnemy(enemy,main=false,duration=has(moduleEffects.longMark)?8:5){
   for(const other of markNeighbours(enemy,profile.markReach??1.5))writeMark(other,false,duration);
  }
 }
-function consumeMark(enemy){
+function consumeMark(enemy,returning=false){
+ const extra=returning && enemy.relaySeal && !enemy.fireLock?.at?enemy.relaySeal.layers-1:0;
+ if(extra)refitSignal('relay',enemy,enemy.relaySeal.layers+' 层引爆');
  const etch=enemy.etch??0;
- enemy.knot=0;delete enemy.etch;delete enemy.avalancheAt;delete enemy.avalancheDamage;
- return etch;
+ enemy.knot=0;delete enemy.etch;delete enemy.relaySeal;delete enemy.avalancheAt;delete enemy.avalancheDamage;
+ return etch+extra;
 }
 function detonateMark(enemy,returning,arrow=a){
  if(!(enemy.knot>t) || enemy.shieldUntil>t)return;
  if(!returning)recordModuleUse(moduleEffects.jumpMark);
- const etch=consumeMark(enemy);
+ const etch=consumeMark(enemy,returning);
  const links=relayPath(enemy);
- const transmission=bossRulesVersion>=13?prepareRelay(enemy):null;
+ const transmission=bossRulesVersion>=13?prepareRelay(enemy,returning):null;
  // Resolve the neighbouring seal before splash, rewrites or Avalanche can create a new one.
  if(has(moduleEffects.pairedMark) && !a.pairedUsed){
   a.pairedUsed=true;
@@ -1096,7 +1108,8 @@ function strikeOutbound(enemy,primary,impactFrom,arrow=a){
  if(long)recordModuleUse(moduleEffects.longChain);
  const third=primary && hop===3 && has(moduleEffects.thirdBeat);
  if(third)recordModuleUse(moduleEffects.thirdBeat);
- const amount=base*(boost?2:1)+firstBonus+hullBonus+Number(pursuit)-(hop>=5 && !long?1:0)+(long && hop%5===0?2:0)+(third?2:0);
+ const forkBonus=primary && hop===3 && bossRulesVersion>=18 && activeRefit('fork') && !enemy.fireLock?.at;
+ const amount=base*(boost?2:1)+firstBonus+hullBonus+Number(pursuit)-(hop>=5 && !long?1:0)+(long && hop%5===0?2:0)+(third?2:0)+Number(forkBonus);
  const origin=enemy.type===regentType && impactFrom;
  const hpBeforeHit=enemy.hp,wasAlive=hpBeforeHit>0;
  damage(enemy,Math.max(1,amount),origin?origin.x:arrow.fromX??p.x,origin?origin.y:arrow.fromY??p.y,boost?'boost':'hit',arrow);
@@ -1194,7 +1207,7 @@ function hurt(attacker,attack='接触',sourceType=attacker?.type){
    m.fatalHit=source?source+' · '+attack:attack;
    m.dodgeTip=({接触:'横移与追兵拉开距离。',机身碰撞:'退到首领红圈外，沿侧面移动再发箭。',冲刺:'方向锁定后，横移离开冲刺路线。',冲锋:'哨车锁线后横移，让它撞向缓冲墩。',
       横扫:'首领蓄力时先退出近身范围。',合钳:'在钳臂闭合前移出钳口。',落钳:'黄圈变红后移出落点，留意下一钳。',配重落点:'锁定后离开落点，或提前回切吊扣。',重弹:'炮线变实后横移，引带缆蜂挡炮。',
-     回程重放:'看到紫色预告线时横移出线。',车组撞击:'先离开机车和供电车的轨道。'})[attack]??'横向移动，离开弹道。';
+     定点反击:'原地连发三次会被锁定，移出预警圈再连发。',回程重放:'看到紫色预告线时横移出线。',车组撞击:'先离开机车和供电车的轨道。'})[attack]??'横向移动，离开弹道。';
  }
 }
 
@@ -1257,6 +1270,7 @@ function attack(e){
 }
 function enterBossPhase(e){
  bossTransitionAt=t;
+ delete e.relaySeal;
  e.phase++;e.shieldUntil=t+(e.type===regentType?wallShiftTime:1.5);e.charge=false;e.dash=0;e.next=e.shieldUntil;e.adds=0;shots=[];
  discoverEnemy(e);
  if(e.type===regentType || isFinalCore(e) || rotationActor(e))consumeMark(e);
@@ -1479,11 +1493,18 @@ function tick(dt){
  }
  dt=precisionTime(dt);
  t+=dt;
+ if(bossRulesVersion>=18 && m.trace && m.trace.until<=t){
+  delete m.trace;
+  delete a.laidTrace;
+  if(twinArrow)delete twinArrow.laidTrace;
+  for(const enemy of es)delete enemy.traceHit;
+ }
  if(boss?.hp>0 && crossesTime(t,dt,hullWearStart(boss)))bossCue(boss,'装甲松动 · 持续进攻');
  for(const enemy of es){
   if(archiveEnabled && !training && enemy.hp>0 && enemy.spawn<=t && !recordedEnemies.has(enemy)){
    discoverEnemy(enemy);recordedEnemies.add(enemy);
   }
+  if(enemy.relaySeal && enemy.knot<=t)delete enemy.relaySeal;
   if(enemy.listenUntil<=t)delete enemy.listenUntil;
   while(enemy.rests?.[0]<=t){
    enemy.rests.shift();
@@ -1515,6 +1536,7 @@ function tick(dt){
 const wall=mirrorWallAt(t,wallArrowMargin);
 const enemyWall=wall && mirrorWallAt(t,wallEnemyMargin);
  if(!training)for(const e of live(false,true)){
+ const traceStart=bossRulesVersion>=18 && m.trace && {x:e.x,y:e.y};
  if(roomTerrain.length && !e.relayPost)driftOnDeck(e,dt);
  const footX=e.x,footY=e.y;
  if(enemyWall && e.type<6){
@@ -1522,10 +1544,12 @@ const enemyWall=wall && mirrorWallAt(t,wallEnemyMargin);
   enemyStep(e,dt);slideAlongWall(start,e.x-start.x,e.y-start.y,enemyWall);
   e.x=start.x;e.y=start.y;
  }else enemyStep(e,dt);
+ if(traceStart && (e.x!==traceStart.x || e.y!==traceStart.y))crossTrace(e,traceStart);
  if((e.type===0 || e.type===1 || e.type===4) && (e.x!==footX || e.y!==footY)){
   e.stride=((e.stride??0)+Math.hypot(e.x-footX,e.y-footY)/.92)%1;e.steppedAt=t;
  }
 }
+ if(boss?.fireLock)updateFireLock(boss);
  let reflectedHits=0;
  shots=shots.filter(b=>{
  const speed=deckPlan?.zone===2 && !b.reflected && insideCover(b)?b.speed*.65:b.speed;

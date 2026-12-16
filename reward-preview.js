@@ -58,7 +58,7 @@ function drawRewardDemo(canvas,card,progress){
   line([5,27],[111,27],'#39384f');
   const q=Math.min(1,progress/.85);
   if(card.refit){
-    const id=card.refit,ink=refitArt[id][0],base=[10,16],low=[71,24],up=[71,8],target=[90,16];
+    const id=card.refit,ink=bossRulesVersion>=18 && id==='relay'?'#cd9bff':refitArt[id][0],base=[10,16],low=[71,24],up=[71,8],target=[90,16];
     const step=(from,to)=>Math.min(1,Math.max(0,(q-from)/(to-from)));
     const flash=(pt,at)=>{if(q>=at){const r=step(at,at+.22);ring(pt,2+r*7,ink);dot(pt,4,'#fff9d9');}};
     dot(base,6,mint);
@@ -73,6 +73,7 @@ function drawRewardDemo(canvas,card,progress){
       const seals=[[40,17],[62,9],[82,20],[104,11]];
       for(const [i,pt] of seals.entries()){
         const at=.42+i*.14;
+        if(bossRulesVersion>=18 && i && q>i*.07)line(seals[i-1],pt,ink,1.5);
         dot(pt,5,rose);
         if(q>i*.07)ring(pt,5,ink);
         if(i && q>at-.14)trace([seals[i-1],pt],step(at-.14,at),gold,2);
@@ -83,6 +84,11 @@ function drawRewardDemo(canvas,card,progress){
       trace([base,target],step(0,.32),dim);
       dot([65,16],6,rose);dot([38,16],5,rose);
       if(q>.32){
+        if(bossRulesVersion>=18){
+          line(target,[29,16],q<.67?ink:dim,3);
+          const crossing=[51,4+step(.48,.95)*17];
+          dot(crossing,4,rose);flash([51,16],.81);
+        }
         trace([target,base],step(.32,.84),ink,2);
         const bullet=[75,26-step(.32,.67)*10];
         if(q<.67)dot(bullet,4,rose);else flash([75,16],.67);
