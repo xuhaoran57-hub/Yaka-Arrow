@@ -13,8 +13,10 @@ function runRefitChecks(){
     route=chartRoutes(chart).find(row=>row.includes(id)).slice(0,chart.nodes[id].layer-1);
     nodeId=route.at(-1);n=currentNode().room??-1;encounter=null;openExits();passDoor(findDoor(id));
   }
-  function begin(value=seedWithStores,rules=7){
-    newRun(value,undefined,0,true,rules);passDoor(hallDoors[0]);crystals=24;owned=[0,3,6];
+  function begin(value=seedWithStores,rules=7,id){
+    newRun(value,undefined,0,true,rules);
+    if(id){rewardHistory.refit=id;owned=[0,3,6];}
+    passDoor(hallDoors[0]);crystals=24;owned=[0,3,6];
   }
   const first=shops(seedWithStores,0)[0].id;
   begin(seedWithStores,6);visit(0,first);
@@ -99,7 +101,7 @@ function runRefitChecks(){
   for(const key of Object.keys(refits))run(key);
   // Hold the enemies still and use the actual damage, charge, and reward paths.
   function scene(id,build,rules=13){
-    begin(0,rules);rewardHistory.refit=id;owned=build.slice();es=[];t=1;
+    begin(0,rules,id);owned=build.slice();es=[];t=1;
     const group=[6,7,8,9].map(x=>spawn(1,x,4,0,true));
     for(const e of group)e.hp=e.maxHp=40;
     return group;
@@ -216,6 +218,8 @@ function runRefitChecks(){
     a=launchedArrow(source,false,false);a.hops=2;a.first=false;
     strikeOutbound(source,true,p);
     check(source.hp===(rules===18?37:38),'第三跳强化按开局规则生效 '+rules);
+    check(rules===18?m.refitBonus.hits===1 && m.refitBonus.damage===1 && m.refitBonus.first===1 &&
+      !refitCount(m) && !m.refitDamage:!m.refitBonus,'第三跳加伤与独立分箭分账 '+rules);
     a.hops=6;
     const normal=jumpReach(false,a);
     a.hops=7;
@@ -224,6 +228,55 @@ function runRefitChecks(){
     check(jumpReach(false,a)===normal,'远索只持续一跳 '+rules);
     forkVolley(source,10);forkVolley(source,10);
     check(target.hp===(rules===18?37:40) && (m.refitDamage??0)===(rules===18?9:0),'第十跳范围爆发同趟仅一次 '+rules);
+    if(trialMode==='random' && rules===18)check(m.impact.total===12 && m.impact.paid.length===1,
+      '第三跳计入一次总伤，不重复计算分箭收益');
+  }
+  for(const [hp,shield,tuned,loss,extra] of [[40,3,false,0,0],[40,2.5,false,.5,.5],
+    [2,0,false,2,0],[2.25,0,false,2.25,.25],[40,0,true,4.5,1.5]]){
+    const [e]=scene('fork',[0],18);es=[e];e.hp=hp;e.resonanceShield=shield;
+    if(tuned)e.tunedUntil=t+1;
+    a=launchedArrow(e,false,false);a.hops=2;a.first=false;
+    strikeOutbound(e,true,p);
+    check(hp-Math.max(0,e.hp)===loss && m.refitBonus.hits===1 && m.refitBonus.damage===extra &&
+      m.refitBonus.first===(extra?1:null) && (!m.impact || m.impact.total===loss),
+      '第三跳只计护盾、调谐和剩余生命结算后的差值 '+[hp,shield,tuned]);
+  }
+  for(const stars of [false,true]){
+    const [e]=scene('relay',stars?[0,3,47]:[3],18);es=[e];e.boss=true;
+    for(const x of [8,10,12]){p.x=x;markEnemy(e,true);}
+    a.knots=0;
+    if(stars){a.recallTargets=new Set([e]);recallStars(p);}
+    else detonateMark(e,true);
+    check(40-e.hp===(stars?9:4) && m.refitBonus.hits===1 && m.refitBonus.damage===2 &&
+      !m.refitDamage && !refitCount(m) && (!m.impact || m.impact.total===40-e.hp),
+      '三层引爆分离两点额外扣血 '+stars);
+    if(!stars){
+      e.boss=false;finish();
+      check(voyageStats.refitBonus.damage===2 && refitContribution(voyageStats).includes('额外扣血 2'),'战报单列叠印加伤');
+      if(trialMode==='random'){
+        storeTrialRun();
+        const battle=sampleValue('run.'+voyageId).doors.at(-1).battle;
+        check(battle.refitStats.bonus.damage===2 && battle.refitStats.impact.total===4 &&
+          !battle.refitUses && !battle.refitStats.impact.effective && validTrialDoor(trialArrival()),'仅加伤也保留实收明细');
+      }
+    }
+  }
+  for(const id of ['fork','relay']){
+    const [e]=scene(id,id==='fork'?[0]:[3],18);es=[e];e.boss=true;
+    e.fireLock={at:t+1};
+    if(id==='fork'){
+      a=launchedArrow(e,false,false);a.hops=2;a.first=false;strikeOutbound(e,true,p);
+    }else{
+      e.knot=t+1;e.relaySeal={...pilotPoint(),layers:3};a.knots=0;detonateMark(e,true);
+    }
+    check(e.hp===38 && !m.refitBonus.hits && !m.refitBonus.damage,'定点锁定时不计加伤 '+id);
+  }
+  {
+    const [e]=scene('fork',[0],18);es=[e];
+    loseEnemyHealth(e,3,'hit',a,1);reload();
+    check(m.refitBonus.hits===1 && m.refitBonus.damage===1 && m.refitBonus.first===1,'加伤计数续档');
+    const bad=captureVoyage();bad.battle.metrics.refitBonus.hits=0;
+    check(!validVoyage(bad),'拒绝未命中却增加扣血的存档');
   }
   for(const size of [2,3,4]){
     const group=scene('relay',[3],18).slice(0,size);

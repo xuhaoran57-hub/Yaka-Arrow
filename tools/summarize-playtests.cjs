@@ -1,6 +1,7 @@
 // Usage: node tools/summarize-playtests.cjs [--as-of now|ISO8601] <JSON files or directories>
 const fs=require('node:fs');
 const path=require('node:path');
+const {lockBossNames,newLockCounts,validLockCounts,validRefitBonus}=require('./playtest-counts.js');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
 const finaleNames={twins:'双弦扫荡',fork:'星群分裂',relay:'星印连锁',trace:'回声复奏',counter:'截频震荡',rhythm:'重奏蓄能',silent:'静海贯星'};
 const refitNames=['连跳分裂','标记连爆','回程留痕','打断反击','双生交汇','连贯接箭'];
@@ -323,13 +324,57 @@ function summarize(samples,activity){
     '观察截止 · '+[...players.values()].filter(p=>p.activity.observed.extended).length+' 人按收集截止时间延长观察，其余截至本机导出',
     '抵达外环首领前见过传说 '+rate(gold,bossArrivals),
     '双频可选时选取 '+rate(dualPicked,dualAvailable)+' · 威胁可避开时进入 '+rate(threatTaken,threatOffered),
-    ...actionReport(launched),...refitReport(launched),...growthReport(launched),...betaReport(players),...doorReport(players)].join('\n');
+    ...actionReport(launched),...refitReport(launched),...growthReport(launched),...lockReport(launched),
+    ...betaReport(players),...doorReport(players)].join('\n');
+}
+
+function lockReport(orderedRuns){
+  const bosses=new Map();
+  for(const runs of orderedRuns)for(const run of runs){
+    if(!(run.bossRulesVersion>=17))continue;
+    for(const door of run.doors??[]){
+      if(!door.battle || door.options[door.chosen]?.kind!=='首领')continue;
+      const mechanic=door.battle.bossMechanic,name=mechanic?.name??door.room;
+      if(!lockBossNames.includes(name))continue;
+      const row=bosses.get(name)??{known:0,unknown:0,counts:newLockCounts()};
+      bosses.set(name,row);
+      if(!mechanic?.locks){row.unknown++;continue;}
+      row.known++;
+      for(const key of Object.keys(row.counts))row.counts[key]+=mechanic.locks[key];
+    }
+  }
+  return [...bosses].map(([name,{known,unknown,counts:c}])=>
+    '定点反击 · '+name+' · 有明细 '+known+' 战 · 未知 '+unknown+' 战'+(known?
+    ' · 锁定 '+c.total+' 次 · 首次结果（出圈 '+c.escaped+'，破绽 '+c.breach+'，换相 '+c.phase+'，停火 '+c.expired+
+    '，扣血 '+c.hit+'，无敌抵消 '+c.blocked+'，战斗结束 '+c.ended+'） · 后续反击扣血 '+rate(c.repeatHits,c.repeats)+
+    ' · 累计反击扣血 '+c.damage:''));
+}
+
+// Take the very first battle after installation, never the next measurable one.
+function recordFirstRefit(groups,run,source,at){
+  const label=run.refit+' · '+source;
+  const row=groups.get(label)??{idle:0,empty:0,paid:0,open:0,missing:0,legacy:{idle:0,empty:0,paid:0}};
+  groups.set(label,row);
+  if(run.doorsPartial || at<0){row.missing++;return;}
+  const battle=run.doors.slice(at+1).find(d=>d.battle)?.battle;
+  if(!battle){row.open++;return;}
+  const stats=battle.refitStats;
+  const needBonus=run.bossRulesVersion>=18 && ['连跳分裂','标记连爆'].includes(run.refit);
+  if(battle.refitUses===undefined || !stats?.impact){row.missing++;return;}
+  if(needBonus && !stats.bonus){
+    row.missing++;
+    row.legacy[stats.impact.effective?'paid':battle.refitUses?'empty':'idle']++;
+    return;
+  }
+  if(stats.impact.effective || stats.bonus?.damage)row.paid++;
+  else if(battle.refitUses || stats.bonus?.hits)row.empty++;
+  else row.idle++;
 }
 
 // A choice, a panel view and a purchase are independent events. Accumulate
 // simulation time from installation, excluding travel, menus and pauses.
 function refitReport(orderedRuns){
-  const byName=new Map(),choices=new Map(),times=[];
+  const byName=new Map(),choices=new Map(),times=[],firstGroups=new Map();
   let firstSeen=0,firstUsed=0,coreRuns=0,enhanced=0,awake=0;
   let eligible=0,shown=0,skips=0,claimed=0,prepaid=0,early=0,observed=0,incomplete=0;
   for(const runs of orderedRuns)for(const row of runs){
@@ -353,6 +398,7 @@ function refitReport(orderedRuns){
       }
     }
     if(!row.refit)continue;
+    recordFirstRefit(firstGroups,row,gift?'免费':purchase>=0?'付费':'来源未明',gift?boss:purchase);
     const r=byName.get(row.refit)??{paid:0,free:0,unknown:0,rooms:0,triggers:0,measured:0,damage:0,blocks:0,marks:0};
     if(gift)r.free++;
     else if(purchase>=0 || row.bossRulesVersion<12)r.paid++;
@@ -391,6 +437,14 @@ function refitReport(orderedRuns){
     for(const [name,c] of choices)lines.push('免费选项 · '+name+' · 展示后被选 '+rate(c.picks,c.shown));
   }
   if(coreRuns)lines.push('内核首战已强化 '+rate(enhanced,coreRuns),'内核首战已觉醒 '+rate(awake,coreRuns));
+  for(const [label,c] of firstGroups){
+    const total=c.idle+c.empty+c.paid;
+    lines.push('首战对照 · '+label+' · 完整 '+total+' 趟'+(total?' · 未触发 '+c.idle+' · 触发未计收益 '+c.empty+
+      ' · 已计收益 '+rate(c.paid,total):'')+' · 首战未结算 '+c.open+' · 明细不足 '+c.missing);
+    const old=c.legacy,n=old.idle+old.empty+old.paid;
+    if(n)lines.push('旧版首战 · '+label+' · 加伤未知，仅看独立触发 '+n+' 趟 · 未触发 '+old.idle+
+      ' · 触发未计收益 '+old.empty+' · 已计收益 '+rate(old.paid,n));
+  }
   for(const [name,r] of byName)lines.push('改装 · '+name+' 购入 '+r.paid+' 趟 · 已结算 '+r.rooms+' 战 · 触发 '+r.triggers+
     ' 次 · 免费 '+r.free+' 趟 · 来源未明 '+r.unknown+' 趟 · 贡献明细 '+r.measured+' 战'+
     (r.measured?' · 直伤 '+Number(r.damage.toFixed(2))+' · 消弹 '+r.blocks+' · 传印 '+r.marks:''));
@@ -399,7 +453,7 @@ function refitReport(orderedRuns){
 // Measure observed outcomes only. Previous builds do not report proc credits.
 // Door 1 is the first arrival. Rewards are collected after the door's fight.
 function growthReport(orderedRuns){
-  const stats=new Map(),stages={install:[],boost:[],awake:[]},first=[];
+  const stats=new Map(),bonuses=new Map(),stages={install:[],boost:[],awake:[]},first=[];
   let shelves=0,open=0,bought=0,afford=0,used=0,earned=0,rooms=0;
   let firstKnown=0,firstPaid=0,settled=0,boosted=0,awakened=0;
   for(const runs of orderedRuns)for(const run of runs){
@@ -407,6 +461,15 @@ function growthReport(orderedRuns){
     const reached=new Set();
     for(const [idx,d] of (run.doors??[]).entries()){
       const b=d.battle,s=b?.refitStats,v=s?.impact;
+      if(b && run.bossRulesVersion>=18 && ['连跳分裂','标记连爆'].includes(run.refit) &&
+        (b.refitUses!==undefined || (!run.doorsPartial && installed!==null))){
+        const row=bonuses.get(run.refit)??{known:0,unknown:0,hits:0,damage:0,total:0,times:[]};
+        if(s?.bonus){
+          row.known++;row.hits+=s.bonus.hits;row.damage+=s.bonus.damage;row.total+=v.total;
+          if(s.bonus.first!==null)row.times.push(s.bonus.first);
+        }else row.unknown++;
+        bonuses.set(run.refit,row);
+      }
       if(d.refitShelf && d.purchases && !d.purchasesPartial){
         shelves++;afford+=Number(d.refitShelf.affordable);open+=Number(d.refitShelf.opened);
         bought+=Number(d.refitShelf.opened && d.purchases.some(p=>p.kind==='改装·'+run.refit));
@@ -443,8 +506,8 @@ function growthReport(orderedRuns){
   if(shelves)lines.push('商店改装打开 '+rate(open,shelves)+' · 初见可负担 '+afford+' 店次',
     '商店打开后购买 '+rate(bought,open)+' · 同一商店重复打开只计一次');
   if(rooms)lines.push('改装有效触发 '+rate(earned,used)+' · 有明细 '+rooms+' 战',
-    '安装首战产生收益 '+rate(firstPaid,firstKnown)+' · 包含免费和付费改装',
-    '改装首次收益 · 安装后战斗用时中位 '+(first.length?median(first)+' 秒':'暂无')+' · '+first.length+' 趟');
+    '安装首战产生收益 '+rate(firstPaid,firstKnown)+' · 免费与付费合计，仅计独立触发',
+    '改装首次收益 · 安装后战斗用时中位 '+(first.length?median(first)+' 秒':'暂无')+' · '+first.length+' 趟 · 仅计独立触发');
   if(settled)lines.push('航程中曾强化 '+rate(boosted,settled),'航程中曾觉醒 '+rate(awakened,settled));
   for(const [id,rows] of Object.entries(stages))if(rows.length){
     const title={install:'安装',boost:'强化',awake:'觉醒'}[id];
@@ -457,6 +520,9 @@ function growthReport(orderedRuns){
       ' · 改装直伤 '+Number(s.damage.toFixed(2))+' / '+Number(s.total.toFixed(2))+'（'+share+'） · 消弹 '+s.blocks+
       (name==='连贯接箭'?' · 满拍强化命中 '+rate(s.spent,2*s.uses):''));
   }
+  for(const [name,b] of bonuses)lines.push('改装加伤 · '+name+' · 有明细 '+b.known+' 战 · 未知 '+b.unknown+' 战'+
+    (b.known?' · 加伤命中 '+b.hits+' 次 · 额外扣血 '+Number(b.damage.toFixed(2))+' / '+Number(b.total.toFixed(2)):'')+
+    (b.times.length?' · 首次额外扣血中位 '+median(b.times)+' 秒（'+b.times.length+' 战）':''));
   return lines;
 }
 function betaReport(players){
@@ -582,7 +648,9 @@ function parseSample(s){
   }
   function validRefitStats(b,run){
     const s=b.refitStats;
-    return s && damage(s.damage) && validImpact(b,run) && (run.bossRulesVersion>=13?
+    return s && damage(s.damage) && validImpact(b,run) &&
+      (s.bonus===undefined || (run.bossRulesVersion>=18 && ['连跳分裂','标记连爆'].includes(run.refit) &&
+        s.impact && validRefitBonus(s.bonus,b.seconds,s.impact.total-s.damage))) && (run.bossRulesVersion>=13?
       [0,1,2,3].includes(s.rank) && count(s.blocks) && s.blocks<=b.refitUses*(run.refit==='打断反击'?2:1) &&
         count(s.marks) && s.marks<=b.refitUses:
       s.rank===undefined && [0,1].includes(s.blocks) && [0,1,2].includes(s.marks)) &&
@@ -651,6 +719,8 @@ function parseSample(s){
     (d.purchases===undefined || (Array.isArray(d.purchases) && (!d.purchases.length || d.chosen!==null) && d.purchases.every(purchase))) &&
     (d.purchasesPartial===undefined || (d.purchasesPartial===true && Array.isArray(d.purchases))) &&
     (d.battle?.bossMechanic===undefined || (d.battle.bossMechanic && [d.battle.bossMechanic.name,d.battle.bossMechanic.action].every(s=>typeof s==='string' && s.length>0 && s.length<=32) && count(d.battle.bossMechanic.count))) &&
+    (d.battle?.bossMechanic?.locks===undefined || (run.bossRulesVersion>=17 && d.options[d.chosen]?.kind==='首领' &&
+      lockBossNames.includes(d.battle.bossMechanic.name) && validLockCounts(d.battle.bossMechanic.locks,d.battle.hurt))) &&
     (d.recallWindows===undefined || validRecallWindows(d.recallWindows)) &&
     (d.battle===null || (d.battle && typeof d.battle.won==='boolean' && count(d.battle.hurt) && Number.isFinite(d.battle.seconds) && d.battle.seconds>=0 && typeof d.battle.reward==='string')) &&
     (d.after===null || (d.after && count(d.after.hp) && Number.isSafeInteger(d.after.crystals) && Number.isSafeInteger(d.after.echoes) &&

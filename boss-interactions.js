@@ -21,25 +21,45 @@ function pilotPoint(){return {x:p.x,y:p.y};}
 // Count successful volleys at the first launch point, including a twin volley only once.
 const fireLockBosses=new Set([crabBoss,craneBoss,tugBoss,scribeBoss,conductorBoss]);
 const fireLockRadius=1.05,fireLockGap=1.25,fireLockDelay=1;
+function resolveFireLock(outcome){
+  const counts=m.fireLocks;
+  if(!counts?.pending)return;
+  counts[outcome]++;
+  delete counts.pending;
+}
+function clearFireLock(e,reason){
+  if(e.fireLock?.at!==undefined)resolveFireLock(reason);
+  delete e.fireLock;
+}
 function updateFireLock(e,launched=false){
   if(!fireLockBosses.has(e.type))return;
   if(t<e.spawn || e.hp<=0 || e.shieldUntil>t || e.breach>t || e.rig.suppressed){
-    delete e.fireLock;return;
+    clearFireLock(e,e.hp<=0?'ended':e.shieldUntil>t?'phase':'breach');return;
   }
   const mark=e.fireLock;
-  if(mark && (dist(mark,p)>=fireLockRadius || t-mark.last>fireLockGap))delete e.fireLock;
+  if(mark && dist(mark,p)>=fireLockRadius)clearFireLock(e,'escaped');
+  else if(mark && t-mark.last>fireLockGap)clearFireLock(e,'expired');
+  const counts=m.fireLocks;
   if(launched){
     const lock=e.fireLock??={...pilotPoint(),shots:0};
     lock.last=t;
     if(lock.shots<3 && ++lock.shots===3){
       lock.at=t+fireLockDelay;
+      if(counts){counts.total++;counts.pending=true;}
       bossCue(e,'连击受阻');
       sound.play('warn');
     }
   }
   if(e.fireLock?.at!==undefined && t>=e.fireLock.at){
     e.fireLock.at=t+fireLockDelay;
+    const before=p.hp;
     hurt(e,'定点反击');
+    if(counts){
+      const loss=Math.max(0,before-Math.max(0,p.hp));
+      if(counts.pending)resolveFireLock(loss?'hit':'blocked');
+      else{counts.repeats++;if(loss)counts.repeatHits++;}
+      counts.damage+=loss;
+    }
   }
 }
 

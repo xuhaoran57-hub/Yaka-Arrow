@@ -50,7 +50,7 @@ def verify(files, prefix, version):
 
 def build(server=False):
     assets = {}
-    for pattern in ("*.css", "*.js", "favicon.ico", "art/arcade/*", "art/music/*.js", "tests/*.js"):
+    for pattern in ("*.css", "*.js", "favicon.ico", "art/arcade/*", "art/music/*.js", "tests/*.js", "tools/playtest-counts.js"):
         for path in ROOT.glob(pattern):
             if path.is_file():
                 assets[path.relative_to(ROOT).as_posix()] = path.read_bytes()
@@ -96,7 +96,7 @@ def build(server=False):
                   if not name.startswith(("tests/", prefix + "tests/")) or name == "tests/random-playtest.html"}
         verify(public, prefix, version)
         package = {"site/" + name: data for name, data in public.items()}
-        for name in ("playtest-collector.cjs", "summarize-playtests.cjs", "playtest-dashboard.cjs"):
+        for name in ("playtest-collector.cjs", "summarize-playtests.cjs", "playtest-dashboard.cjs", "playtest-counts.js"):
             package["server/" + name] = (ROOT / "tools" / name).read_bytes()
         schema = re.search(rb"const trialSchema='([\d.\-]+)'", assets["playtest-metrics.js"])[1]
         if b"'X-Playtest-Schema','" + schema + b"'" not in package["server/playtest-collector.cjs"]:

@@ -82,6 +82,7 @@ function validVoyageStats(stats){
     validReturnStats(stats) && validCareerStats(stats) &&
     validFinales(stats.finals,stats) &&
     (stats.moment===undefined || (stats.fights>0 && validMoment(stats.moment))) &&
+    (stats.refitBonus===undefined || (stats.fights>0 && validRefitBonus(stats.refitBonus))) &&
     ['rareSeen','guided'].every(k=>stats[k]===undefined || typeof stats[k]==='boolean') &&
     ['refitTriggers','refitBlocks','refitMarks','refitDamage'].every(k=>stats[k]===undefined ||
       (Number.isFinite(stats[k]) && stats[k]>=0 && stats[k]<=1e9 && (k==='refitDamage' || Number.isInteger(stats[k])))) &&

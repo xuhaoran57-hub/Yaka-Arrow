@@ -26,6 +26,7 @@ function validRefitStats(battle){
   return s && (battle.refitUses>0?Number.isFinite(s.first) && s.first>=0 && s.first<=battle.seconds:
     battle.refitUses===0 && s.first===null && !(s.damage || s.blocks || s.marks)) &&
     Number.isFinite(s.damage) && s.damage>=0 && s.damage<=1e9 && validImpactSummary(battle) &&
+    (s.bonus===undefined || (s.impact && validRefitBonus(s.bonus,battle.seconds,s.impact.total-s.damage))) &&
     (s.rank===undefined?[0,1].includes(s.blocks) && [0,1,2].includes(s.marks):
       [0,1,2,3].includes(s.rank) && [s.blocks,s.marks].every(n=>Number.isSafeInteger(n) && n>=0) &&
       s.blocks<=battle.refitUses*2 && s.marks<=battle.refitUses);
@@ -71,6 +72,9 @@ function validTrialDoor(row){
       count(row.battle.hurt) && typeof row.battle.won==='boolean' && typeof row.battle.reward==='string' &&
       (row.battle.recalls===undefined || ['active','passive','system'].every(k=>count(row.battle.recalls?.[k]))))) &&
     (row.battle?.bossMechanic===undefined || (rotationBosses.some(spec=>spec.name===row.battle.bossMechanic?.name && spec.metric===row.battle.bossMechanic.action) && count(row.battle.bossMechanic.count))) &&
+    (row.battle?.bossMechanic?.locks===undefined || (row.options.some(o=>o.key===row.chosen && o.kind==='boss') &&
+      lockBossNames.includes(row.battle.bossMechanic.name) &&
+      validLockCounts(row.battle.bossMechanic.locks,row.battle.hurt))) &&
     (row.battle?.recallWindows===undefined || validRecallWindows(row.battle.recallWindows)) &&
     (row.after===null || (row.after && count(row.after.hp) && count(row.after.crystals) && count(row.after.echoes) &&
       build(row.after.gained) && build(row.after.removed)));
@@ -200,6 +204,7 @@ function recordTrialBattle(won,reward){
     if(measureTrialActions() && trialBuildAtLeast(trialDraft.build,trialRefitBuild) && (!m.refitUsed || m.refitAt!==undefined))
       row.battle.refitStats={first:m.refitAt??null,damage:m.refitDamage??0,blocks:m.refitBlocks??0,marks:m.refitMarks??0,
         ...(bossRulesVersion>=13?{rank:refitRank(rewardHistory.refit)}:{}),
+        ...(m.impact && m.refitBonus?{bonus:{...m.refitBonus}}:{}),
         ...(m.impact?{impact:{effective:m.impact.paid.length,first:m.impact.first,total:m.impact.total,spent:m.impact.spent}}:{})};
   }
   if(m.impact && Object.keys(m.impact.finalHits).length)row.battle.finalHits={...m.impact.finalHits};
@@ -207,7 +212,8 @@ function recordTrialBattle(won,reward){
   if(m.recallWindows)row.battle.recallWindows=m.recallWindows;
   if(m.effectiveRecalls!==undefined)row.battle.combat=measureTrialCombat();
   const spec=rotationRoom(n);
-  if(spec)row.battle.bossMechanic={name:spec.name,action:spec.metric,count:m.bossMoves??0};
+  if(spec)row.battle.bossMechanic={name:spec.name,action:spec.metric,count:m.bossMoves??0,
+    ...(m.fireLocks?{locks:{...m.fireLocks}}:{})};
   if(!won)finishTrialDoor();
 }
 function finishTrialDoor(){

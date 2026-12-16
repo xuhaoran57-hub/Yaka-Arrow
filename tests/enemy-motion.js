@@ -151,6 +151,17 @@ async function runEnemyMotionRegressions(){
     check(state===JSON.stringify(unit),'解体不写入战斗数据');
   }
   for(const type of [6,8,carrierType,regentType])breakup({type,x:8,y:4,hp:0,maxHp:60,boss:true,phase:2,angle:0,spawn:0});
+  function advanceTo(age){
+    while(t<boss.spawn+age){t+=simulationStep;stepRotationBoss(boss,simulationStep);}
+  }
+  function checkWarning(locked){
+    const original=warningPath,state=JSON.stringify(es);
+    let drawn;
+    warningPath=(from,to,width,fixed)=>{drawn=fixed;original(from,to,width,fixed);};
+    try{drawBossArena(boss);}finally{warningPath=original;}
+    check(drawn===locked,labels[boss.type]+(locked?' 锁线后显示固定预警':' 锁线前显示追踪预警'));
+    check(state===JSON.stringify(es),'绘制预警不推进战斗 '+labels[boss.type]);
+  }
   for(let room=firstRotationRoom;room<firstRotationRoom+rotationBosses.length;room++){
     es=[];sector=Math.floor((room-firstRotationRoom)/2);t=0;setupRotationBoss(room);
     const index=room-firstRotationRoom,normal=bossHullSheet(index),lit=bossHullSheet(index,true);
@@ -160,14 +171,29 @@ async function runEnemyMotionRegressions(){
     paintBossPortrait(portrait.getContext('2d'),room,sector);checkTiles(portrait,1,1,'首领头像');
     t=boss.spawn;stepRotationBoss(boss,simulationStep);
     const rest=drawing(boss);
-    const sampleAt=boss.type===scribeBoss?4.78:1.42;
-    while(t<boss.spawn+sampleAt){t+=simulationStep;stepRotationBoss(boss,simulationStep);}
+    // The car is off-screen while aiming. The tug hull recoils only after the gun fires.
+    if(bossRulesVersion>=14 && boss.type===ramBoss){
+      advanceTo(ramLockTime-.1);checkWarning(false);
+      advanceTo(ramLaunchTime()-.2);checkWarning(true);
+      check(boss.rig.transit,'冲锋前哨车仍在场外');
+      // Compare at the same position so translation alone cannot pass the pose check.
+      check(rest!==drawing(boss),'哨车入场前车身蓄力');
+      advanceTo(ramLaunchTime()+.2);
+      check(!boss.rig.transit && dist(boss,boss.rig.origin)>0,'哨车入场后沿锁定路线移动');
+    }else if(bossRulesVersion>=14 && boss.type===tugBoss){
+      advanceTo(tugLock-.1);checkWarning(false);
+      advanceTo(tugFire-.1);checkWarning(true);
+      check(rigPart('gun').firedAt===undefined,'拖舰锁线期间尚未开火');
+      advanceTo(tugFire+.05);
+      check(Math.abs(rigPart('gun').firedAt-boss.spawn-tugFire)<=simulationStep+1e-8,'拖舰按时开火');
+    }else advanceTo(boss.type===scribeBoss?4.78:1.42);
     const state=JSON.stringify(es),aim=drawing(boss);
     for(const part of es.filter(e=>e.part)){
       check(Number.isInteger(partTiles[part.part]) && partTiles[part.part]<12,'机关图块 '+part.part);
       drawing(part);
     }
-    check(rest!==aim && state===JSON.stringify(es),'首领和机关随招式变化，绘制不推进战斗 '+labels[boss.type]);
+    check(rest!==aim,'首领姿态随招式变化 '+labels[boss.type]);
+    check(state===JSON.stringify(es),'绘制首领和机关不推进战斗 '+labels[boss.type]);
     breakup({...boss,x:8,y:4,hp:0},room===firstRotationRoom);
   }
   return '通过 · 16 组新机体、27 个图鉴头像、六种普通敌人、五种精英装甲、十二位首领解体、蓄力、出招、截频、步态、机关和续档';

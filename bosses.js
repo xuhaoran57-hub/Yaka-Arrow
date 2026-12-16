@@ -88,7 +88,7 @@ function newBossCycle(e,start,phaseChange=false){
 }
 function bossCue(e,msg){fx.push({x:e.x,y:e.y-.55,msg,end:t+.8});}
 function rewardBossMove(e,message,damage=0){
-  if(e.breach>t || e.rig.suppressed)delete e.fireLock;
+  if(e.breach>t || e.rig.suppressed)clearFireLock(e,'breach');
   m.bossMoves=(m.bossMoves??0)+1;bossCue(e,message);sound.play('chord');
   if(damage)loseEnemyHealth(e,damage,'mechanism');
 }
@@ -118,12 +118,13 @@ function hullWearStart(e){
   if(e.type===tideBoss && !m.bossMoves)return 80;
   return 38+10*sector;
 }
-function damageThroughHull(e,amount,kind,arrow){
+function damageThroughHull(e,amount,kind,arrow,preview=false){
   const armor=hullArmor[e.type];
   if(bossRulesVersion<3 || !bossRoster || !e.boss || !armor || (e.type===6 && e.breach>t) || (isFinalCore(e) && e.phase===3) ||
     kind==='mechanism' || kind==='reflected')return amount;
   if(bossRulesVersion>=14 && e.type===crabBoss && e.breach>t && e.rig.cellReady){
-    e.rig.cellReady=false;return amount;
+    if(!preview)e.rig.cellReady=false;
+    return amount;
   }
   // During a lock the hull braces against rapid follow-ups on the same flight.
   const locked=e.fireLock?.at!==undefined && !(e.breach>t);
@@ -136,9 +137,11 @@ function damageThroughHull(e,amount,kind,arrow){
   const longFork=bossRulesVersion>=18 && !locked && arrow.hops>=2 && (kind==='hit' || kind==='boost') && activeRefit('fork');
   const resistance=armor.strength-(ram?1:0)-(e.breach>t?(ram?3:2):0)-.5*charge-(longFork?2:0);
   const piercing=Math.min(amount,Math.max(0,stress+amount-resistance));
-  a.hullStress=Math.min(armor.strength,stress+amount*(rapid?4:1));
-  a.hullHitAt=t;
-  if(piercing>0 && !a.hullPierced){
+  if(!preview){
+    a.hullStress=Math.min(armor.strength,stress+amount*(rapid?4:1));
+    a.hullHitAt=t;
+  }
+  if(!preview && piercing>0 && !a.hullPierced){
     a.hullPierced=true;
     if(bossRulesVersion>=11)spotlight(kind==='return'?'回程破甲':'破甲',e);
     else{bossCue(e,kind==='return'?'回程穿甲':'穿甲');spotlight('破甲 · 趁势追击',e);}
@@ -416,7 +419,7 @@ function changeRotationPhase(e){
   const old=e.rig,parked={x:e.x,y:e.y};
   const carry=bossRulesVersion>=14 && interactivePatterns[e.type]?Math.max(0,(e.breach??0)-t):0;
   const flywheelTime=bossRulesVersion && e.type===ramBoss?Math.max(0,(e.breach??0)-t):0;
-  delete e.nextPath;delete e.replay;delete e.breach;delete e.fireLock;
+  delete e.nextPath;delete e.replay;delete e.breach;clearFireLock(e,'phase');
   for(const f of [a,twinArrow])if(f){delete f.mirrorTrace;delete f.lensCycle;delete f.hornBeat;delete f.clawMask;}
   for(const [slot,x,y] of rotationActor(e).parts){
     if(carry && e.type===crabBoss && slot==='lamp')continue;
@@ -508,6 +511,10 @@ function validRotationBattle(data,battle){
   if(foes.some(f=>f!==e && f.type!==rigPartType && (f.type!==0 || !(f.silenceWing || type===craneBoss || type===tugBoss))))return false;
   const s=e.rig;
   const lock=e.fireLock;
+  const counts=battle.metrics?.fireLocks;
+  if(counts!==undefined && (!(data.bossRulesVersion>=17) || !fireLockBosses.has(type) ||
+     !validLockCounts(counts,battle.metrics.hurt,true) || (counts.pending && lock?.at===undefined) ||
+     (lock?.at!==undefined && !counts.pending && !counts.hit && !counts.blocked)))return false;
   if(lock!==undefined && (!(data.bossRulesVersion>=17) || !point(lock) || ![1,2,3].includes(lock.shots) ||
      !time(lock.last) || lock.last<e.spawn || lock.last>data.time || data.time-lock.last>fireLockGap+1e-8 ||
      (lock.shots===3?(!time(lock.at) || lock.at<data.time || lock.at>data.time+fireLockDelay+1e-8):lock.at!==undefined)))return false;

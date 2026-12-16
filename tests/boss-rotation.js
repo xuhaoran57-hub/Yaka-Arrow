@@ -66,6 +66,7 @@ function runBossRotationRegressions(){
     if(trialMode==='random'){
       storeTrialRun();const sample=sampleValue('run.'+voyageId),battle=sample.doors.at(-1).battle;
       check(battle.bossMechanic.name===spec.name && Number.isInteger(battle.bossMechanic.count),'试玩 JSON 记录机关 '+spec.name);
+      check(battle.bossMechanic.locks===undefined,'旧航次不补定点反击数据');
     }
   }
 
@@ -179,6 +180,7 @@ function runBossRotationRegressions(){
   check(!validVoyage(invalidLock),'拒绝异常锁定时间');
   until('横移出圈',()=>!boss.fireLock,()=>steer(11,9));
   check(t<impact && dist(p,launchPoint)>=fireLockRadius,'离圈立即解除锁定');
+  check(m.fireLocks.total===1 && m.fireLocks.escaped===1 && !m.fireLocks.pending,'双生三发只锁一次，读档后出圈只结算一次');
   clearControlInputs();
   until('越过原反击时间',()=>t>=impact+.02);
   check(!m.hurt,'原位置锁定取消后安全');
@@ -198,6 +200,47 @@ function runBossRotationRegressions(){
   check(m.hurt===1,'反击后读档不重复扣血');
   loseEnemyHealth(boss,100,'mechanism');
   check(!boss.fireLock && boss.shieldUntil>t,'换相清除反击');
+  check(m.fireLocks.hit===1 && m.fireLocks.damage===1 && !m.fireLocks.phase && !m.fireLocks.repeats,
+    '首次扣血已结算，续档再换相不重记');
+
+  function lockNow(){
+    for(let i=0;i<3;i++)updateFireLock(boss,true);
+    check(!!m.fireLocks.pending,'第三发产生待结算锁定');
+  }
+  boardBoss(29);t=boss.spawn;
+  lockNow();boss.breach=t+1;rewardBossMove(boss,'破绽');
+  t+=1;lockNow();loseEnemyHealth(boss,100,'mechanism');
+  check(m.fireLocks.total===2 && m.fireLocks.breach===1 && m.fireLocks.phase===1,'未反击前破绽和换相各计一次');
+  t=boss.shieldUntil;lockNow();
+  t=boss.fireLock.at;inv=t+.4;updateFireLock(boss,true);
+  check(m.fireLocks.blocked===1 && !m.fireLocks.damage,'无敌抵消也结算首次结果');
+  t=boss.fireLock.at;updateFireLock(boss,true);
+  check(m.fireLocks.total===3 && m.fireLocks.repeats===1 && m.fireLocks.repeatHits===1 && m.fireLocks.damage===1,
+    '持续反击只加后续次数和实际扣血');
+  p.x+=2;updateFireLock(boss);lockNow();
+  p.hp=0;finish();
+  check(m.fireLocks.ended===1 && !m.fireLocks.escaped && validLockCounts(m.fireLocks,m.hurt),'其他原因结束战斗时未到时的预警单列');
+  if(trialMode==='random'){
+    const sample=sampleValue('run.'+voyageId).doors.at(-1);
+    check(sample.battle.bossMechanic.locks.total===4 && sample.battle.bossMechanic.locks.ended===1,
+      '试玩 JSON 保留定点反击各类结果');
+  }
+  boardBoss(27,'标准',[0]);t=boss.spawn;
+  rewardHistory.refit='fork';m.refitBonus={hits:0,damage:0,first:null};
+  boss.breach=t+1;boss.rig.cellReady=true;boss.hp=boss.maxHp/2+2.25;
+  loseEnemyHealth(boss,3,'hit',a,1);
+  check(boss.phase===2 && m.refitBonus.damage===.25 && !a.hullStress && (!m.impact || m.impact.total===2.25),
+    '预估不消耗露核，换相截断后只剩四分之一点加伤');
+  boardBoss(29,'标准',[0]);t=boss.spawn;
+  rewardHistory.refit='fork';m.refitBonus={hits:0,damage:0,first:null};
+  a.hops=2;loseEnemyHealth(boss,3,'hit',a,1);
+  check(a.hullStress===3 && m.refitBonus.damage===.31 && boss.hp===boss.maxHp-.93,'装甲只积压一次，按穿甲后的实扣差计加伤');
+  lockNow();
+  const badLock=JSON.parse(checkpoint().raw);badLock.battle.metrics.fireLocks.hit++;
+  check(!validVoyage(badLock),'拒绝重复结算的锁定');
+  boardBoss(29,'标准',[19]);t=boss.spawn;
+  lockNow();t=boss.fireLock.at;p.hp=1;updateFireLock(boss);
+  check(m.fireLocks.hit===1 && m.fireLocks.damage===1 && m.fatalHit.endsWith('定点反击'),'致命反击不计超出剩余体力的伤害');
 
   // Follow the hull at 60 Hz, recall at the first hit and recast up to six times a second.
   for(const room of [27,29,30,31,32,34]){

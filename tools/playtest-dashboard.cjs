@@ -21,7 +21,9 @@ function dashboard(reports){
     const refits=charts(/^(免费改装(展示|领取|首战触发|前两战触发)|内核首战已(强化|觉醒)) /);
     const timing=lines.find(line=>line.startsWith('免费改装首次触发'));
     const impact=charts(/^(商店改装打开|商店打开后购买|改装有效触发|安装首战产生收益|航程中曾强化|航程中曾觉醒) /);
-    const gains=lines.filter(s=>/^(成长 · |改装收益 · |改装首次收益 · )/.test(s)).map(s=>'<p>'+esc(s)+'</p>').join('');
+    const paragraphs=pattern=>lines.filter(s=>pattern.test(s)).map(s=>'<p>'+esc(s)+'</p>').join('');
+    const gains=paragraphs(/^(成长 · |改装收益 · |改装首次收益 · |改装加伤 · )/);
+    const first=paragraphs(/^(首战对照|旧版首战) · /),locks=paragraphs(/^定点反击 · /);
     const groups=[['航程改装明细',/^(免费选项 · |改装 · )/],['选牌和构筑',/^(模块 · |通关主频段 · )/],['特殊门和消费',/^(特殊门 · |留货 · |晶币消费)/],['战败复盘','战败 · ']];
     const extras=groups.map(([title,test])=>{
       const rows=lines.filter(line=>typeof test==='string'?line.startsWith(test):test.test(line));
@@ -30,7 +32,10 @@ function dashboard(reports){
     return '<section id="v'+i+'"><h2>'+esc(build)+'</h2><p>'+esc(lines.slice(0,2).join('　'))+'</p><main>'+overview+'</main>'+
       '<h3>主动收箭与双穿</h3>'+notes+'<main>'+actions+'</main>'+
       (refits?'<h3>航程改装与构筑成长</h3><main>'+refits+'</main><p>'+esc(timing??'')+'。触发率按领取后已结算且有明细的首战、前两战分别统计。内核只统计首战已结算且记录改装进度的航次，已强化包含觉醒。</p>':'')+
+      (first?'<h3>安装后首战对照</h3><p>同一改装按来源分组。只取安装后的第一战，独立触发和加伤命中都计入。实际扣血或消弹才算收益。缺明细、来源未明和未结算不进入分母。</p>'+first:'')+
+      (locks?'<h3>首领定点反击</h3><p>每次锁定只计一个首次结果。后续反击单列，累计扣血含首次与后续反击。</p>'+locks:'')+
       (impact || gains?'<h3>改装实际收益与成长时间</h3><main>'+impact+'</main>'+gains+
+        '<p>第三跳和叠印加伤单列，分母为同批战斗的敌人总扣血。加伤已经包含在原命中中，不重复相加。</p>'+
         '<p>改装造成直伤或消弹即计一次有效触发，多目标和延迟伤害去重。直伤占比以有明细的战斗总扣血为分母，终极单列。成长比例只看已结算且有完整记录的改装航次，首次时点含仍在进行的航次。</p>':'')+
       (styles?'<h3>终极流派</h3><p>获得改装或无声折线即解锁。首次有效终极要求实际扣血，舱位从 1 数起，时间从出航累计战斗秒数。解锁后触发与伤害比例只计已结算且明细完整的航次。</p><main>'+styles+'</main>':'')+
       '<h3>训练与首领练习</h3><main>'+charts(/^(首训步骤|练习击破|练习后同首领|抵达外环首领前)/)+'</main>'+extras+

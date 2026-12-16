@@ -20,7 +20,10 @@ function refitStyle(id){
 }
 function refitCount(row){return row.refitPulses??(Number(!!row.refitUsed)+(row.advancedUses??0));}
 function refitContribution(row){
+  const bonus=row.refitBonus;
   return '触发 '+(row.refitTriggers??refitCount(row))+' 次 · 直伤 '+(row.refitDamage??0)+
+    (bonus?' · 加伤命中 '+bonus.hits+' 次 · 额外扣血 '+bonus.damage:
+      bossRulesVersion>=18 && ['relay','fork'].includes(rewardHistory.refit)?' · 加伤未知':'')+
     (row.refitBlocks?' · 消弹 '+row.refitBlocks:'')+(row.refitMarks?' · 传印 '+row.refitMarks:'');
 }
 function dealRefitDamage(enemy,amount,kind,arrow,pulse){

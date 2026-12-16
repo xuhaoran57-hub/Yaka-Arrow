@@ -35,6 +35,8 @@ function refitPath(id){
 }
 function validRefitProgress(data,stats,id,point){
   const active=data.bossRulesVersion>=13 && !!id;
+  if(stats.refitBonus!==undefined && (!(data.bossRulesVersion>=18) || !['fork','relay'].includes(id) ||
+    !validRefitBonus(stats.refitBonus,data.time+.00500001,(stats.impact?.total??1e9)-(stats.refitDamage??0))))return false;
   if(active && stats.refitUsed && stats.refitPulses===undefined)return false;
   if(stats.refitPulses!==undefined && (!active || !stats.refitUsed || !Number.isSafeInteger(stats.refitPulses) ||
     stats.refitPulses<1 || stats.refitPulses>1e6))return false;

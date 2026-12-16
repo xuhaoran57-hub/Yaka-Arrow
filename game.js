@@ -181,6 +181,12 @@ function startEncounter(room,spec){
  }
  if(voyageArrow==='双生')twinArrow={...a};
  prepareRoomDeck(n);updateRoomHud();activateScene();resizeArcadeSurface();sendWave();
+ if(bossRulesVersion>=17 && !training && !sparring &&
+    (trialMode!=='random' || trialBuildAtLeast(trialDraft?.build,trialBonusBuild))){
+  if(boss && fireLockBosses.has(boss.type))m.fireLocks=newLockCounts();
+  if(bossRulesVersion>=18 && ['fork','relay'].includes(rewardHistory.refit))
+   m.refitBonus={hits:0,damage:0,first:null};
+ }
   if(boss?.type===tideBoss && bossRulesVersion>=2 && m.recallWindows && trialBuildAtLeast(trialDraft.build,'2026-12-11.3')){
    m.recallWindows.tide={offered:0,taken:0,hit:0};
   }
@@ -266,6 +272,7 @@ function grant(i){
 }
 function finish(){
  if(phase!=='play')return;
+ if(m.fireLocks)resolveFireLock('ended');
  if(sparring?.rush && rushFailure())setHealth(0);
  phase='end';
  waveReserve=[];
@@ -282,6 +289,11 @@ function finish(){
    if(m.finals)collectFinales();
    for(const key of returnFields)voyageStats[key]=roundDamage((voyageStats[key]??0)+(m[key]??0));
    if(rewardHistory.refit){
+    if(m.refitBonus && (voyageStats.refitBonus || voyageStats.refitDamage===undefined)){
+     const totals=voyageStats.refitBonus??={hits:0,damage:0};
+     totals.hits+=m.refitBonus.hits;
+     totals.damage=roundDamage(totals.damage+m.refitBonus.damage);
+    }
     voyageStats.refitTriggers=(voyageStats.refitTriggers??0)+refitCount(m);
     for(const key of ['refitDamage','refitBlocks','refitMarks'])voyageStats[key]=roundDamage((voyageStats[key]??0)+(m[key]??0));
    }
@@ -304,6 +316,7 @@ function finish(){
  let report=roomName+(leader && leader!==roomName?' · '+leader:'')+' · '+t.toFixed(1)+' 秒 · 受击 '+m.hurt+' · 回程命中 '+m.back+' · 主动收箭 '+m.active+'（命中 '+m.returnActive+'） · 悬停收箭 '+m.passive+' · 系统收箭 '+(m.system??0)+' · 强化跳 '+m.boosts+' · 截频 '+m.breaks;
  if(bossRulesVersion>=9 && m.active)report+=' · '+returnReport(m);
  if(m.finals)report+=' · '+finaleReport(m.finals);
+ if(m.fireLocks?.total)report+=' · 定点锁定 '+m.fireLocks.total+' 次 · 反击扣血 '+m.fireLocks.damage;
  if(encounter.threat)report+=' · '+threatLabel(encounter.threat)+(encounter.threat==='限时' && t>threatTime+1e-8?'（超时）':'');
  if(has(moduleEffects.momentum))report+=' · 借势跨距 '+(m.momentumLinks??0);
  if(has(moduleEffects.swap))report+=' · 换位 '+(m.swaps??0);
@@ -608,7 +621,8 @@ function recallStars(origin){
   recordArrowRay(from.x,from.y,enemy,'starRay');
   from={x:enemy.x,y:enemy.y};
   const link=bossRulesVersion>=18 && prepareRelay(enemy,true);
-  loseEnemyHealth(enemy,2+bonus+consumeMark(enemy,true));
+  const etch=enemy.etch??0,marks=consumeMark(enemy,true);
+  loseEnemyHealth(enemy,2+bonus+marks,undefined,a,marks-etch);
   if(link?.marked)resolveRelay(enemy,link);
   detonated++;
  }
@@ -847,7 +861,7 @@ function consumeMark(enemy,returning=false){
 function detonateMark(enemy,returning,arrow=a){
  if(!(enemy.knot>t) || enemy.shieldUntil>t)return;
  if(!returning)recordModuleUse(moduleEffects.jumpMark);
- const etch=consumeMark(enemy,returning);
+ const etch=enemy.etch??0,marks=consumeMark(enemy,returning);
  const links=relayPath(enemy);
  const transmission=bossRulesVersion>=13?prepareRelay(enemy,returning):null;
  // Resolve the neighbouring seal before splash, rewrites or Avalanche can create a new one.
@@ -878,7 +892,7 @@ function detonateMark(enemy,returning,arrow=a){
  }
  const cut=enemy.hp>0 && has(moduleEffects.markCut) && interruptTarget(enemy);
  if(cut)interruptCharge(cut,true,false,arrow);
- if(enemy.hp>0)loseEnemyHealth(enemy,2+etch+(returning && has(10) && a.knots>1?2:0));
+ if(enemy.hp>0)loseEnemyHealth(enemy,2+marks+(returning && has(10) && a.knots>1?2:0),undefined,a,marks-etch);
  fx.push({x:enemy.x,y:enemy.y,msg:'引爆标记',end:t+.55});
  if(bossRulesVersion>=13)resolveRelay(enemy,transmission);
  else refitBurst('relay',enemy);
@@ -988,13 +1002,23 @@ function burstFallenMark(enemy,kind){
 }
 // Store damage in hundredths so repeated fractional hits reach exact kill and phase thresholds.
 const roundDamage=value=>Math.round(value*100)/100;
-function loseEnemyHealth(enemy,amount,kind,arrow=a){
+function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
  if(enemy.rig?.transit)return;
  if(enemy.hp<=0 || inertRigPart(enemy) || enemy.prism || enemy.pillar || enemy.shieldUntil>t || tetherProtected(enemy))return;
  if(reflectsArrow(enemy) && kind!=='return')return;
  if(roomVersion && enemy.elite==='加固' && enemy.ward){breakWard(enemy);return;}
  const bossTarget=enemy.boss || enemy.type===8;
- let adjusted=enemy.tunedUntil>t?amount*(bossTarget?3:1.5):amount;
+ const scale=enemy.tunedUntil>t?(bossTarget?3:1.5):1;
+ // Price just the added points against the same pre-hit hull and shield. Never
+ // apply a second hit, consume an opening twice or add the credit to total HP loss.
+ const meter=bonus>0 && m.refitBonus;
+ let base;
+ if(meter){
+  base=(amount-bonus)*scale;
+  if(enemy.boss)base=damageThroughHull(enemy,base,kind,arrow,true);
+  base=Math.max(0,base-(enemy.resonanceShield??0));
+ }
+ let adjusted=amount*scale;
  if(enemy.boss)adjusted=damageThroughHull(enemy,adjusted,kind,arrow);
  if(enemy.resonanceShield>0){
   const absorbed=Math.min(enemy.resonanceShield,adjusted);
@@ -1004,9 +1028,19 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a){
  const firstHull=(enemy.type===carrierType || enemy.type===regentType || isFinalCore(enemy) || rotationActor(enemy)) && enemy.phase===1;
  const threshold=firstHull?enemy.maxHp/2:(isFinalCore(enemy) || (rotationActor(enemy) && sector===finaleSector)) && enemy.phase===2?enemy.maxHp*.3:0;
  const dealt=threshold?Math.min(adjusted,Math.max(0,enemy.hp-threshold)):adjusted;
- if(m.impact)m.impact.total=roundDamage(m.impact.total+Math.min(enemy.hp,dealt));
+ const remaining=roundDamage(enemy.hp-dealt);
+ if(meter){
+  const without=roundDamage(enemy.hp-Math.min(base,Math.max(0,enemy.hp-threshold)));
+  const extra=roundDamage(without-Math.max(0,remaining));
+  meter.hits++;
+  if(extra>0){
+   meter.damage=roundDamage(meter.damage+extra);
+   meter.first??=Number(t.toFixed(2));
+  }
+ }
+ if(m.impact)m.impact.total=roundDamage(m.impact.total+enemy.hp-Math.max(0,remaining));
  if(m.damage5!==undefined && t<=5)m.damage5=roundDamage(m.damage5+Math.min(Math.max(0,enemy.hp),dealt));
- enemy.hp=roundDamage(enemy.hp-dealt);
+ enemy.hp=remaining;
  enemy.flashUntil=t+2/60;
  if(threshold && enemy.hp<=threshold && !ramChargeCommitted(enemy,t,bossRulesVersion))enterBossPhase(enemy);
  if(enemy.hp<=0){
@@ -1047,7 +1081,7 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a){
   }
  }
 }
-function damage(e,d,x,y,kind='hit',arrow=null){
+function damage(e,d,x,y,kind='hit',arrow=null,bonus=0){
  if(reflectsArrow(e) && kind!=='return'){arrowImpact(e,'echo',arrow??a);return;}
  if(e.prism || e.pillar){arrowImpact(e,'echo');return;}
  if(e.type===regentType && kind!=='return' && !behindRegent(e,{x,y})){
@@ -1074,7 +1108,8 @@ function damage(e,d,x,y,kind='hit',arrow=null){
  const joined=merge && other.returnDamaged?.has(e) && !arrow.returnDamaged?.has(e);
  const before=e.hp;
  arrowImpact(e,kind,arrow??a);
- loseEnemyHealth(e,Math.max(1,d)+(paired?1:0)+(joined?3:0),kind,arrow??a);
+ const hit=Math.max(1,d);
+ loseEnemyHealth(e,hit+(paired?1:0)+(joined?3:0),kind,arrow??a,bonus?hit-Math.max(1,d-bonus):0);
  if(other && e.hp<before){
   if(cross){
    if(paired){
@@ -1112,7 +1147,7 @@ function strikeOutbound(enemy,primary,impactFrom,arrow=a){
  const amount=base*(boost?2:1)+firstBonus+hullBonus+Number(pursuit)-(hop>=5 && !long?1:0)+(long && hop%5===0?2:0)+(third?2:0)+Number(forkBonus);
  const origin=enemy.type===regentType && impactFrom;
  const hpBeforeHit=enemy.hp,wasAlive=hpBeforeHit>0;
- damage(enemy,Math.max(1,amount),origin?origin.x:arrow.fromX??p.x,origin?origin.y:arrow.fromY??p.y,boost?'boost':'hit',arrow);
+ damage(enemy,Math.max(1,amount),origin?origin.x:arrow.fromX??p.x,origin?origin.y:arrow.fromY??p.y,boost?'boost':'hit',arrow,Number(forkBonus));
  if(primary && enemy.hp<hpBeforeHit && m.rhythmUntil)rhythmHit(enemy);
  if(primary && enemy.hp<hpBeforeHit && m.finals?.rhythm)rhythmFinale(enemy);
  if(primary && enemy.hp<hpBeforeHit && arrow.chargedLine)silentFinale(arrow,enemy);

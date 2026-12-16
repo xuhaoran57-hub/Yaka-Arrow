@@ -94,6 +94,61 @@ test('改装实际收益、商店转化与成长时点分开统计，排除旧�
   }
 });
 
+test('首战按来源取同一分母，分离纯加伤、空触发、旧明细与未结算，不用后战填补',t=>{
+  const build='2026-12-16.5',refit='连跳分裂';
+  const door=kind=>({sector:'外环',layer:3,hp:4,chosen:0,options:[{kind,threat:null}],purchases:[],battle:null,after:null});
+  const battle={won:true,seconds:8,hurt:0,reward:''};
+  const gift={...door('首领'),battle,freeRefit:{offered:[refit],choice:refit},refitStages:['install']};
+  const shop={...door('商店'),refitStages:['install'],purchases:[{source:'商店',kind:'改装·'+refit,amount:4,balance:1}]};
+  const skip={...gift,freeRefit:{offered:[refit],choice:'跳过'},refitStages:undefined};
+  const fight=(hits,damage,uses=0)=>({...door('战斗'),battle:{...battle,refitUses:uses,
+    refitStats:{rank:1,first:uses?1:null,damage:0,blocks:0,marks:0,
+      bonus:{hits,damage,first:damage?3:null},impact:{total:5,effective:0,first:null,spent:0}}}});
+  const idle=fight(0,0),empty=fight(0,0,1),hit=fight(1,.5),old=fight(0,0);
+  delete old.battle.refitStats.bonus;
+  const run=(id,doors)=>({...example.runs[0],id,build,refit,bossRulesVersion:18,doors,doorsPartial:false,launchedAt:instant-500});
+  const rows=[run('idle',[gift,idle,hit]),run('empty',[gift,empty]),run('hit',[gift,hit]),
+    run('old',[gift,old,hit]),run('early',[shop,hit]),run('later',[skip,shop,fight(1,0)]),
+    run('open',[shop,door('战斗')]),run('unknown',[old]),{...run('partial',[shop,idle]),doorsPartial:true}];
+  const sample={...example,build,visits:[{build,day:example.exportDay}],runs:rows};
+  const report=sampleReport(t,[sample,sample])();
+  assert.match(report,/首战对照 · 连跳分裂 · 免费 · 完整 3 趟 · 未触发 1 · 触发未计收益 1 · 已计收益 1\/3.*明细不足 1/);
+  assert.match(report,/首战对照 · 连跳分裂 · 付费 · 完整 2 趟 · 未触发 0 · 触发未计收益 1 · 已计收益 1\/2.*首战未结算 1 · 明细不足 1/);
+  assert.match(report,/首战对照 · 连跳分裂 · 来源未明 · 完整 0 趟.*明细不足 1/);
+  assert.match(report,/改装加伤 · 连跳分裂 · 有明细 8 战 · 未知 2 战 · 加伤命中 5 次 · 额外扣血 2 \/ 40/);
+  assert.match(report,/旧版首战 · 连跳分裂 · 免费 · 加伤未知，仅看独立触发 1 趟 · 未触发 1/);
+  assert.match(report,/首次额外扣血中位 3 秒（4 战）/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/<h3>安装后首战对照<\/h3>/);
+  for(const patch of [{hits:-1},{hits:0},{hits:1.5},{damage:6},{damage:-1},{first:null},{first:9}]){
+    const bad=structuredClone(hit);Object.assign(bad.battle.refitStats.bonus,patch);
+    assert.throws(()=>parseSample({...sample,runs:[run('bad',[gift,bad])]}),/格式/);
+  }
+  const overlap=structuredClone(hit);
+  Object.assign(overlap.battle,{refitUses:1});
+  Object.assign(overlap.battle.refitStats,{first:1,damage:5,impact:{effective:1,total:5,first:1,spent:0}});
+  assert.throws(()=>parseSample({...sample,runs:[run('overlap',[gift,overlap])]}),/格式/);
+});
+
+test('定点反击分首领汇总，零锁定和未知分开，每次锁定只有一个首次结果',t=>{
+  const build='2026-12-16.5',name='落锤吊机';
+  const zero=require('../tools/playtest-counts.js').newLockCounts();
+  const counts={...zero,total:6,escaped:1,phase:1,breach:1,hit:1,blocked:1,ended:1,repeats:3,repeatHits:2,damage:4};
+  const fight=(id,locks,who=name)=>({...example.runs[0],id,build,bossRulesVersion:18,launchedAt:instant-500,doorsPartial:false,
+    doors:[{sector:'船坞',layer:6,hp:6,chosen:0,options:[{kind:'首领',threat:null}],room:who,after:null,
+      battle:{won:false,hurt:3,seconds:50,reward:'',bossMechanic:{name:who,action:'配重命中',count:1,locks}}}]});
+  const sample={...example,build,visits:[{build,day:example.exportDay}],
+    runs:[fight('one',counts),fight('zero',zero),fight('unknown'),fight('old',undefined,'并舷拖舰')]};
+  const report=sampleReport(t,[sample,sample])();
+  assert.match(report,/定点反击 · 落锤吊机 · 有明细 2 战 · 未知 1 战 · 锁定 6 次.*出圈 1，破绽 1，换相 1.*后续反击扣血 2\/3.*累计反击扣血 4/);
+  assert.match(report,/定点反击 · 并舷拖舰 · 有明细 0 战 · 未知 1 战\n/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/<h3>首领定点反击<\/h3>/);
+  for(const patch of [{hit:2},{escaped:-1},{damage:7},{damage:2},{total:7},{repeats:1},{pending:true},{breach:.5}]){
+    assert.throws(()=>parseSample({...sample,runs:[fight('bad',{...counts,...patch})]}),/格式/);
+  }
+  for(const invalid of [fight('other',counts,'撞轨哨车'),{...fight('early',zero),bossRulesVersion:16}])
+    assert.throws(()=>parseSample({...sample,runs:[invalid]}),/格式/);
+});
+
 test('按已出航人数和已结束战斗统计，区分提示、实际双穿、流派成型和空触发',t=>{
   const build='2026-12-14.1',counts={any:2,near:0,multi:2};
   const door={sector:'外环',layer:1,hp:6,options:[{kind:'战斗',threat:null}],chosen:0,after:null,

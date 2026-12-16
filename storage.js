@@ -180,6 +180,8 @@ function validVoyage(data) {
   if(![0,1].includes(data.threatVersion??0) || ![0,1].includes(versionedRooms))return false;
   const maxHp=capacity(data.owned,data.voyageMirror??[]);
   const history=data.rewardHistory;
+  if(data.voyageStats?.refitBonus!==undefined && (!(data.bossRulesVersion>=18) ||
+    !['fork','relay'].includes(history?.refit)))return false;
   const distinct=(ids,limit,test)=>list(ids,limit,test) && new Set(ids).size===ids.length;
   if(history!==undefined && (!history || !uint(history.screens) || typeof history.seenLegendary!=='boolean' ||
     typeof history.prepClaimed!=='boolean' || !list(history.activated,cards.filter(c=>c.quality==='legendary').length,id=>playableModuleIds.has(id) && inPoolVersion(id,version) && moduleCatalog[id].quality==='legendary') ||
@@ -306,6 +308,7 @@ function validVoyage(data) {
     (b.metrics.system!==undefined && !uint(b.metrics.system)) ||
     (b.metrics.casts!==undefined && (!(data.bossRulesVersion>=11) || data.encounter.type!=='battle' || !uint(b.metrics.casts))) ||
     (b.metrics.bossMoves!==undefined && (!variant || !uint(b.metrics.bossMoves))) ||
+    (b.metrics.fireLocks!==undefined && !variant) ||
     (b.metrics.recallWindows!==undefined && !validRecallWindows(b.metrics.recallWindows)) ||
     (b.metrics.effectiveRecalls!==undefined && (!b.metrics.recallWindows || !between(b.metrics.effectiveRecalls,0,b.metrics.active))) ||
     (b.metrics.comparisonUses!==undefined && !uint(b.metrics.comparisonUses)) ||

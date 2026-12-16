@@ -28,7 +28,7 @@ function client({hints=true,twins=false,type='battle',build,url}={}){
     releaseReplayCue:noop,answerBossBeat:noop,sound:{play:noop},recordReplayCue:noop,dial:noop,enemySize:()=>1,caption:noop,
     damage:(enemy,n)=>{enemy.hp-=n;},roundDamage:n=>n,detonateMark:noop,
     earnAchievement:noop,discover:()=>false,fx:[],build});
-  for(const file of ['playtest','trial-transfer','playtest-metrics','arrow-flight','mirror-wall','flight-feedback','ultimates','refits','refit-growth']){
+  for(const file of ['tools/playtest-counts','playtest','trial-transfer','playtest-metrics','arrow-flight','mirror-wall','flight-feedback','ultimates','refits','refit-growth']){
     vm.runInContext(source(file),e,{filename:file+'.js'});
   }
   vm.runInContext([
@@ -114,11 +114,27 @@ test('规则 13 按不同模块计成长，保留多次消弹，拒绝伪造的�
   }
 });
 
+test('新开局导出纯加伤，旧规则与原版本重开保留未知',()=>{
+  for(const [build,rules,tracked] of [['2026-12-16.4',18,false],['2026-12-16.5',17,false],['2026-12-16.5',18,true]]){
+    const e=client({build});
+    e.bossRulesVersion=rules;e.rewardHistory.refit='relay';
+    e.startEncounter(0,{type:'battle'});e.t=4;
+    assert.equal(!!e.m.refitBonus,tracked);
+    if(tracked)Object.assign(e.m.refitBonus,{hits:1,damage:2,first:3});
+    e.m.impact.total=4;
+    e.recordTrialBattle(true,null);e.storeTrialRun(true);
+    const group=parseSample(structuredClone(e.randomTrialSample())).find(g=>g.build===build);
+    const stats=group.runs[0].doors[0].battle.refitStats;
+    assert.deepEqual(stats.bonus,tracked?{hits:1,damage:2,first:3}:undefined);
+    assert.equal(stats.impact.total,4);assert.equal(stats.impact.effective,0);
+  }
+});
+
 test('旧版收集器只探测不上传，结算保留本机下载',async()=>{
   const e=client({url:'/api/playtest'}),requests=[];
   e.fetch=async(url,options)=>{
     requests.push(options.method);
-    return new Response(null,{status:204,headers:{'X-Playtest-Collector':'1','X-Playtest-Schema':'2026-12-15.1'}});
+    return new Response(null,{status:204,headers:{'X-Playtest-Collector':'1','X-Playtest-Schema':'2026-12-15.3'}});
   };
   await e.connectTrialCollector();
   assert.equal(e.trialUploadActive(),false);

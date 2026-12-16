@@ -47,7 +47,7 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   const discovery=await fetch(url,{method:'HEAD'});
   assert.equal(discovery.status,204);
   assert.equal(discovery.headers.get('X-Playtest-Collector'),'1');
-  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-15.3');
+  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-16.5');
   assert.deepEqual(fs.readdirSync(dir),[],'确认收集服务不产生试玩记录');
   assert.equal(await post(sample('1-2-3-4',10)),204);
   const before=Date.now();
@@ -79,6 +79,20 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   combat.effective=2;batch.exportedAt=12;
   assert.equal(await post(batch),400);
   assert.equal(saved('5-6-7-8').exportedAt,11,'无效统计不覆盖上次成功的累计样本');
+  const buildStats='2026-12-16.5';
+  const locks={...require('../tools/playtest-counts.js').newLockCounts(),total:1,hit:1,damage:1};
+  const boss={sector:'船坞',layer:6,hp:2,chosen:0,options:[{kind:'首领',threat:null}],after:null,
+    battle:{won:false,hurt:1,seconds:30,reward:'',bossMechanic:{name:'落锤吊机',action:'配重命中',count:1,locks},
+      refitUses:0,refitStats:{rank:1,first:null,damage:0,blocks:0,marks:0,bonus:{hits:1,damage:2,first:4},
+        impact:{effective:0,first:null,total:4,spent:0}}}};
+  const stats={...sample('5-6-7-8',13,[{...fresh,build:buildStats,bossRulesVersion:18,doors:[fresh.doors[0],boss]}]),build:buildStats};
+  assert.equal(await post(stats),204);
+  assert.deepEqual(saved('5-6-7-8').runs[0].doors[1],boss);
+  stats.exportedAt++;locks.escaped=1;
+  assert.equal(await post(stats),400,'同一次锁定不能既出圈又首次扣血');
+  locks.escaped=0;boss.battle.refitStats.bonus.damage=5;
+  assert.equal(await post(stats),400,'加伤不能超过实际总扣血');
+  assert.equal(saved('5-6-7-8').exportedAt,13);
   assert.equal(await post(sample('9-9-9-9',10)),507,'达到人数上限后不再新建');
   assert.equal(await fetch(url).then(response=>response.status),405);
   assert.equal(await fetch(url.replace('playtest','other'),{method:'POST',body:'{}'}).then(response=>response.status),404);
