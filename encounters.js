@@ -8,6 +8,7 @@ const pillarPosition=(id,mirrored)=>({x:coreStationX(mirrored)+(id===1?-1.8:1.8)
 const carrierRoom=16,carrierType=10,carrierHealth=64,carrierDeckEdge=4.85;
 const hatcheryRoom=21,beaconRoom=22,lockdownRoom=23,hiveType=12,beaconType=13,beaconRadius=3;
 const catcherType=14,gripDuration=1.5,gripDamage=4;
+const hiveOffsets=[[-.72,.24],[.72,.24],[0,-.7]];
 const freightRoom=17,jammerType=15,jammerRadius=3,jammerPenalty=2;
 const escortRoom=14,tetherType=16;
 const reflectorRoom=15,reflectorType=17;

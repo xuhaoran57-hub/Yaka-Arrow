@@ -18,6 +18,7 @@
   text-wrap: balance; width: max-content; line-height: 1.4; padding: 0 .4em;
 }
 .room-door[data-kind="elite"] .door-status, .room-door[data-kind="challenge"] .door-status { color: #ffdc8c; }
+.room-door[data-kind="elite"] .door-status { word-break:keep-all; }
 .room-door:is([data-kind="battle"],[data-kind="elite"],[data-kind="challenge"]) .door-status::before { content: '◆ '; color: #ffce74; }
 .room-door[data-kind="repair"] .door-status::before { content: '✚ '; color: #83f5dc; }
 .room-door:has(.door-threat) .door-status { border-bottom: 1px solid #ffaf79; }
@@ -62,6 +63,14 @@
 .loadout-body { font-size:clamp(14px,1.12cqw,18px); line-height:1.5; }
 .loadout-body h3 { font-size:1em; color:#ffdc93; margin:14px 0 6px; }
 .loadout-body p { margin:.25em 0; font-weight:400; }
+#battle-guide { display:grid; gap:8px; text-align:left; }
+#battle-guide article { border-left:3px solid var(--signal,#86e7db); padding:8px 12px; background:#1b1934; overflow-wrap:anywhere; }
+#battle-guide h3 { color:var(--signal,#a6f3ed); margin:0; }
+#battle-guide small { display:block; color:#c8c8e7; font-size:14px; }
+#threat-chip[data-urgency="soon"] { color:#ffdd92; border-color:#ffe082; }
+#threat-chip[data-urgency="last"], #threat-chip[data-urgency="lost"] { color:#fff2e1; background:#7b2747; border-color:#ff887d; }
+#hull-status { position:absolute; left:-2px; right:-2px; bottom:-8px; height:3px; pointer-events:none; background:#443656; }
+#hull-status::after { content:""; display:block; width:var(--armor); height:100%; background:var(--armor-ink); }
 .loadout-values { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; }
 .loadout-values div { background:#181731; padding:6px 10px; border-bottom:2px solid #465474; }
 .loadout-values small, .loadout-note { color:#bfb8da; font-size:14px; }

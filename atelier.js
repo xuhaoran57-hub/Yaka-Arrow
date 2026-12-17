@@ -262,6 +262,8 @@ function caption(text,x,y,height,fill,minCssPx=0) {
   const w=Math.ceil(ctx.measureText(text).width)+6, h=font+5;
   const cx=Math.max(w/2,Math.min(playCanvas.width-w/2,Math.round(arcadeView.left+x*px)));
   const cy=Math.max(h/2,Math.min(playCanvas.height-h/2,Math.round(arcadeView.top+y*px)));
+  if(typeof signalBoxes!=='undefined' && signalBoxes.length<80)
+    signalBoxes.push({x:(cx-arcadeView.left)/px,y:(cy-arcadeView.top)/px,w:w/px,h:h/px});
   ctx.fillStyle='#151224';ctx.fillRect(Math.round(cx-w/2),Math.round(cy-h/2),w,h);
   ctx.fillStyle=fill;ctx.fillText(text,cx,cy+1);ctx.restore();
 }
@@ -276,11 +278,12 @@ function drawWarnings(e,r) {
     const spread=e.action==='扫射'?.6:e.action==='扇射'?(e.type===carrierType && e.phase===2?.57:.38)
       :e.action==='重炮'?.09:e.action==='装配' && e.phase===2?.18:0;
     ctx.save();ctx.setLineDash([.14,.14]);
-    const offsets=e.action==='回声齐射'?[-.6,-.3,0,.3,.6]:spread?[-spread,spread]:[0];
+    const offsets=innerShotOffsets(e)??(e.action==='回声齐射'?[-.6,-.3,0,.3,.6]:spread?[-spread,spread]:[0]);
     const aim=rotationActor(e)?Math.atan2(p.y-e.y,p.x-e.x):e.angle;
     for(const offset of offsets){
       const direction=aim+offset;
-      line(e.x,e.y,e.x+20*Math.cos(direction),e.y+20*Math.sin(direction),color,(training?.step===3?3:2)/pixelsPerUnit);
+      const reach=e.huntPoint?dashReach(e):20;
+      line(e.x,e.y,e.x+reach*Math.cos(direction),e.y+reach*Math.sin(direction),color,(training?.step===3?3:2)/pixelsPerUnit);
     }
     ctx.restore();
   }
@@ -289,7 +292,7 @@ function drawWarnings(e,r) {
 function drawEnemyStatus(e,elite,r) {
   const size=enemySize(e);
   if(e.resonanceShield>0){dial(e.x,e.y,r+.19,'#8ee7ff');caption('盾 '+Math.ceil(e.resonanceShield),e.x,e.y-r-.34,.27,'#c2f1ff');}
-  if(e.elite==='共鸣')mirrorGem(e.x+r*.8,e.y-r*.8,.14,'#8ee7ff');
+  if(hasAffix(e,'共鸣'))mirrorGem(e.x+r*.8,e.y-r*.8,.14,'#8ee7ff');
   if(e.listenUntil>t)dial(e.x,e.y,r+.11,'#ffd78b');
   if(preferences.hints && e.knot>t){
     const y=Math.max(.36,e.y-size*.5-.27);
@@ -315,8 +318,9 @@ function drawEnemyStatus(e,elite,r) {
   if(e.charge){
     const carrier=e.type===carrierType;
     const cut=showInterruptCue(e);
-    const tip=cut?' · 可断':n===0 && !training && preferences.hints && e.action==='点射'?' · 横移':'';
-    caption(e.action+tip,carrier?e.x+2.65:e.x,carrier?e.y+1.18:e.y+r+.25,.27,cut?'#ffdc94':'#ffadb3',14);
+    const tip=cut?' · ⚡可断':n===0 && !training && preferences.hints && e.action==='点射'?' · 横移':'';
+    const attackName=innerShotOffsets(e)?.length===3?'强化扇射':e.action;
+    caption(attackName+tip,carrier?e.x+2.65:e.x,carrier?e.y+1.18:e.y+r+.25,.27,cut?'#ffdc94':'#ffadb3',14);
   }
 }
 // Faint guides make the hidden rules readable: links the chain can take from the first target,
@@ -450,6 +454,7 @@ function drawMirrorReplay(echo){
 }
 function paintCombat(effectTime) {
   beginArcadeFrame();
+  signalBoxes.length=0;
   drawSectorLights(sector,effectTime);
   if(!training && !comparisonMode && nodeId===chart?.start && t<.85)
     drawSectorTransit(sector,{x:8,y:5},t/.85,false);
@@ -484,12 +489,6 @@ function paintCombat(effectTime) {
     }
     ctx.restore();
   }
-  function drawSilenceField(x,y,radius=beaconRadius){
-    ctx.save();ctx.fillStyle='#aa93df15';ctx.strokeStyle='#d9b4ff9c';
-    ctx.lineWidth=1/pixelsPerUnit;ctx.setLineDash([.20,.14]);ctx.lineDashOffset=-t*.24;
-    ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();ctx.stroke();
-    ctx.restore();
-  }
   if(wave===1 && encounter?.formation===8 && outerOpeningWave(n,encounter,silenceLevel)===outerFlankWave){
     const from=waveReserve.length?{x:mirror?16-outerFlankBee[1]:outerFlankBee[1],y:outerFlankBee[2]}:
       es.find(e=>e.flanking && e.hp>0);
@@ -502,10 +501,7 @@ function paintCombat(effectTime) {
       dial(from.x,from.y,.55+.08*Math.sin(t*7),signal);
     }
   }
-  const central=centralSilence();
-  if(central)drawSilenceField(central.x,central.y);
-  for(const e of es)if(e.elite==='静默' && e.hp>0 && e.spawn<=t)drawSilenceField(e.x,e.y,1.5);
-  for(const e of es)if((e.type===beaconType || (isFinalCore(e) && e.phase===2)) && e.hp>0 && e.spawn<=t)drawSilenceField(e.x,e.y);
+  drawChainFields();
   if(n===freightRoom)for(const e of es)if(activeJammer(e)){
     ctx.save();ctx.fillStyle='#e19a4216';ctx.strokeStyle='#ffc16eaa';
     ctx.lineWidth=1/pixelsPerUnit;ctx.setLineDash([.32,.09,.06,.09]);
@@ -515,6 +511,7 @@ function paintCombat(effectTime) {
   if(training)drawTrainingPosition();
   const target=arrowsHome() && training?.step!==3?firstTarget():null;
   const twinTarget=twinArrow && target?firstTarget(target):null;
+  if(!training)drawTacticalGuides(target,twinTarget);
   drawChainGuides(target);
   if(twinArrow)drawChainGuides(twinTarget,twinArrow);
   if(n===escortRoom)drawTetherLink();
@@ -548,7 +545,7 @@ function paintCombat(effectTime) {
     const warnHull=e===boss && solidRotationHull(e) && dist(e,p)<rotationHullRadius+1.4;
     if(elite && !warnHull)dial(e.x,e.y,r,e.elite?'#d9a85c':'#6a9eac');
     if(e.shieldUntil>t)dial(e.x,e.y,r+.2,Math.floor(t*10)%2?'#fff2d6':'#8fd3ff');
-    if(e.breach>t)dial(e.x,e.y,r+.16,'#ff7582');
+    if(e.breach>t && !(e.shieldUntil>t))dial(e.x,e.y,r+.16,'#78f2ae');
     if(e===twinTarget)dial(e.x,e.y,r+.19,'#91efdf');
     if(e===target)dial(e.x,e.y,r+.11,'#deb56d');
     if(e.knot>t)dial(e.x,e.y,r+.04,'#92ffe3');
@@ -564,7 +561,9 @@ function paintCombat(effectTime) {
     drawEnemy(e);
     if(warnHull)drawHullWarning(e);
     if(e.type===4){
-      ctx.beginPath();ctx.arc(e.x,e.y,r+.04,e.angle-1.1,e.angle+1.1);ctx.strokeStyle='#a0eee4';ctx.lineWidth=.064;ctx.stroke();
+      const face=Math.acos(.25);
+      signalArc(e.x,e.y,r+.055,e.angle-face,e.angle+face,'#a0eee4',3);
+      signalArc(e.x,e.y,r+.055,e.angle+Math.PI-.42,e.angle+Math.PI+.42,'#ffbc77',2);
     }
     drawEnemyStatus(e,elite,r);
     if(e.elite)drawEliteCrest(e,r);
@@ -581,6 +580,8 @@ function paintCombat(effectTime) {
   for(const b of shots)enemyBolt(b);
   drawCombatCoaching(target);
   for(const f of fx){
+    if(f.kind==='chainStop'){caption(f.msg,f.x,f.y-.55,.3,'#e6c4ff',13);continue;}
+    if(f.kind==='legacyShield'){drawShieldTransfer(f);continue;}
     if(f.kind==='pulse'){drawFrequencyPulse(f,effectTime);continue;}
     if(f.kind==='chainTier'){drawChainTier(f,effectTime);continue;}
     if(f.kind==='module'){caption(f.msg,2,.76,.29,'#ffdc94',12);continue;}
@@ -589,6 +590,7 @@ function paintCombat(effectTime) {
     if(f.kind==='series'){caption(f.msg,8,9.42,.32,'#9bffe5',13);continue;}
     caption(f.msg,f.x,f.y-.62,Math.max(.27,12/arcadeView.cssUnit),'#ffdb8a');
   }
+  if(!training && (phase==='play' || phase==='paused'))drawBattleReadouts();
   drawCombatEdges(effectTime);
   if(banner && phase==='end')drawBossBanner();
 }

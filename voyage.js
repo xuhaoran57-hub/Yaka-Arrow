@@ -2,7 +2,7 @@
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
 // The existing run-level rules snapshot also keeps early battles stable after an update.
-const currentBossRules=19;
+const currentBossRules=21;
 let bossRoster=null,bossRulesVersion=0;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,roomVersion=0,voyageTunings=[];
 let voyageArrow='标准',voyageForm=0,standardExclusives=true,voyagePoolVersion=currentPoolVersion;
@@ -379,7 +379,14 @@ function exitSpec(target,echo){
   }
   if(target.type==='battle')status+=' · +2 晶币';
   if(target.type==='elite'){
-    status=(target.affix?displayAffix(target.affix)+' · ':'')+'稀有 · +'+(target.layer<4?5:4)+' 晶币';
+    const carrier=elitePreview(target,seed,sector,bossRulesVersion);
+    status=(target.affix?(carrier || displayAffix(target.affix))+' · ':'')+'稀有 · +'+(target.layer<4?5:4)+' 晶币';
+    if(carrier)hint=carrier+' · '+eliteAdvice(target.affix,bossRulesVersion);
+    if(target.overload){
+      status+=' · 残响 +'+(10+overloadEchoes);
+      hint+=eliteAdvice(target.overload,bossRulesVersion)+'清场额外获得 '+overloadEchoes+' 残响。';
+    }
+    if(carrier && target.terrain!==undefined)hint+=sectorTerrains[sector][target.terrain].slice(0,2).join(' · ');
     if(stationMarket())hint='本舱蓄力攻击间隔缩短 15%。'+hint;
     if(bossRulesVersion>=8)hint+='本舱奖励首次重抽免费。';
   }
@@ -410,7 +417,7 @@ function exitSpec(target,echo){
     hint=price+' 晶币，可用 '+crystals+' 晶币。'+(showcaseCard()!==null?'传说专柜 '+shopPrice(showcasePrice())+' 晶币。':'');
   }
   if(threat)status+=' · '+threatLabel(threat)+(threat==='限时'?' 60 秒':'')+' ↑';
-  if(threat)hint=threatLabel(threat)+' · '+doorThreats[threat].hint+' 达标后模块升档。';
+  if(threat)hint=threatLabel(threat)+' · '+threatAdvice(threat)+' 达标后模块升档。';
   const cover=target.type==='event'?null:deckForNode(seed,sector,target,bossRulesVersion);
   if(cover)hint+=cover.name+' · '+cover.hint;
   if(target.type==='prep' && stationMarket())hint='可花 '+servicePrice({kind:'prep'},'forged')+' 晶币任选一项基础属性升一级，再免费回复、重调或强化。';
@@ -423,7 +430,7 @@ function exitSpec(target,echo){
   // 回声探路: the plaque also lists the doors waiting behind this one.
   if(echo && target.exits.length)status+=' · 门后 '+target.exits.map(id=>chart.nodes[id].scrambled?'？':nodeKinds[chart.nodes[id].type].short).join('/');
   if(preferences.hints && onRarePath(target))hint='稀有航线 · 此路可达特殊门。'+hint;
-  return {key:target.id,kind:target.type,band:target.band,threat,badge:kind.label,title:nodeTitle(target),status,hint};
+  return {key:target.id,kind:target.type,band:target.band,threat,badge:target.overload?'超载精英':kind.label,title:nodeTitle(target),status,hint};
 }
 function openDoorway(state,specs,saved){
   doorway=state;
@@ -656,8 +663,9 @@ function roomSpoils(){
   }
   if(kind==='elite'){
     const bonus=encounter.layer<4?1:0;
-    gainCrystals(4+bonus);runEchoes+=10;
-    return moduleReward('elite','精英击破 · 晶币 +'+(4+bonus)+'。');
+    const extra=currentNode()?.overload?overloadEchoes:0;
+    gainCrystals(4+bonus);runEchoes+=10+extra;
+    return moduleReward('elite',(extra?'超载精英击破 · 残响 +'+(10+extra):'精英击破')+' · 晶币 +'+(4+bonus)+'。');
   }
   if(kind==='boss'){
     const recovery=silenceLevel>=7?1:2;

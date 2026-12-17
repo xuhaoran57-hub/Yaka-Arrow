@@ -129,6 +129,26 @@ test('首战按来源取同一分母，分离纯加伤、空触发、旧明细�
   assert.throws(()=>parseSample({...sample,runs:[run('overlap',[gift,overlap])]}),/格式/);
 });
 
+test('内核按战斗统计出招与侧翼，不把无明细的旧舱计为无出招',t=>{
+  const build='2026-12-17.3';
+  const core={plan:'追猎',affix:'静默',extra:'召集',casts:3,fired:2,cuts:1,sideFired:1,
+    first:2,links:0,broken:0,specials:1};
+  const door={sector:'内核',layer:1,hp:6,chosen:1,options:[{kind:'战斗',threat:null},{kind:'精英',overload:true,threat:null}],
+    after:null,battle:{won:true,hurt:0,seconds:6,reward:'',core}};
+  const sample={...example,build,visits:[{build,day:example.exportDay}],runs:[
+    {...example.runs[0],build,bossRulesVersion:21,launchedAt:instant-500,doorsPartial:false,doors:[door,
+      {...door,chosen:0,battle:{...door.battle,core:undefined}}]}]};
+  const report=sampleReport(t,[sample,sample])();
+  assert.match(report,/内核超载精英 · 有选择时进入 1\/2/);
+  assert.match(report,/内核 · 超载精英 · 追猎 · 1 战.*援军出招 1\/1.*蓄力 3 次 · 出招 2 次 · 特殊出招 1 次 · 打断 1 次.*首次出招平均 2.00 秒/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/内核交锋与超载精英/);
+  for(const patch of [{cuts:2},{sideFired:3},{first:7},{extra:'静默'},{first:null},{broken:1},{specials:3}]){
+    const bad=structuredClone(sample);
+    Object.assign(bad.runs[0].doors[0].battle.core,patch);
+    assert.throws(()=>parseSample(bad),/格式/);
+  }
+});
+
 test('定点反击分首领汇总，零锁定和未知分开，每次锁定只有一个首次结果',t=>{
   const build='2026-12-16.5',name='落锤吊机';
   const zero=require('../tools/playtest-counts.js').newLockCounts();

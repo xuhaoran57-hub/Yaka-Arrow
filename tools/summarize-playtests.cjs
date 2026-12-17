@@ -1,7 +1,7 @@
 // Usage: node tools/summarize-playtests.cjs [--as-of now|ISO8601] <JSON files or directories>
 const fs=require('node:fs');
 const path=require('node:path');
-const {lockBossNames,newLockCounts,validLockCounts,validRefitBonus}=require('./playtest-counts.js');
+const {lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCoreCounts}=require('./playtest-counts.js');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
 const finaleNames={twins:'双弦扫荡',fork:'星群分裂',relay:'星印连锁',trace:'回声复奏',counter:'截频震荡',rhythm:'重奏蓄能',silent:'静海贯星'};
 const refitNames=['连跳分裂','标记连爆','回程留痕','打断反击','双生交汇','连贯接箭'];
@@ -324,10 +324,39 @@ function summarize(samples,activity){
     '观察截止 · '+[...players.values()].filter(p=>p.activity.observed.extended).length+' 人按收集截止时间延长观察，其余截至本机导出',
     '抵达外环首领前见过传说 '+rate(gold,bossArrivals),
     '双频可选时选取 '+rate(dualPicked,dualAvailable)+' · 威胁可避开时进入 '+rate(threatTaken,threatOffered),
-    ...actionReport(launched),...refitReport(launched),...growthReport(launched),...lockReport(launched),
+    ...actionReport(launched),...refitReport(launched),...growthReport(launched),...lockReport(launched),...innerReport(launched),
     ...betaReport(players),...doorReport(players)].join('\n');
 }
 
+function innerReport(orderedRuns){
+  const rows=new Map();
+  let offered=0,taken=0;
+  for(const runs of orderedRuns)for(const run of runs){
+    if(!(run.bossRulesVersion>=21))continue;
+    for(const door of run.doors??[]){
+      if(door.chosen!==null && door.options.some(o=>o.overload)){
+        offered++;if(door.options[door.chosen].overload)taken++;
+      }
+      const c=door.battle?.core;
+      if(!c)continue;
+      const key=(c.extra?'超载精英':c.affix?'精英':'普通')+' · '+c.plan;
+      const s=rows.get(key)??{n:0,clean:0,won:0,active:0,side:0,links:0,broken:0,casts:0,cuts:0,fired:0,first:0,specials:0,durations:[]};
+      s.n++;s.clean+=Number(!door.battle.hurt);s.won+=Number(door.battle.won);
+      if(door.battle.won)s.durations.push(door.battle.seconds);
+      s.active+=Number(c.fired>0);s.side+=Number(c.sideFired>0);s.first+=c.first??0;
+      for(const k of ['casts','cuts','fired','links','broken','specials'])s[k]+=c[k];
+      rows.set(key,s);
+    }
+  }
+  const lines=offered?['内核超载精英 · 有选择时进入 '+rate(taken,offered)]:[];
+  for(const [key,s] of rows)lines.push('内核 · '+key+' · '+s.n+' 战 · 获胜 '+rate(s.won,s.n)+
+    ' · 无伤 '+rate(s.clean,s.n)+' · 敌方成功出招 '+rate(s.active,s.n)+' · 援军出招 '+rate(s.side,s.n)+
+    ' · 蓄力 '+s.casts+' 次 · 出招 '+s.fired+' 次 · 特殊出招 '+s.specials+' 次 · 打断 '+s.cuts+' 次'+
+    (s.won?' · 胜局中位 '+median(s.durations)+' 秒':'')+
+    (s.active?' · 首次出招平均 '+(s.first/s.active).toFixed(2)+' 秒':'')+
+    (s.links?' · 解除连线 '+rate(s.broken,s.links):''));
+  return lines;
+}
 function lockReport(orderedRuns){
   const bosses=new Map();
   for(const runs of orderedRuns)for(const run of runs){
@@ -698,6 +727,9 @@ function parseSample(s){
     (d.reserved===undefined || d.reserved===true) && (d.hold===undefined || ['兑现','失效'].includes(d.hold)) &&
     (d.battle?.fatal===undefined || name(d.battle.fatal)) && (d.battle?.phase===undefined || [1,2,3].includes(d.battle.phase)) &&
     (d.battle?.refitUses===undefined || count(d.battle.refitUses)) &&
+    d.options.every(o=>o.overload===undefined || (run.bossRulesVersion>=21 && d.sector==='内核' && o.kind==='精英' && o.overload===true)) &&
+    (d.battle?.core===undefined || (run.bossRulesVersion>=21 && d.sector==='内核' &&
+      validCoreCounts(d.battle.core,d.battle.seconds) && !!d.battle.core.extra===!!d.options[d.chosen]?.overload)) &&
     (d.battle?.refitStats===undefined || validRefitStats(d.battle,run)) &&
     (d.refitStages===undefined || (run.bossRulesVersion>=13 && d.chosen!==null && Array.isArray(d.refitStages) &&
       d.refitStages.length>0 && d.refitStages.length<=3 && d.refitStages.every(s=>['install','boost','awake'].includes(s)))) &&

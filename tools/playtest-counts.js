@@ -21,4 +21,16 @@ function validRefitBonus(row,seconds,available=1e9){
     (row.damage===0 || row.hits>0) && (seconds===undefined?row.first===undefined:
       row.damage>0?Number.isFinite(row.first) && row.first>=0 && row.first<=seconds:row.first===null);
 }
-if(typeof module!=='undefined' && module.exports)module.exports={lockBossNames,newLockCounts,validLockCounts,validRefitBonus};
+// Count executed attack actions, not individual pellets or hits.
+function validCoreCounts(row,seconds){
+  if(!row || !['常规','追猎','火力协同','蓄能护卫'].includes(row.plan))return false;
+  const affixes=['加固','迅捷','召集','共鸣','静默'];
+  if(row.affix!==null && !affixes.includes(row.affix))return false;
+  if(row.extra!==null && (!row.affix || !affixes.includes(row.extra) || row.extra===row.affix))return false;
+  if(!['casts','fired','cuts','sideFired','links','broken','specials'].every(k=>
+    Number.isSafeInteger(row[k]) && row[k]>=0 && row[k]<=1e6))return false;
+  return row.fired+row.cuts<=row.casts && row.sideFired<=row.fired && row.specials<=row.fired &&
+    row.broken<=row.links && row.links<=2 &&
+    (row.fired===0?row.first===null:Number.isFinite(row.first) && row.first>=0 && row.first<=seconds+.005001);
+}
+if(typeof module!=='undefined' && module.exports)module.exports={lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCoreCounts};

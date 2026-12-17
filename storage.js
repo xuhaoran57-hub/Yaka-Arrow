@@ -436,6 +436,7 @@ function validVoyage(data) {
       !between(echo.index,1,echo.path.length-1) || !positive(echo.start) || echo.start>data.time+mirrorWarningTime+1e-8 ||
       typeof echo.hit!=='boolean' || segmentDistance(echo,echo.path[echo.index-1],echo.path[echo.index])>1e-7)return false;
   }
+  if(!validInnerBattle(data,node))return false;
   const tethered=b.enemies.filter(e=>e.type===tetherType);
   const wings=b.enemies.filter(e=>e.silenceWing);
   if(wings.length>b.wave)return false;

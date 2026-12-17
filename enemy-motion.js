@@ -247,18 +247,21 @@ function drawHullWear(e,pose,size,now){
 }
 function drawEliteMotion(e,pose,now){
   const {x,y}=e,r=Math.min(.80,enemySize(e)*.30);
-  if(e.elite==='加固'){
+  if(e.elite==='加固' || e.extraAffix==='加固'){
     const breakAge=now-(e.shieldFlash-.23);
     if(!e.ward && !(breakAge>=0 && breakAge<.23))return;
-    const fall=e.ward?0:breakAge/.23;
+    const fall=e.ward || quietEnemyMotion.matches?0:breakAge/.23;
     for(const side of [-1,1]){
-      const edge=x+side*(r+.20*fall);
-      pixelLine(edge-side*.12,y-.17+.35*fall,edge,y+.06+.35*fall,'#e5bb80',3);
+      const edge=x+side*(r+.29*fall),cy=y+.38*fall;
+      pixelLine(edge-side*.14,cy-.26,edge,cy-.13,'#fff1bd',3);
+      pixelLine(edge,cy-.13,edge,cy+.14,'#ffc468',4);
+      pixelLine(edge,cy+.14,edge-side*.14,cy+.26,'#dd904a',3);
+      if(fall && preferences.effects===2)mirrorGem(edge+side*fall*.2,cy-.38,.105*(1-fall),'#ffe99e');
     }
-  }else if(e.elite==='召集' && (roomVersion || e.adds<6 || e.summonAt-now>7.6)){
+  }else if((e.elite==='召集' || e.extraAffix==='召集') && (roomVersion || e.adds<6 || e.summonAt-now>7.6)){
     const left=e.summonAt-now,last=e.summonAt-8;
     const call=(left>=0?clampUnit(1-left/.8):0)+(last>e.spawn?motionPulse(now-last,.32):0);
-    for(const side of [-1,1])pixelLine(x+side*r*.42,y-r*.6,x+side*(r*.6+.18*call),y-r-.21*call,'#f5c47d',3);
+    for(const side of [-1,1])pixelLine(x+side*r*.42,y-r*.6,x+side*(r*.6+.18*call),y-r-.21*call,'#ffaad8',3);
   }else if(e.elite==='共鸣' && pose.death){
     for(const side of [-1,1])mirrorGem(x+side*(r+.30*pose.death),y-r*.65,.12,'#8ee7ff');
   }else if(e.elite==='静默'){

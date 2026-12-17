@@ -61,7 +61,7 @@ function deckBlocks(shot){
 }
 function drawDeckCover(){
   const {zone,color,panels}=deckPlan,wait=coverWait();
-  const lit=wait===0,edge=lit?color:'#91a2ba';
+  const lit=wait===0,closing=gateClosing(),edge=closing?'#ffe599':lit?color:'#91a2ba';
   ctx.save();
   ctx.fillStyle=color+(lit?'2b':'0b');ctx.lineWidth=1/pixelsPerUnit;
   ctx.strokeStyle=edge+(lit?'ad':'69');
@@ -70,6 +70,11 @@ function drawDeckCover(){
     const {x,y}=coverCenter(t);
     ctx.beginPath();ctx.arc(x,y,coverRadius,0,Math.PI*2);ctx.fill();ctx.stroke();
     dial(x,y,coverRadius-.14,edge);
+    const dest=coverCenter(t+.8);
+    if(Math.abs(dest.x-x)>.25){
+      const dir=Math.sign(dest.x-x),tip=x+dir*(coverRadius+.19);
+      for(const side of [-1,1])line(tip-dir*.16,y+side*.17,tip,y,edge,.06);
+    }
   }else{
     for(const {x,y,w,h} of panels){
       ctx.fillRect(x,y,w,h);ctx.strokeRect(x,y,w,h);
@@ -81,7 +86,7 @@ function drawDeckCover(){
           line(u,y+.11,u+side*.32,y+.11,edge,.07);
           line(u,y+h-.11,u+side*.32,y+h-.11,edge,.07);
         }else if(zone===1){
-          const gap=lit?.02:.28;
+          const gap=closing?(animateSignals()?.02+.26*(t%5-2.3)/.7:.17):lit?.02:.28;
           for(const k of [-1,1])line(u,y+h*(.5+k*gap),u,y+h*(.5+k*.39),edge,.074);
         }else for(let v=y+.18;v<y+h-.28;v+=.53)line(u,v+.24,u+side*.16,v,edge,.05);
       }
@@ -89,9 +94,9 @@ function drawDeckCover(){
     }
   }
   ctx.setLineDash([]);
-  if(insideCover(p)){
-    if(lit)dial(p.x,p.y,.54,color);
-    else caption('护 '+Math.ceil(wait),p.x,Math.min(9.65,p.y+.62),.23,'#d0dfeb');
-  }
+  if(lit && insideCover(p))dial(p.x,p.y,.54,edge);
   ctx.restore();
+}
+function gateClosing(){
+  return deckPlan.zone===1 && coverWait()===0 && t%5>=2.3;
 }

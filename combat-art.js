@@ -96,16 +96,16 @@ const eliteCrests={
   迅捷:['#8ff6da','10100','01010','00101','01010','10100'],
   召集:['#fba9d7','10101','11111','00100','01110','10101'],
   共鸣:['#a4ddff','00100','01110','11011','01110','00100'],
-  静默:['#c8b0ff','10001','01010','00100','01010','10001']
+  静默:['#dab3ff','0110000','1001010','1001001','0110110','1001001','0101001','0000110']
 };
-function drawEliteCrest(e,r,age=0){
-  const crest=eliteCrests[e.elite];
+function drawEliteCrest(e,r,age=0,second=false){
+  const crest=eliteCrests[second?e.extraAffix:e.elite];
   if(!crest || age<0 || age>.34)return;
   const [ink,...rows]=crest,dying=e.hp<=0;
   const u=dying?age/.34:0;
   const reach=r+.055+(reducedMotion.matches || !preferences.effects?0:u*.58);
   ctx.save();ctx.globalAlpha=1-u;
-  for(const sign of [-1,1]){
+  for(const sign of e.extraAffix?[second?-1:1]:[-1,1]){
     const x=e.x+sign*reach;
     for(const v of [-1,1]){
       const y=e.y+v*reach*.64;
@@ -114,13 +114,15 @@ function drawEliteCrest(e,r,age=0){
       if(dying && preferences.effects===2 && !reducedMotion.matches)mirrorGem(x,y,.13*(1-u),ink);
     }
   }
-  const unit=Math.max(.049,1.5/arcadeView.cssUnit);
-  ctx.fillStyle='#231831';ctx.fillRect(e.x+reach*.69-unit*3.5,e.y-reach-unit*3.5,7*unit,7*unit);
+  const size=rows.length,unit=Math.max(.29,13/arcadeView.cssUnit)/size,half=size/2;
+  const cx=Math.max(.35,Math.min(15.65,e.x+reach*(second?-.83:.83))),cy=Math.max(.35,e.y-reach*.78);
+  ctx.fillStyle='#231831';ctx.fillRect(cx-unit*(half+1),cy-unit*(half+1),(size+2)*unit,(size+2)*unit);
   ctx.fillStyle=ink;
   rows.forEach((row,j)=>{
-    for(let i=0;i<5;i++)if(row[i]==='1')ctx.fillRect(e.x+reach*.69+(i-2.5)*unit,e.y-reach+(j-2.5)*unit,unit,unit);
+    for(let i=0;i<size;i++)if(row[i]==='1')ctx.fillRect(cx+(i-half)*unit,cy+(j-half)*unit,unit,unit);
   });
   ctx.restore();
+  if(!second && e.extraAffix)drawEliteCrest(e,r,age,true);
 }
 function drawFinalStrike(enemy,u){
   if(reducedMotion.matches || preferences.effects===0 || u<0 || u>=.86)return;

@@ -216,8 +216,10 @@ function runRoomTemplateRegressions(){
     check(!waveReserve.length && es.filter(e=>!e.relayPost).length===5 && !!m.recallWindows,'上一批航次保留原编队及逐舱采样');
   }
   for(const [affix,sample] of elites){
-    board(sample);t=1;
+    const node=board(sample);t=1;
     const source=es.find(e=>e.elite===affix);check(source,'精英和门牌一致');
+    check(elitePreview(node,seed,sector,bossRulesVersion)===affixTitle(affix,source.extraAffix)+labels[source.type] &&
+      source.extraAffix===node.overload,'精英门牌准确预告载体 '+affix);
     source.x=8;source.y=4;
     if(affix==='加固'){
       const hp=source.hp;loseEnemyHealth(source,3);
@@ -247,11 +249,170 @@ function runRoomTemplateRegressions(){
       check(inSilenceField({x:9.5,y:4}) && !inSilenceField({x:9.51,y:4}),'移动圈半径 1.5 格');
       input(' ',true);check(a.goal===source,'圈内可以首发');
       Object.assign(a,{x:8,y:4,last:source});check(!next(a),'圈内停跳');
+      seekNextTarget(a);
+      check(a.state==='wait' && fx.some(f=>f.kind==='chainStop'),'有可跳目标才提示断链');
+      t=source.spawn+3.6;stepArrow(a,simulationStep,null);
+      check(a.goal===target && a.state==='out','断链暂停时原箭继续跳');
       const prior=source.x;p.x=3;p.y=4;t=4;enemyStep(source,.2);
       check(source.x<prior && !inSilenceField({x:9.5,y:4}),'断链圈跟随实体移动');
       input(' ',false);check(a.state==='back','圈内可以主动收箭');
       loseEnemyHealth(source,1000);check(!inSilenceField(source),'死亡后立即解除静默');
     }
+  }
+  // Reproduce the heavy berth where the assembly platform used to own the meter.
+  const berth={seed:3690823002,sector:1,id:2};
+  for(const rules of [19,20]){
+    const node=board(berth,undefined,rules);
+    let carrier=es.find(e=>e.elite==='静默');
+    const plaque=exitSpec(node,false);
+    check(carrier && carrier.type===4 && plaque.hint.includes('断链盾甲机') && plaque.status.includes('断链盾甲机'),'重装泊位门牌');
+    t=1;updateBattleHud();
+    check(instruments['target-name'].textContent==='断链盾甲机','断链盾甲机优先于蜂群装配台');
+    for(const [age,state] of [[-.1,'incoming'],[0,'active'],[3.59,'active'],[3.6,'open'],[4.19,'open'],[4.2,'warning'],[4.99,'warning'],[5,'active'],[18.6,'open']]){
+      t=carrier.spawn+age;
+      const expected=rules===19 && age>=0?'active':state;
+      check(chainFieldState(carrier)===expected && inSilenceField(carrier)===(expected==='active'),'断链实判与提示同步 '+rules+' / '+age);
+    }
+    t=carrier.spawn+4.35;checkpoint();carrier=es.find(e=>e.elite==='静默');
+    check(chainFieldState(carrier)===(rules===20?'warning':'active'),'断链周期读档保留');
+    updateBattleHud();check(instruments['target-name'].textContent.includes(rules===20?'即将断链':'断链盾甲机'),'顶部预警不依赖场内标签空间');
+    showPause();instruments.panel.querySelector('[aria-controls="battle-guide"]').click();
+    const guide=document.getElementById('battle-guide');
+    check(guide.textContent.includes('断链 · 盾甲机') && guide.textContent.includes(rules===20?'即将断链':'持续生效'),'暂停查看当前载体与实际断链状态');
+    const before=t;instruments.panel.querySelectorAll('button')[1].click();
+    check(phase==='play' && t===before,'情报页恢复不推进战斗时间');
+    const beacon=spawn(beaconType,carrier.x,carrier.y,0,true);
+    check(silenceSource(carrier)===beacon,'重叠时常驻信标优先');
+    beacon.hp=0;check(inSilenceField(carrier)===(rules===19),'击破信标后按剩余移动圈判定');
+  }
+  for(let key=0;key<64;key++){
+    const types=[1,beaconType,2,0],before=formationEliteIndex(types,key,2,1,'静默',19);
+    const after=formationEliteIndex(types,key,2,1,'静默',20);
+    check(types[after]!==beaconType && (types[before]===beaconType || before===after),'仅断链与信标重复时改换载体');
+  }
+  for(const difficulty of [0,16]){
+    board(berth);silenceLevel=difficulty;
+    startEncounter(0,{type:'battle',layer:3,threat:'静默场'});
+    const center=centralSilence();
+    t=3.6;check(inSilenceField(center)===(difficulty===16),'静默 16 以上中央场常驻');
+    t=4.2;check(chainFieldState(center)===(difficulty===16?'active':'warning'),'中央场预警');
+    t=5;check(inSilenceField(center),'中央场重新开启');
+  }
+  board(berth);
+  encounter={type:'challenge',rule:'限时'};t=40;
+  check(battleObjective()==='限时挑战 5 秒','挑战时限 45 秒');
+  encounter={type:'battle',threat:'限时'};
+  check(battleObjective()==='限时升档 20 秒','升档时限 60 秒');
+  encounter={type:'challenge',rule:'无伤'};m.hurt=1;
+  check(battleObjective()==='无伤挑战失败','无伤受击反馈');
+  // Replay real doors so predictions, battle data, saves and rewards use the same versioned chart.
+  const inner=(seed,id,rules=currentBossRules)=>board({seed,sector:2,id},undefined,rules);
+  {
+    const pairs=new Set();
+    for(let i=0;i<160;i++){
+      const key=Math.imul(i,0x9e3779b1)>>>0;
+      for(const silence of [0,14]){
+        const map=generateChart(key,2,2,2,1,silence,drawBossRoster(key),21);
+        const old=generateChart(key,2,2,2,1,silence,drawBossRoster(key),20);
+        const extra=map.nodes.filter(x=>x.overload);
+        check(extra.length<=1 && !old.nodes.some(x=>x.overload),'超载每区最多一次，旧航图不变');
+        for(const x of extra){
+          pairs.add(x.affix+x.overload);
+          check(!x.scrambled && x.type==='elite' && x.affix!==x.overload && x.parents.every(id=>
+            map.nodes[id].exits.some(out=>{
+              const d=map.nodes[out];
+              return d.type==='battle' && !d.scrambled && !threatFor(d,key,2,1);
+            })),'超载精英的每个入口都能绕行');
+          delete x.overload;
+        }
+        check(JSON.stringify(map)===JSON.stringify(old),'超载不改变种子、敌人和路径');
+      }
+    }
+    check(['静默召集','加固共鸣','迅捷共鸣','迅捷召集'].every(x=>pairs.has(x)),'四种计划组合可遇');
+  }
+  {
+    inner(2175734977,2,20);
+    const old=es.find(e=>e.elite);
+    check(!old.charge && !old.extraAffix && !m.core && old.hp===21,'规则 20 保持旧开场与体力');
+    checkpoint();
+    const node=inner(2175734977,2),door=exitSpec(node,false);
+    let cannon=es.find(e=>e.elite);
+    check(door.badge==='超载精英' && door.status.includes('断链＋召集脉冲炮台') &&
+      cannon.extraAffix==='召集' && cannon.elite==='静默' && cannon.hp===24 && cannon.charge,'超载预览、双词缀与精英体力');
+    near(cannon.summonAt,cannon.spawn+8,'副词缀召集计时');
+    near(cannon.until,2,'入场预警 1.2 秒');
+    t=1.75;
+    const slot=checkpoint(),bad=JSON.parse(slot.raw);
+    bad.battle.enemies.find(e=>e.elite).extraAffix='共鸣';
+    check(!validVoyage(bad),'拒绝替换副词缀');
+    cannon=es.find(e=>e.elite);
+    check(inSilenceField(cannon) && m.core.casts===1,'双词缀续档不重开蓄力');
+    t=2;enemyStep(cannon,simulationStep);
+    check(shots.length===1 && m.core.fired===1 && m.core.first===2 && !cannon.charge,'普通静默单发并记录有效出招');
+    checkpoint();
+    const elite=es.find(e=>e.elite);
+    loseEnemyHealth(elite,1000);tick(simulationStep);
+    check(!inSilenceField({x:elite.x-1.5*(mirror?-1:1),y:elite.y}),'击破解除精英移动圈');
+    for(const e of es)e.hp=0;
+    tick(simulationStep);
+    const hunter=es.find(e=>e.sideWing && e.type===3);
+    check(hunter && waveReserve.length===0,'侧翼增援已部署');
+    t=hunter.next;enemyStep(hunter,simulationStep);
+    const x=hunter.huntPoint.x,angle=hunter.angle;
+    checkpoint();
+    const restored=es.find(e=>e.huntPoint);p.x=2;
+    enemyStep(restored,simulationStep);near(restored.angle,angle,'追猎锁定后不追着玩家转向');
+    near(restored.huntPoint.x,x,'追猎标记读档保留');
+    t=restored.until;enemyStep(restored,simulationStep);
+    check(restored.dash>t && !restored.huntPoint && m.core.sideFired===1,'侧翼有效冲刺计一次');
+    const echoes=runEchoes;
+    for(const e of es)e.hp=0;
+    tick(simulationStep);
+    check(phase==='end' && runEchoes-echoes===25 && pendingReward.kind==='module','超载只额外给 15 残响');
+    if(trialMode==='random'){
+      const row=randomTrialSample().runs.find(r=>r.id===voyageId).doors.at(-1);
+      check(row.options[row.chosen].overload && row.battle.core.extra==='召集' &&
+        row.battle.core.sideFired===1 && row.battle.core.fired===2,'真实试玩导出内核战斗明细');
+    }
+    inner(0,1);silenceLevel=8;t=2;enemyStep(es.find(e=>e.elite),simulationStep);
+    check(shots.length===3 && m.core.fired===1,'高静默首发扇射按一次攻击统计');
+  }
+  {
+    inner(0,3);
+    const hive=es.find(e=>e.type===hiveType),points=hatchPositions(hive);
+    t=1;const count=es.length;loseEnemyHealth(hive,1000);
+    check(es.length===count+3 && points.every((point,i)=>dist(point,es[count+i])<1e-8 &&
+      es[count+i].spawn>t) && points[1].x-points[0].x>4,'蜂巢预告与延迟包抄落点一致');
+    const guns=es.filter(e=>e.type===2);
+    t=2.4;for(const e of guns)enemyStep(e,simulationStep);
+    check(guns.every(e=>innerShotOffsets(e)?.length===2),'双炮首轮交叉预告');
+    const bad=JSON.parse(checkpoint().raw);bad.battle.metrics.coreLink[1]=999;
+    check(!validVoyage(bad),'阻止错配连线');
+    t=3.5;for(const e of es.filter(e=>e.type===2))enemyStep(e,simulationStep);
+    check(shots.length===4 && m.core.fired===2 && !m.coreLink,'双炮在首轮交叉后恢复普通攻击');
+    inner(0,3);t=2.4;
+    const [a1,a2]=es.filter(e=>e.type===2);
+    for(const e of [a1,a2])enemyStep(e,simulationStep);
+    interruptCharge(a1,false);t=3.5;enemyStep(a2,simulationStep);
+    check(!m.coreLink && m.core.cuts===1 && m.core.broken===1 && shots.length===1,'截频拆掉交叉火力');
+    inner(2654435761,11);t=2.4;
+    const [gun,beacon]=m.coreLink.map(i=>es[i]);
+    enemyStep(gun,simulationStep);check(innerShotOffsets(gun).length===3 && beacon.type===beaconType,'信标给炮台供能');
+    loseEnemyHealth(beacon,1000);t=3.5;enemyStep(gun,simulationStep);
+    check(shots.length===1 && m.core.broken===1 && !m.coreLink,'拆信标取消扇射，保留单发');
+    inner(2654435761,4);t=1.6;
+    const [guarded,source]=m.coreLink;
+    check(es[guarded].type===1 && es[guarded].action==='蓄能' && canInterrupt(es[guarded]),'无炮精英蓄能可截频');
+    checkpoint();loseEnemyHealth(es[source],1000);
+    check(!es[guarded].charge && !m.coreLink && m.core.broken===1,'拆供能者取消额外攻击');
+    checkpoint();
+    inner(2654435761,4);t=2.81;enemyStep(es[guarded],simulationStep);
+    check(shots.length===3 && !es[guarded].charge && !m.coreLink,'护卫只强化一轮，精英恢复原行为');
+    checkpoint();
+    inner(147926525,1);t=1;
+    const armor=es.find(e=>e.elite);check(armor.ward && armor.extraAffix==='加固','副词缀加固生效');
+    loseEnemyHealth(armor,30);check(armor.hp===armor.maxHp && !armor.ward,'副词缀仅挡首击');
+    loseEnemyHealth(armor,1000);check(es.some(e=>e.resonanceShield===2),'破甲后主词缀遗盾仍正常生效');
   }
   function terrainCase(index){return samples[0].get('0,'+index);}
   function fixture(sample,type='标准'){
@@ -316,5 +477,5 @@ function runRoomTemplateRegressions(){
   localStorage.setItem(voyageKey,JSON.stringify(legacy));roomVersion=1;
   const slot=readVoyage();check(slot.state==='ready' && restoreVoyage(slot),'读取没有布局版本的旧存档');
   check(roomVersion===0 && n===oldRoom && n<templateRoomStart && !roomTerrain.length && !voyageChart(1).nodes.some(node=>node.formation!==undefined),'旧舱与后续星区继续沿用原布局');
-  return '216 种编队与地形组合全部经舱门入场、续档和结算。五个精英词缀、救援与伏击、两种镜像下五种箭的弹射，以及中继、传送带与失压口的机制检查通过。';
+  return '216 种编队与地形组合全部经舱门入场、续档和结算。精英词缀、断链周期、超载分岔、内核协同、救援与伏击、双向弹射、中继、传送带和失压口均通过。';
 }

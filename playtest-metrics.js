@@ -1,7 +1,7 @@
 // The journal export and optional same-origin upload share the same local records.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-17.1';
+const trialBuild='2026-12-17.3';
 const trialSchema='2026-12-16.5';
 const trialBonusBuild='2026-12-16.5';
 const trialImpactBuild='2026-12-15.3';
@@ -211,6 +211,7 @@ function storeTrialRun(won){
     const bossDoor=options.some(o=>o.key===chosen && o.kind==='boss');
     const room=(bossDoor && (door.room || battle?.bossMechanic?.name)) || windows?.room || door.room;
     return {sector:sectorPlans[sector].name,layer,hp,entryCrystals:crystals,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat,
+        ...(o.overload?{overload:true}:{}),
         ...(o.special?{special:o.special}:{})})),
       ...(door.reserved && after?{reserved:true}:{}),...(door.hold?{hold:door.hold}:{}),
       chosen:chosen===null?null:options.findIndex(o=>o.key===chosen),
@@ -225,6 +226,7 @@ function storeTrialRun(won){
       battle:battle && {won:battle.won,hurt:battle.hurt,seconds:battle.seconds,reward:battle.reward,
         phase:battle.phase,fatal:battle.fatal,refitUses:battle.refitUses,refitStats:battle.refitStats,
         ...(battle.finalHits?{finalHits:battle.finalHits}:{}),
+        ...(battle.core?{core:battle.core}:{}),
         ...(battle.bossMechanic?{bossMechanic:battle.bossMechanic}:{})},
       ...(windows?{recallWindows:windows}:{}),
       after:after && {hp:after.hp,crystals:after.crystals-crystals,echoes:after.echoes-echoes,

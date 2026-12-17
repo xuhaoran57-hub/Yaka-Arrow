@@ -28,7 +28,7 @@ function client({hints=true,twins=false,type='battle',build,url}={}){
     releaseReplayCue:noop,answerBossBeat:noop,sound:{play:noop},recordReplayCue:noop,dial:noop,enemySize:()=>1,caption:noop,
     damage:(enemy,n)=>{enemy.hp-=n;},roundDamage:n=>n,detonateMark:noop,
     earnAchievement:noop,discover:()=>false,fx:[],build});
-  for(const file of ['tools/playtest-counts','playtest','trial-transfer','playtest-metrics','arrow-flight','mirror-wall','flight-feedback','ultimates','refits','refit-growth']){
+  for(const file of ['tools/playtest-counts','playtest','trial-transfer','playtest-metrics','arrow-flight','mirror-wall','flight-feedback','ultimates','refits','refit-growth','inner-combat']){
     vm.runInContext(source(file),e,{filename:file+'.js'});
   }
   vm.runInContext([

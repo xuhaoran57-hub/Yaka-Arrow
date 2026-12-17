@@ -39,6 +39,7 @@ function validTrialDoor(row){
     count(row.layer) && count(row.hp) && count(row.crystals) && count(row.echoes) && build(row.build) && Array.isArray(row.options) &&
     row.options.length>=1 && row.options.length<=3 && row.options.every(o=>o && key(o.key) && Object.hasOwn(nodeKinds,o.kind) &&
       (o.band===null || (count(o.band) && o.band<bands.length)) && (o.affix===null || eliteAffixes.includes(o.affix)) &&
+      (o.overload===undefined || (o.kind==='elite' && o.affix!==o.overload && eliteAffixes.includes(o.overload))) &&
       (o.rule===null || challengeRules.includes(o.rule)) && (o.special===undefined || (typeof o.special==='string' && o.special.length<=32)) &&
       typeof o.label==='string' && (o.threat===null || Object.hasOwn(doorThreats,o.threat))) &&
     (row.chosen===null || row.options.some(o=>o.key===row.chosen)) &&
@@ -50,6 +51,7 @@ function validTrialDoor(row){
     (row.battle?.fatal===undefined || (typeof row.battle.fatal==='string' && row.battle.fatal.length<=80)) &&
     (row.battle?.refitUses===undefined || count(row.battle.refitUses)) &&
     (row.battle?.refitStats===undefined || validRefitStats(row.battle)) &&
+    (row.battle?.core===undefined || (row.sector===2 && validCoreCounts(row.battle.core,row.battle.seconds))) &&
     (row.refitStages===undefined || (row.chosen!==null && Array.isArray(row.refitStages) &&
       row.refitStages.length>0 && new Set(row.refitStages).size===row.refitStages.length &&
       row.refitStages.every(stage=>['install','boost','awake'].includes(stage)))) &&
@@ -106,6 +108,7 @@ function recordTrialDoors(specs){
   const options=specs.map(s=>{
     const target=Number.isInteger(s.key) && s.kind!=='noise'?chart.nodes[s.key]:null;
     return {key:s.key,kind:s.kind,band:s.band??null,affix:target?.affix??null,rule:target?.rule??null,
+      ...(target?.overload?{overload:target.overload}:{}),
       ...(target?.title?{special:target.title}:{}),
       threat:s.threat??null,label:[s.badge,s.title,s.status].filter(Boolean).join(' · ')};
   });
@@ -197,6 +200,7 @@ function recordTrialBattle(won,reward){
   const row=trialArrival();
   if(!row)return;
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
+  if(m.core)row.battle.core={...m.core};
   if(!won && m.fatalHit)row.battle.fatal=m.fatalHit;
   if(boss?.phase)row.battle.phase=boss.phase;
   if(rewardHistory.refit){

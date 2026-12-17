@@ -27,15 +27,21 @@ function plateContact(from,to){
 }
 function drawRoomTerrain(){
   ctx.save();
+  const motion=animateSignals();
   for(const tile of roomTerrain){
     const {x,y,dir}=tile;
     if(tile.kind==='belt'){
       const left=x-tile.width/2,right=x+tile.width/2,top=y-tile.height/2,bottom=y+tile.height/2;
       ctx.fillStyle='#2e97a13b';ctx.fillRect(left,top,tile.width,tile.height);
       line(left,top,right,top,'#76dbd9a6');line(left,bottom,right,bottom,'#76dbd9a6');
-      for(let u=left+.35+((dir*t*1.45%1+1)%1);u<right-.35;u+=1){
+      const offset=motion?(dir*t*1.45%1+1)%1:.45;
+      for(let u=left+.35+offset;u<right-.35;u+=1){
         line(u-dir*.15,y-.18,u+dir*.1,y,'#a6ebe0a8',.055);
         line(u+dir*.1,y,u-dir*.15,y+.18,'#a6ebe0a8',.055);
+      }
+      for(const d of [.16,.38]){
+        const tip=(dir>0?right:left)-dir*d;
+        for(const sign of [-1,1])line(tip,y,tip-dir*.15,y+sign*.22,'#bbfff1',.068);
       }
     }else if(tile.kind==='plate'){
       ctx.beginPath();ctx.arc(x,y,plateRadius,0,2*Math.PI);ctx.fillStyle='#533b24';ctx.fill();ctx.strokeStyle='#ffc471';ctx.lineWidth=.065;ctx.stroke();
@@ -50,8 +56,11 @@ function drawRoomTerrain(){
         const row=2+j;
         line(edge-dir*.17,row-.22,edge+dir*.12,row,color,.08);
         line(edge+dir*.12,row,edge-dir*.17,row+.22,color,.08);
-        if(active){
-          const length=.5+(t*2+j*.37)%1.2;
+        if(warning){
+          const tip=edge-dir*(.53+(motion?(3-phase)*1.2:0));
+          for(const sign of [-1,1])line(tip,row,tip-dir*.22,row+sign*.18,color,.055);
+        }else if(active){
+          const length=motion?.5+(t*2+j*.37)%1.2:1.2;
           line(edge-dir*length,row,edge-dir*.32,row,'#dba6efa6',.045);
         }
       }

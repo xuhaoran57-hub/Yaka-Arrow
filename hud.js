@@ -327,9 +327,13 @@ function updateBattleHud() {
     terrainChip.title=(terrain?terrain[0]+' · '+terrain[1]:'')+(cover?cover.name+' · '+cover.hint:'');
     terrainChip.setAttribute('aria-label',terrainChip.title);
   }
-  threatChip.hidden=!(threat || sparring?.rush) || phase!=='play';
+  const challenge=!training && !doorway && encounter?.type==='challenge';
+  threatChip.hidden=!(threat || challenge || sparring?.rush) || phase!=='play';
   if(!threatChip.hidden){
-    const label=sparring?.rush?rushHud():threat==='限时'?'限时 · '+(t>threatTime?'已超时':Math.ceil(threatTime-t)+' 秒'):threatLabel(threat);
+    const label=sparring?.rush?rushHud():battleObjective();
+    const seconds=challenge && encounter.rule==='限时'?challengeTime-t:threat==='限时'?threatTime-t:Infinity;
+    const urgency=seconds<0 || (challenge && encounter.rule==='无伤' && m.hurt)?'lost':seconds<=5?'last':seconds<=10?'soon':'';
+    if(threatChip.dataset.urgency!==urgency)threatChip.dataset.urgency=urgency;
     if(threatChip.textContent!==label)threatChip.textContent=label;
   }
   const max=capacity(), hp=Math.max(0,p.hp), pips=instruments['life-pips'];
@@ -388,10 +392,16 @@ function updateBattleHud() {
   }
   // Bosses, elites and elite variants take over the meter while they stand.
   const chargingFurnace=n===18 && es.find(e=>e.type===7 && e.hp>0 && e.charge);
-  const lead=chargingFurnace || es.find(e=>e.hp>0 && (e.boss || e.elite || (e.type>=6 && e.type<=8))) ||
+  // The two timed furnaces announce a live cast here. The escort keeps its own chip.
+  const lead=chargingFurnace || es.find(e=>e.hp>0 && (e.boss || e.elite)) || es.find(e=>e.hp>0 && e.type>=6 && e.type<=8) ||
     es.find(e=>e.hp>0 && e.spawn<=t && (e.type===beaconType || e.type===hiveType || e.type===catcherType || e.type===jammerType || e.type===tetherType || e.type===reflectorType || e.type===mirrorMachineType));
-  let label=lead?(lead.elite?displayAffix(lead.elite)+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+battleWaveCount(n,encounter?.formation,currentNode());
-  if(n===18 && lead?.type===7)label=(lead.x<8?'左炉':'右炉')+(lead.charge?' · '+lead.action:'装配台');
+  let label=lead?(lead.elite?affixTitle(lead.elite,lead.extraAffix)+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+battleWaveCount(n,encounter?.formation,currentNode());
+  if(lead?.elite==='静默'){
+    const state=chainFieldState(lead);
+    if(state==='warning' || state==='incoming')label=labels[lead.type]+' · 即将断链';
+    if(state==='open')label=labels[lead.type]+' · 断链暂停';
+  }
+  if(n===18 && lead?.type===7 && !lead.elite)label=(lead.x<8?'左炉':'右炉')+(lead.charge?' · '+lead.action:'装配台');
   if(lead?.type===mirrorMachineType && lead.replay)label+=t<lead.replay.start?' · 即将重放':' · 重放中';
   const value=lead?Math.max(0,lead.hp):es.reduce((count,e)=>count+Number(e.hp>0 && !e.relayPost),waiting);
   const total=lead?lead.maxHp:es.reduce((count,e)=>count+Number(!e.relayPost),waiting);
@@ -399,6 +409,7 @@ function updateBattleHud() {
   updateTargetMeter(label,value,total,Boolean(lead),lead?label+'体力':'本舱敌机存量（含待援）');
 }
 function updateTargetMeter(label,value,total,elite,description) {
+  updateHullMeter();
   pixelLabel('target-name',label);
   const meter=instruments['target-meter'], mode=String(Boolean(elite));
   const state=label+' '+value+'/'+total;

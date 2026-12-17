@@ -46,9 +46,60 @@ const sectorPlans=[{
 const originalAffixes=['加固','迅捷','召集'];
 const eliteAffixes=[...originalAffixes,'共鸣','静默'];
 // Stored encounter IDs also appear in old runs and exported samples.
-const displayAffix=id=>({共鸣:'护盾',静默:'断链'})[id]??id;
-const threatLabel=id=>id==='静默场'?'断链场':id;
-const eliteTactics={共鸣:'护盾精英被击破时，3 格内的敌人各得 2 点护盾。',静默:'在精英的 1.5 格断链圈外续跳，圈内可直接发箭或收箭。'};
+const displayAffix=id=>({共鸣:'遗盾',静默:'断链'})[id]??id;
+const affixTitle=(primary,extra)=>displayAffix(primary)+(extra?'＋'+displayAffix(extra):'');
+const overloadEchoes=15;
+// Only upgrade an existing optional door. Every approach must offer a visible,
+// ordinary battle without a threat. Keep IDs, edges and all other rolls intact.
+function offerOverload(map,key){
+  const choices=map.nodes.filter(node=>node.type==='elite' && node.layer>=2 && !node.scrambled &&
+    node.parents.length && node.parents.every(id=>map.nodes[id].exits.some(other=>{
+      const door=map.nodes[other];
+      return door.type==='battle' && !door.scrambled && !threatFor(door,key,map.sector,1);
+    })));
+  if(!choices.length)return;
+  const roll=chartRandom(key^0x45e33be1,map.sector,0);
+  const node=choices[Math.floor(roll()*choices.length)];
+  // Only an active unit can benefit from haste. Template summoners can be hives or beacons.
+  node.overload=({加固:'共鸣',共鸣:'加固',迅捷:roll()<.5?'共鸣':'召集',
+    召集:node.room===lockdownRoom?'迅捷':'共鸣',静默:'召集'})[node.affix];
+}
+const threatLabel=id=>id==='静默场'?'断链场':id==='限时'?'限时升档':id;
+const eliteTactics={
+  加固:'装甲抵挡第一次伤害。先破甲，再打重击。',
+  迅捷:'追击或冲刺更快，蓄力攻击间隔更短。提前横移。',
+  召集:'入场后每 8 秒召来两只侦察蜂。倒数结束前击破它。',
+  共鸣:'击破时，3 格内的其他敌人各获 2 点护盾。可先清理周围敌人。',
+  静默:'精英周围 1.5 格内停止续跳，仍能发箭和收箭。'
+};
+function eliteAdvice(id,rules){
+  return (eliteTactics[id]??'')+(id==='静默' && rules>=20?'每 5 秒暂停 1.4 秒，虚线闭合前可续跳。':'');
+}
+// The door and the fight select from the same ordered list without consuming voyage RNG.
+function formationEliteIndex(types,key,area,node,affix,rules){
+  const all=types.map((_,i)=>i);
+  const valid=affix==='迅捷'?all.filter(i=>[0,1,3,4].includes(types[i])):all;
+  const pool=valid.length?valid:all;
+  const roll=chartRandom(key^0xcab7d103,area,node);
+  const pick=pool[Math.floor(roll()*pool.length)];
+  if(rules>=20 && affix==='静默' && types[pick]===beaconType){
+    const other=pool.filter(i=>types[i]!==beaconType);
+    if(other.length)return other[Math.floor(roll()*other.length)];
+  }
+  return pick;
+}
+function elitePreview(node,key,area,rules){
+  if(!node.affix)return '';
+  const cleared=completedRoutes.reduce((sum,trail)=>sum+trail.length,node.layer-1);
+  const slots=planWave(node.room,0,cleared,roomMirrored(key,node.room),false,node.formation).opening;
+  const i=node.formation===undefined?slots.findIndex(s=>s[3]==='elite'):
+    formationEliteIndex(slots.map(s=>s[0]),key,area,node.id,node.affix,rules);
+  return i<0?'':affixTitle(node.affix,node.overload)+labels[slots[i][0]];
+}
+function threatAdvice(id){
+  return id==='静默场' && bossRulesVersion>=20 && silenceLevel<16?
+    '中央 3 格断链，每 5 秒暂停 1.4 秒。虚线闭合前可续跳。':doorThreats[id].hint;
+}
 const eventStories=['失真回波','求救信号','沉默的乘客','截获航标'];
 const challengeRules=['限时','无伤'];
 const challengeTime=45;
@@ -121,6 +172,7 @@ function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence
   // Preserve every existing fork. Give the remaining maps a second roll.
   if(rules>=8 && map.threeWay==null)addThreeWayFork(map,seed^0xb0719);
   if(rules>=11 && sector===0 && !silence)addOpeningBattle(map,seed);
+  if(rules>=21 && sector===2)offerOverload(map,seed);
   return map;
 }
 // Append only after every seeded fork. Old node IDs and all existing paths stay intact.
@@ -498,12 +550,12 @@ function doorDetails(node){
   if(node.title==='隐藏航线')return '隐藏商人 · 免费探路';
   switch(node.type){
     case 'battle':return bands[node.band].name+'倾向';
-    case 'elite':return (node.affix?displayAffix(node.affix)+' · ':'')+'稀有模块 + 晶币';
+    case 'elite':return (node.affix?affixTitle(node.affix,node.overload)+' · ':'')+'稀有模块 + 晶币'+(node.overload?' · 额外残响 +'+overloadEchoes:'');
     case 'boss':return bossTitle(node.room);
     case 'event':return '结果未知';
     case 'shop':return '用晶币购买';
     case 'repair':return '回复或强化';
-    case 'challenge':return (node.rule==='限时'?'限时 '+challengeTime+' 秒':'无伤通过')+(rewardHistory.version===1?' · 传说优先':' · 稀有奖励');
+    case 'challenge':return (node.rule==='限时'?'限时挑战 '+challengeTime+' 秒':'无伤通过')+(rewardHistory.version===1?' · 传说优先':' · 稀有奖励');
     case 'prep':return '首领前最后一站';
   }
   return '';
