@@ -90,7 +90,8 @@ function showLoadout(){
     if(bossRulesVersion>=13){
       const equipped=growthCards(id),rank=refitRank(id),path=refitPath(id);
       const next=moduleOptions(voyagePool(),owned,voyageArrow).filter(card=>growthTip(card)).slice(0,3);
-      const hint=rank===3?path.guide:('再装 '+(rank===2?1:2-rank)+' 件不同的适配模块，'+(rank===2?path.awake:path.core));
+      const remaining=(rank===2?awakeningCost():2)-equipped.length;
+      const hint=rank===3?path.guide:('再装 '+remaining+' 件不同的适配模块，'+(rank===2?path.awake:path.core));
       const summary=growthLabel(id)+(equipped.length?' · '+equipped.map(key=>moduleCatalog[key].name).join('、'):'');
       area.append(reportNode('p','loadout-note',summary+'。'+hint+'。'+(next.length?'本区可找 '+next.map(card=>card.name).join('、')+'。':'')));
     }

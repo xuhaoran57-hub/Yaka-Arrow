@@ -191,6 +191,18 @@ function runRefitChecks(){
     rhythmFinale(source);rhythmBeat(true);check(m.finals.rhythm.charges===3,'每舱终极不重复补充');
   }
   {
+    scene('rhythm',[0,13,14,28],19);
+    rhythmBeat(true);
+    check(m.finals.rhythm.charges===3,'规则 19 三件仍是三层蓄能');
+    const fits=(rules,build)=>validFinaleBattle({bossRulesVersion:rules,owned:build},
+      {metrics:{finals:{rhythm:{damage:0,charges:4}}}},'标准','rhythm');
+    check(fits(18,owned) && !fits(19,owned) && !fits(19,[...owned,15]) && fits(19,[...owned,31]),
+      '按存档规则校验觉醒蓄能上限，返刃不计入连贯接箭');
+    scene('rhythm',[0,13,14,28,31],19);
+    rhythmBeat(true);
+    check(m.finals.rhythm.charges===4,'规则 19 第四件追加一层蓄能');
+  }
+  {
     const [source,target]=scene('twins',[13,14,15]);voyageArrow='双生';
     a={...a,x:5,y:4,state:'wait',hops:1,visited:new Set([source])};
     twinArrow={...a,x:10,visited:new Set([target])};
@@ -362,6 +374,22 @@ function runRefitChecks(){
     check(pendingReward?.kind==='notice','外环首领奖励');
   }
   const picks=()=>[...instruments.panel.querySelectorAll('[data-refit]')];
+  {
+    outerPrize(18,'标准',[0,3,6,5,14,15]);
+    check(picks()[0].textContent.includes('觉醒 3/3'),'规则 18 继续三件觉醒');
+    outerPrize(19,'标准',[0,3,6,5,14,15]);
+    check(picks()[0].dataset.refit==='trace' && picks()[0].textContent.includes('强化 3/4') &&
+      instruments.panel.textContent.includes('4 件觉醒'),'新规则按实际适配数排序，三件尚未觉醒');
+    picks()[0].click();reload();
+    check(refitRank('trace')===2 && growthTip(moduleCatalog[8]).includes('3 → 4/4 · 觉醒'),'续档保留第三件进度');
+    check(growthLabel('trace',[3,5,14,14,15])==='强化 3/4','重复精炼不补第四件');
+    grant(8);
+    check(refitRank('trace')===3 && $('#link-earned').textContent.includes('觉醒 4/4'),'第四件激活觉醒');
+    owned.pop();
+    check(refitRank('trace')===2 && growthLabel('trace')==='强化 3/4','拆除第四件恢复强化');
+    owned.pop();
+    check(growthTip(moduleCatalog[15]).includes('距觉醒还差 1 件'),'第三件只预告进度');
+  }
   for(const rules of [12,13]){
     outerPrize(rules,'标准',[0,3,6,5,14,15]);
     const modern=rules===13;

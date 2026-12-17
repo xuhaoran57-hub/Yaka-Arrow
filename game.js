@@ -78,7 +78,7 @@ function sendWave() {
  const berth=encounter.type==='battle' && encounter.layer===2 && isEscortBerth(sector,n,currentNode());
  const formation=planWave(n,wave,encounter.density,mirror,berth,encounter.formation,openingWaveFor(n,encounter,silenceLevel));
  wave++;
- waveReserve=formation.reserve;
+ waveReserve=coreReserve(bossRulesVersion,sector,n,encounter,wave,formation.reserve);
  if(encounter.threat==='增援加倍'){
   const reserve=waveReserve.length?waveReserve:[[0,3,2.4]];
   waveReserve=reserve.flatMap(([type,x,y])=>[[type,x,y],[type,16-x,Math.min(9,y+.45)]]);
@@ -113,7 +113,13 @@ function reserveReady(remaining){
 }
 function deployWaveReserve(){
  const opening=pendingOuterOpening();
+ const wing=coreReserve(bossRulesVersion,sector,n,encounter,wave);
  const arrivals=waveReserve.map((member,i)=>{
+  if(wing){
+   const enemy=spawnRoomEnemy(member);
+   if(enemy.type===3){enemy.spawn+=.85;enemy.next+=.85;}
+   return enemy;
+  }
   if(!opening)return spawnRoomEnemy(member);
   const [type,x,y]=member;
   const bee=spawn(type,mirror?16-x:x,y,opening===crossfireWave ? .7 : .8,true);
@@ -123,7 +129,7 @@ function deployWaveReserve(){
  });
  waveReserve=[];
  const first=arrivals[0];
- const message=opening===outerFlankWave?'侧舷来袭':opening===crossfireWave?'双蜂入场':'增援';
+ const message=wing?'侧翼增援':opening===outerFlankWave?'侧舷来袭':opening===crossfireWave?'双蜂入场':'增援';
  fx.push({x:first.x,y:first.y,msg:message,end:first.spawn});
  sound.play('wave');
 }

@@ -3,6 +3,7 @@ function runRoomTemplateRegressions(){
   function near(actual,expected,message){check(Math.abs(actual-expected)<1e-6,message+' ('+actual+' / '+expected+')');}
   const samples=[new Map(),new Map(),new Map()],elites=new Map(),events=new Map(),plates=new Map(),flanks=new Map(),crossfires=new Map();
   const staged=new Map();
+  const coreRooms=new Map();
   for(let i=0;i<400;i++){
     const sampleSeed=Math.imul(i,0x9e3779b1)>>>0;
     for(let s=0;s<3;s++){
@@ -12,6 +13,8 @@ function runRoomTemplateRegressions(){
         const old=original.nodes[node.id],sample={seed:sampleSeed,sector:s,id:node.id};
         check(node.type===old.type && String(node.exits)===String(old.exits) && node.band===old.band,'房型改动改变了门或频段');
         if(node.event?.formation!==undefined)events.set(node.event.kind,sample);
+        if(s===2 && node.layer>1 && coreWings[node.room] && ['battle','elite'].includes(node.type) &&
+          !threatFor(node,sampleSeed,s,1))coreRooms.set(node.room,sample);
         if(node.formation===undefined)continue;
         samples[s].set(node.formation+','+node.terrain,sample);
         if(node.type==='battle' && !threatFor(node,sampleSeed,s,1) &&
@@ -47,6 +50,36 @@ function runRoomTemplateRegressions(){
     writeVoyage();const slot=readVoyage();
     check(slot.state==='ready',activeRoomTitle()+' 战斗存档 '+slot.state);
     check(restoreVoyage(slot),'恢复实装战斗');return slot;
+  }
+  check(coreRooms.size===3,'找到三种内核侧翼舱');
+  for(const [room,sample] of coreRooms){
+    for(const rules of [18,19]){
+      board(sample,undefined,rules);
+      if(room!==lockdownRoom){
+        check(!waveReserve.length,'第一波不加人');
+        for(const e of es)e.hp=0;
+        tick(simulationStep);
+      }
+      check(wave===waves[room].length,'进入末波');
+      const slot=checkpoint();
+      if(rules===18){
+        check(!waveReserve.length,'旧档保留原编队');
+        continue;
+      }
+      check(JSON.stringify(waveReserve)===JSON.stringify(coreWings[room]),'增援编队原样续档');
+      const bad=JSON.parse(slot.raw);bad.battle.reserve.reverse();
+      check(!validVoyage(bad),'拒绝错序的侧翼增援');
+      const start=es.length;
+      for(const e of es)e.hp=0;
+      tick(simulationStep);
+      const wing=es.slice(start),rush=wing.find(e=>e.type===3);
+      check(phase==='play' && !waveReserve.length && wing.length===coreWings[room].length,'快速清场仍须迎战增援');
+      near(rush.spawn-wing[0].spawn,.85,'突袭机错峰入场');
+      checkpoint();
+      for(const e of es)e.hp=0;
+      tick(simulationStep);
+      check(phase==='end','增援不重复');
+    }
   }
   for(const [s,cases] of samples.entries()){
     check(cases.size===72,'星区 '+s+' 的 72 种组合');

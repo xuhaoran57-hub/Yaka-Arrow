@@ -244,7 +244,7 @@ function showDebrief(won,kept){
     const growth=bossRulesVersion>=13?' · '+growthLabel(id):'';
     body.append(reportNode('p','report-next',refitStyle(id)+growth+' · '+refitContribution(voyageStats)));
     if(bossRulesVersion>=13){
-      const fitted=growthCards(id).slice(0,3).map(key=>moduleCatalog[key].name);
+      const fitted=growthCards(id).slice(0,awakeningCost()).map(key=>moduleCatalog[key].name);
       const tip=!voyageStats.finals?.[id]?'触发终极 · '+refitPaths[id].guide:'';
       const row=[fitted.length?'适配 · '+fitted.join('、'):'',tip].filter(Boolean);
       if(row.length)body.append(reportNode('p','report-next',row.join('　')));

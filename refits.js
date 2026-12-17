@@ -80,7 +80,7 @@ const advancedRefits={
 function refitEffect(id){
   if(bossRulesVersion>=13){
     const path=refitPath(id);
-    return path.base+' '+path.detail+' 适配两件 · '+path.core+'。三件觉醒 · '+path.awake+'。'+finaleHint(id);
+    return path.base+' '+path.detail+' 适配两件 · '+path.core+'。'+(awakeningCost()===4?'四':'三')+'件觉醒 · '+path.awake+'。'+finaleHint(id);
   }
   const extra=bossRulesVersion>=9 && deepRefits[id]?'每舱一次。'+deepRefits[id]:
     (bossRulesVersion>=8 && advancedRefits[id] || '每舱一次。');
@@ -164,7 +164,10 @@ function outerRefitChoices(){
   const keys=['twins','fork','relay','counter','trace','rhythm'];
   const compatible=keys.filter(id=>supportsRefit(id,voyageArrow,owned));
   // Stable ties preserve the original arrow and root preferences.
-  if(bossRulesVersion>=13)compatible.sort((left,right)=>refitRank(right)-refitRank(left));
+  if(bossRulesVersion>=13){
+    const progress=id=>Math.min(awakeningCost(),growthCards(id).length);
+    compatible.sort((left,right)=>progress(right)-progress(left));
+  }
   const choices=compatible.slice(0,3).map(id=>({id}));
   // Long Line and Silent arrows can leave fewer than three compatible fits.
   // Only supply a missing root when necessary, respecting banished modules.

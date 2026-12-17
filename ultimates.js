@@ -155,7 +155,8 @@ function validFinaleBattle(data,battle,type,refit){
     const q=row.echo;
     if(q!==undefined && (id!=='trace' || !q || ![q.x,q.y,q.at].every(Number.isFinite) ||
         Math.abs(q.x)>20 || Math.abs(q.y)>14 || q.at<data.time-1e-8 || q.at>data.time+.3+1e-8))return false;
-    const max=id==='rhythm' && data.bossRulesVersion>=13 && growthCards(id,data.owned).length>=3?4:3;
+    const max=id==='rhythm' && data.bossRulesVersion>=13 &&
+      growthCards(id,data.owned).length>=awakeningCost(data.bossRulesVersion)?4:3;
     return id==='rhythm'?Number.isInteger(row.charges) && row.charges>=0 && row.charges<=max:row.charges===undefined;
   });
 }

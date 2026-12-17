@@ -2,9 +2,10 @@
 const timingCards=names=>names.split('、').map(name=>moduleCatalog.find(card=>card.name===name).id);
 const mixedTimingBuild=timingCards('跃频、标频、择新、长链、扩幅、返刃、余锋、快回声、蓄鸣、穿甲尖、远渡、回声探路、加速箭');
 const strongTimingBuild=timingCards('跃频、超频、长链、回声探路、永鸣、回旋、余锋、换位、蓄鸣、穿甲尖、远渡、借势、加速箭');
-function boardTimingTrial(runSeed,door,modules,rules=currentBossRules,region=0,arrow='标准'){
+function boardTimingTrial(runSeed,door,modules,rules=currentBossRules,region=0,arrow='标准',refit=null){
   newRun(runSeed,undefined,0,true,rules);
   voyageArrow=arrow;
+  if(refit)rewardHistory.refit=refit;
   completedRoutes=Array.from({length:region},(_,i)=>chartRoutes(voyageChart(i))[0]);
   sector=region;chart=voyageChart(region);
   const id=door??chart.boss,trail=chartRoutes(chart).find(path=>path.includes(id));

@@ -39,6 +39,8 @@ function validBossRoster(rooms,voyageSeed){
 function bossTitle(room){return rotationRoom(room)?.name??sectorPlans.find(plan=>plan.bossRoom===room)?.bossName;}
 function bossOpening(room){
   if(bossRulesVersion>=14 && interactionHint(room))return interactionHint(room);
+  if(bossRulesVersion>=19 && room===firstRotationRoom+trainBoss-firstRotationType)
+    return '开场踩亮踏板截停机车，推迟扇射，趁破绽连击。';
   if(room===firstRotationRoom+tideBoss-firstRotationType)return '箭过透镜后横移，金线穿过球心就松手。';
   return rotationRoom(room)?.notes[0]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[0]??'';
 }
@@ -54,6 +56,7 @@ function bossHint(room,phase=1){
     return hint+' 撞墩扣 '+ramImpactDamage+' 血，飞轮外露 2 秒，趁机追击。';
   if(bossRulesVersion>=3 && room===firstRotationRoom+tideBoss-firstRotationType)return hint+' 反潮露核，同一发连续命中可穿甲。';
   if(bossRulesVersion>=3 && room===firstRotationRoom+tugBoss-firstRotationType)return hint+' 拆掉任一舷会露出舰桥。';
+  if(bossRulesVersion>=19 && room===firstRotationRoom+trainBoss-firstRotationType && phase===1)return bossOpening(room);
   if(bossRulesVersion>=3 && room===3)return hint+' 同一发折回再中守卫，可以击穿刚打出的裂口。';
   return bossRulesVersion>=3 && hint?hint+' 同一发连续命中本体可穿甲。':hint;
 }
@@ -114,6 +117,9 @@ const ramImpactDamage=4;
 function hullWearStart(e){
   if(bossRulesVersion<12 || !e?.boss || !hullArmor[e.type] || (isFinalCore(e) && e.phase===3))return Infinity;
   if(e.type===6)return 32;
+  // Ease prolonged fights against the thickest final hull at the inner-sector
+  // wear time. This changes chip damage only, after the opening exchanges.
+  if(bossRulesVersion>=19 && e.type===trainBoss)return 58;
   // Preserve the advantage of a well-timed countercurrent on the orrery.
   if(e.type===tideBoss && !m.bossMoves)return 80;
   return 38+10*sector;
@@ -129,6 +135,11 @@ function damageThroughHull(e,amount,kind,arrow,preview=false){
   // During a lock the hull braces against rapid follow-ups on the same flight.
   const locked=e.fireLock?.at!==undefined && !(e.breach>t);
   const rapid=t-(a.hullHitAt??-1)<=.2;
+  // In the inner sectors a proc can open the hull for the shaft or recall.
+  // Successful counters restore the full chain for the duration of the breach.
+  // Silent arrows fly straight and cannot chain jumps.
+  const followUp=bossRulesVersion>=19 && sector>=2 && voyageArrow!=='静默' && !(e.breach>t) &&
+    kind!=='hit' && kind!=='boost' && kind!=='return';
   if(locked && rapid)amount*=.5;
   const stress=locked?0:(a.hullStress??0);
   const charge=Math.max(0,(arrow.energy??0)-3);
@@ -138,7 +149,7 @@ function damageThroughHull(e,amount,kind,arrow,preview=false){
   const resistance=armor.strength-(ram?1:0)-(e.breach>t?(ram?3:2):0)-.5*charge-(longFork?2:0);
   const piercing=Math.min(amount,Math.max(0,stress+amount-resistance));
   if(!preview){
-    a.hullStress=Math.min(armor.strength,stress+amount*(rapid?4:1));
+    a.hullStress=Math.min(armor.strength,stress+amount*(rapid && !followUp?4:1));
     a.hullHitAt=t;
   }
   if(!preview && piercing>0 && !a.hullPierced){
@@ -150,9 +161,8 @@ function damageThroughHull(e,amount,kind,arrow,preview=false){
   let weakPoint=0;
   if(e.type===regentType && ['hit','boost','split','return'].includes(kind))weakPoint=amount*.7*charge;
   if(e.type===6 && arrow.last===e && (kind==='hit' || kind==='boost'))weakPoint=amount*.4;
-  // At the first boss fragments open the hull for the main arrow, without
-  // multiplying their own damage. Later sectors retain the full build payoff.
-  const multiplier=bossRulesVersion>=11 && sector===0 && kind==='split'?1:armor.pierce??6.5;
+  // The outer sector also limits split shots under its original rule.
+  const multiplier=followUp || (bossRulesVersion>=11 && sector===0 && kind==='split')?1:armor.pierce??6.5;
   const start=hullWearStart(e);
   const minimum=bossRulesVersion>=14 && ram && e.breach>t?.52:armor.chip;
   const chip=t>start?minimum+(1-minimum)*ramp(t,start,start+12):minimum;
@@ -327,6 +337,11 @@ function stepTideOrrery(e,s,u,dt){
   if(u>=6.5)newBossCycle(e,t);
 }
 const railPlate={x:8,y:7.55};
+// The first pass of each phase fires after the switch window. Diverting the
+// engine still gives the pilot the full two seconds to attack the open hull.
+function trainVolleyAt(rig){
+  return bossRulesVersion>=19 && rig.round===0 && rig.divert!=='engine'?2.85:5.1;
+}
 function trainX(u){return u<5.6?2+12*ramp(u,0,5.6):14-12*ramp(u,5.6,8.8);}
 function stepSwitchTrain(e,s,u,dt){
   const wagon=rigPart('wagon'),joint=rigPart('coupler'),plate=dist(p,railPlate)<.65;
@@ -354,7 +369,7 @@ function stepSwitchTrain(e,s,u,dt){
     joint.hp=cut?0:1;joint.x=(e.x+wagon.x)/2;joint.y=(e.y+wagon.y)/2;
   }else joint.hp=0;
   if(!unpowered && ((dist(e,p)<.7) || (wagon.hp>0 && dist(wagon,p)<.65)))hurt(e,'车组撞击');
-  if(crossesTime(u,dt,5.1) && !s.powerCut)aimedVolley(e,3,.25,3.5);
+  if(crossesTime(u,dt,trainVolleyAt(s)) && !s.powerCut)aimedVolley(e,3,.25,3.5);
   if(clock>=9.2)newBossCycle(e,t);
 }
 function singingHorn(e,u){

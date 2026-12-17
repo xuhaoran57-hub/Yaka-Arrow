@@ -85,25 +85,32 @@ function supportsGrowth(id,card){
 function growthCards(id,build=owned){
   return [...new Set(build)].filter(key=>supportsGrowth(id,moduleCatalog[key]));
 }
+// Rank is the saved telemetry tier (0–3). A third fit can be progress within tier 2.
+function awakeningCost(rules=bossRulesVersion){return rules>=19?4:3;}
+function growthRank(count,rules=bossRulesVersion){
+  if(!(rules>=13))return 0;
+  return count>=awakeningCost(rules)?3:Math.min(2,count);
+}
 function refitRank(id,build=owned){
-  return bossRulesVersion>=13 && id?Math.min(3,growthCards(id,build).length):0;
+  return id?growthRank(growthCards(id,build).length):0;
 }
 function growthLabel(id,build=owned){
-  const rank=refitRank(id,build);
-  return ['基础','适配','强化','觉醒'][rank]+' '+rank+'/3';
+  const goal=awakeningCost(),count=Math.min(goal,growthCards(id,build).length);
+  return ['基础','适配','强化','觉醒'][growthRank(count)]+' '+count+'/'+goal;
 }
 function growthTip(card){
   const id=rewardHistory.refit;
   if(!id || bossRulesVersion<13 || has(card.id) || !supportsGrowth(id,card))return '';
-  const rank=refitRank(id);
-  if(rank>=3)return '';
-  return refits[id][0]+' '+rank+' → '+(rank+1)+'/3 · '+['适配','强化','觉醒'][rank];
+  const count=growthCards(id).length,goal=awakeningCost();
+  if(count>=goal)return '';
+  const next=count+1,step=next===goal?'觉醒':next===3?'距觉醒还差 1 件':next===2?'强化':'适配';
+  return refits[id][0]+' '+count+' → '+next+'/'+goal+' · '+step;
 }
 // A native disclosure keeps the explanation separate from the purchase target.
 function refitGuide(ids,title){
   const guide=document.createElement('details'),summary=document.createElement('summary');
   guide.className='refit-guide';
-  summary.append(reportNode('b','',title),reportNode('span','','2 件强化 · 3 件觉醒 · 详情'));
+  summary.append(reportNode('b','',title),reportNode('span','','2 件强化 · '+awakeningCost()+' 件觉醒 · 详情'));
   guide.append(summary,reportNode('p','','同一模块只算一件，基础频段不计。选定后本航次不可更换。'));
   for(const id of ids){
     const path=refitPath(id),row=document.createElement('section');

@@ -579,6 +579,32 @@ function runBossRotationRegressions(){
   until('规则七星仪入场',()=>t>1);
   checkpoint();
 
+  for(const rules of [18,19]){
+    boardBoss(33,'标准',[],undefined,rules);
+    until('破甲对照入场',()=>t>.9);
+    check(hullWearStart(boss)===(rules===19?58:68),'列车仅在新版长战中提前磨损');
+    const strikes=(breach,arrow='标准')=>{
+      voyageArrow=arrow;
+      boss.breach=breach?t+2:0;
+      delete a.hullStress;delete a.hullHitAt;
+      damageThroughHull(boss,6,'boost',a);
+      const preview=damageThroughHull(boss,5,'split',a,true);
+      check(a.hullStress===6,'追加伤害预览不产生破甲');
+      const split=damageThroughHull(boss,5,'split',a);
+      check(preview===split,'追加伤害预览与实扣一致');
+      const stress=a.hullStress;
+      a.hullStress=25;
+      const proc=roundDamage(damageThroughHull(boss,5,'split',a,true));
+      check(roundDamage(damageThroughHull(boss,5,'return',a,true))===13,'回程仍享受完整穿甲');
+      return [stress,proc].join();
+    };
+    check(strikes(false)===(rules===19?'11,5':'25,13'),'只有新航次限制非破绽期追加伤害');
+    check(strikes(true)==='25,13' && strikes(false,'静默')==='25,13','反制窗口与静默直射保留原穿甲');
+    boardBoss(33,'标准',[],undefined,rules);
+    until('首轮射击时间对照',()=>t-boss.rig.start>2.9);
+    check(shots.length===(rules===19?3:0),'规则 19 提前列车首轮扇射');
+    check(trainVolleyAt({round:1})===5.1 && trainVolleyAt({round:0,divert:'engine'})===5.1,'后续循环和截停机车不提前射击');
+  }
   boardBoss(33);
   until('机车入场',()=>t>.9);
   loseEnemyHealth(boss,100);

@@ -84,7 +84,7 @@ function drawRigHull(e,pose,u,now){
       const gap=2*load+Math.abs(flow)*1.6+idle,turn=aim*.17-kick*.21;
       panel(0);panel(1,flow*.11-turn,-gap);panel(2,flow*.11+turn,gap);break;}
     case trainBoss:{
-      const coasting=Math.sin(e.x*5.8),aim=s.powerCut===undefined?beforeRigBeat(u,5.1):0;
+      const coasting=Math.sin(e.x*5.8),aim=s.powerCut===undefined?beforeRigBeat(u,trainVolleyAt(s)):0;
       ctx.scale(mirror?-1:1,1);panel(0);panel(1,0,coasting*1.6,Math.abs(coasting));
       panel(2,-.26*aim-.03*idle,0,-load-aim+2*kick+cut);break;}
     case conductorBoss:{

@@ -488,8 +488,10 @@ function validVoyage(data) {
     const doubled=data.encounter.threat==='增援加倍';
     if(!list(b.reserve,doubled?8:4,member))return false;
     if(b.reserve.length && !doubled && (data.encounter.density<6||!groups[b.wave-1].support)){
-      if(b.wave!==1 || outerOpening?.reserve.length!==b.reserve.length ||
-        !outerOpening.reserve.every((member,i)=>member.every((value,j)=>value===b.reserve[i][j])))return false;
+      const expected=coreReserve(data.bossRulesVersion,data.sector,data.room,data.encounter,b.wave) ??
+        (b.wave===1?outerOpening?.reserve:null);
+      if(expected?.length!==b.reserve.length ||
+        !expected.every((member,i)=>member.every((value,j)=>value===b.reserve[i][j])))return false;
     }
   }
   const enemyId=id=>index(id,b.enemies.length);

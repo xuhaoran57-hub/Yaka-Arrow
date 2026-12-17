@@ -182,6 +182,22 @@ function outerOpeningWave(room,spec,silence,build=trialDraft?.build){
   if(spec.formation===9 && (trialMode!=='random' || trialBuildAtLeast(build,'2026-12-09.2')))return crossfireWave;
   return null;
 }
+// Non-template inner rooms have no support slots. Their last wave calls a
+// flanking group from the side opposite the opening, before mirroring.
+const coreWings={
+  [hatcheryRoom]:[[4,3.1,5.6],[2,13,3.6],[3,11.8,5.7]],
+  [beaconRoom]:[[4,12.7,5.4],[2,3.2,3.3],[3,4.2,5.6]],
+  [lockdownRoom]:[[4,4,5.3],[2,12.5,3.1],[3,3,2.7],[1,11,5.6]]
+};
+function coreReserve(rules,area,room,spec,round,reserve){
+  if(!(rules>=19) || area!==2 || spec.layer<=1 || spec.threat ||
+    (spec.type!=='battle' && spec.type!=='elite'))return reserve;
+  if(coreWings[room] && round===waves[room].length)return coreWings[room];
+  if(room!==templateRoomStart+2 || !reserve)return reserve;
+  // Keep the original count and positions in a full formation.
+  const side=reserve.findLastIndex(([type])=>type===0);
+  return reserve.map((member,i)=>i===side?[round===1?4:2,...member.slice(1)]:member);
+}
 function planWave(room,index,cleared,mirrored=false,escortBerth=false,formation,openingWave=null){
   const group=roomWaves(room,formation)[index];
   const base=(index===0 && openingWave!==crossfireWave && openingWave?.opening) ||

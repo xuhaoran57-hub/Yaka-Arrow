@@ -63,6 +63,45 @@ function flyInteractiveTrial(){
   }
 }
 
+// A completed voyage loadout, including repeated upgrades. Vary movement,
+// hover and recast timing independently. Each ruleset gets the same 27 inputs.
+function trainBuildPacing(rules){
+  const build=timingCards('标频、返刃、跃频、远渡、旁注、超频、穿甲尖、宽轨、永鸣、扩幅、刻痕、雪崩、终刻、并印、穿甲尖、穿甲尖、择新、余震、连锁回响、群星归线、加速箭、跃标、余锋、加速箭、蓄鸣、加速箭');
+  const times=[];
+  let fired=0;
+  for(const waits of [[.05,.45,.45],[.5,.1],[.6,.5,.15,.1]]){
+    for(const offset of [0,240,480])for(const recast of [.08,.27,.5]){
+      boardTimingTrial(3690823002,null,build,rules,finaleSector,'标准','fork');
+      if(boss.type!==trainBoss)throw Error('终局实装对照的列车种子失配');
+      setHealth(5);
+      let home,park,casts=0,volleySeen=false;
+      for(let step=0;step<240*90 && phase==='play';step++){
+        const stride=(step+offset)%720;
+        if(stride===180 || stride===540){
+          input('a',stride===180);input('d',stride===540);
+        }
+        const ready=arrowsHome();
+        if(ready){
+          home??=t;
+          if(!casts || t-home>=recast)input(' ',true);
+        }else home=undefined;
+        if(volleyState()==='wait'){
+          park??=t;
+          if(t-park>=waits[(casts-1)%waits.length])input(' ',false);
+        }else park=undefined;
+        tick(simulationStep);
+        if(ready && !arrowsHome())casts++;
+        if(shots.length)volleySeen=true;
+      }
+      if(phase!=='end' || p.hp<=0 || boss.hp>0)throw Error('实装列车对照未击破 · '+[rules,offset,recast,waits]);
+      if(volleySeen)fired++;
+      times.push(t);
+    }
+  }
+  times.sort((a,b)=>a-b);
+  return {median:times[13],quick:times.filter(seconds=>seconds<=15).length,fired};
+}
+
 function runBossPacing(){
   const mixed=mixedTimingBuild,report=strongTimingBuild;
   const dock=timingCards('跃频、超频、永鸣、回旋、长链、穿甲尖、加速箭');
@@ -80,19 +119,20 @@ function runBossPacing(){
       const seeds=[];
       for(let s=0;seeds.length<8;s++)if(drawBossRoster(s)[area]===room)seeds.push(s);
       const times=[];
-        const changed=!!interactionHint(room);
-        const cases=[[2,builds[area][2]],...builds[area].map(b=>[changed?13:currentBossRules,b])];
+      const changed=!!interactionHint(room),lateHull=area>=2 && !changed;
+      const cases=[[2,builds[area][2]],...builds[area].map(b=>[changed?13:currentBossRules,b])];
       // Retain the historical speed check on an actual pre-rebalance voyage.
       if(area===0)cases.push([10,outerBuilds[2]]);
+      if(lateHull)cases.push([18,coreBuilds[2]]);
       if(room===3 || room===28)cases.push([room===3?10:11,outerBuilds[0]]);
-        if(changed)for(const build of builds[area])cases.push([currentBossRules,build]);
+      if(changed)for(const build of builds[area])cases.push([currentBossRules,build]);
       for(const [rules,build] of cases){
         const samples=[];
         for(const seed of seeds){
           boardTimingTrial(seed,null,build,rules,area);
           if(n!==room)throw Error('首领舱门失配 '+seed);
-            if(changed && rules>=14)flyInteractiveTrial();
-            else if(boss.type===tideBoss)flyTideTrial('遇线');
+          if(changed && rules>=14)flyInteractiveTrial();
+          else if(boss.type===tideBoss)flyTideTrial('遇线');
           else if(n===regentRoom)flyMirrorBattle();
           else if(n===3 || n===carrierRoom)flyPerimeterTrial();
           else flyDockBattle();
@@ -102,10 +142,15 @@ function runBossPacing(){
         samples.sort((a,b)=>a-b);
         times.push(samples.length===seeds.length?(samples[3]+samples[4])/2:NaN);
       }
-        const [previous,regular,near,strong,legacyStrong,legacyRegular]=changed?times.slice(0,-3):times;
+      const [previous,regular,near,strong,legacyStrong,legacyRegular]=changed?times.slice(0,-3):times;
       const [lo,hi]=room===3 || room===28?[30,45]:ranges[area];
       if(!(regular>=lo && regular<=hi))failures.push(bossTitle(room)+' 常规时长超出目标');
       if(Math.abs((legacyStrong??strong)-previous)>1)failures.push(bossTitle(room)+' 成型用时偏离原成绩超过 1 秒');
+      if(lateHull){
+        const [low,high]=area===2?[8,24]:[15,35];
+        if(!(strong>=low && strong<=high && strong>=legacyStrong))
+          failures.push(bossTitle(room)+' 新版成型用时应在 '+low+'–'+high+' 秒且不短于规则 18');
+      }
       if(room===3 && !(legacyRegular>=40 && legacyRegular<=50 && regular<legacyRegular))
         failures.push('躲过冲刺应缩短常规战斗，旧版守卫时长不变');
       if(room===28 && !(legacyRegular>=40 && legacyRegular<=50 && regular<legacyRegular))
@@ -125,9 +170,18 @@ function runBossPacing(){
     }
   }
 
-  boardTimingTrial(3975435671,null,report,currentBossRules,2);
+  const prior=trainBuildPacing(18),now=trainBuildPacing(currentBossRules);
+  for(const [version,r] of [[18,prior],[currentBossRules,now]]){
+    rows.push('列车实装 · 规则 '+version+' · 中位 '+r.median.toFixed(2)+' 秒 · 15 秒内 '+r.quick+'/27 · 发出扇射 '+r.fired+'/27');
+  }
+  if(!(prior.quick===27 && prior.fired<=5 && now.median>=15 && now.median<=35 && now.quick<=13 && now.fired>=21))
+    failures.push('列车需保留旧航次速杀，新航次应有扇射和反制机会');
+  boardTimingTrial(3975435671,null,report,18,2);
   if(!flyTideTrial('遇线') || Math.abs(t-6.98)>1 || !m.bossMoves)failures.push('原评测种子未复现约七秒的反潮速杀');
-  rows.push('原评测星仪 / '+t.toFixed(2)+' 秒 / 反潮 '+m.bossMoves+' 次');
+  rows.push('规则 18 星仪 / '+t.toFixed(2)+' 秒 / 反潮 '+m.bossMoves+' 次');
+  boardTimingTrial(3975435671,null,report,currentBossRules,2);
+  if(!flyTideTrial('遇线') || t<8 || t>15 || !m.bossMoves)failures.push('新版星仪反潮成型节奏异常');
+  rows.push('当前星仪 / '+t.toFixed(2)+' 秒 / 反潮 '+m.bossMoves+' 次');
   const tideSeeds=[3975435671,1,3,6,7,14,16,17];
   const tideWins=[0,0,0,0];
   for(const runSeed of tideSeeds){

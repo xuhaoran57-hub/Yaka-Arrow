@@ -153,9 +153,11 @@ function renderModuleCard(button,card,options){
       if(tip){
         const id=rewardHistory.refit,rank=refitRank(id);
         const path=refitPath(id);
-        button.title=rank===2?path.awake:rank===1?path.core:path.guide;
-        button.append(reportNode('small','growth-stat',tip+(rank?' · '+button.title:'')));
-        if(!rank)button.setAttribute('aria-description',button.title);
+        const awakens=rank===2 && growthCards(id).length+1===awakeningCost();
+        const upgrade=awakens?path.awake:rank===1?path.core:'';
+        button.title=upgrade||path.guide;
+        button.append(reportNode('small','growth-stat',tip+(upgrade?' · '+upgrade:'')));
+        if(!upgrade)button.setAttribute('aria-description',button.title);
       }
     }
     attachCardDemo(button,icon,card);
