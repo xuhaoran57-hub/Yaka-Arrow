@@ -2,7 +2,7 @@
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
 // The existing run-level rules snapshot also keeps early battles stable after an update.
-const currentBossRules=21;
+const currentBossRules=22;
 let bossRoster=null,bossRulesVersion=0;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,roomVersion=0,voyageTunings=[];
 let voyageArrow='标准',voyageForm=0,standardExclusives=true,voyagePoolVersion=currentPoolVersion;
@@ -362,7 +362,17 @@ function tradeUnavailable(node){
   if(health<=2)return '体力不足';
   return canTradeDistortion(voyagePool(),owned,voyageArrow)?'':'失真模块已取尽';
 }
-function exitSpec(target,echo){
+function shopForecast(node){
+  const {stock}=shopArrival(node,true);
+  const prices=stock.filter(item=>eligible(item.id)).map(item=>shopPrice(item.price));
+  if(showcaseCard()!==null)prices.push(shopPrice(showcasePrice()));
+  if(!prices.length)return {status:'暂无可购模块',hint:'仅提供商店服务。'};
+  const low=Math.min(...prices),short=Math.max(0,low-crystals);
+  const deal=node.layer===2?'特价':saleAt(node)?'特卖':'模块';
+  return {status:deal+' '+low+' 起 · '+(short?'差 '+short+' 晶币':'可购买'),
+    hint:'持有 '+crystals+' 晶币，最低价 '+low+' 晶币。'+(short?'当前买不起模块。':'可购买模块。')};
+}
+function exitSpec(target,echo,forecast){
   if(target.scrambled)return {key:target.id,kind:'noise',badge:'杂波',title:'信号干扰',status:'舱型未知',hint:'门牌信号被遮蔽，穿过舱门后揭晓。'};
   const kind=nodeKinds[target.type];
   const threat=threatFor(target,seed,sector,threatVersion);
@@ -384,7 +394,8 @@ function exitSpec(target,echo){
     if(carrier)hint=carrier+' · '+eliteAdvice(target.affix,bossRulesVersion);
     if(target.overload){
       status+=' · 残响 +'+(10+overloadEchoes);
-      hint+=eliteAdvice(target.overload,bossRulesVersion)+'清场额外获得 '+overloadEchoes+' 残响。';
+      const tactic=overloadHint(target.affix,target.overload);
+      hint=(tactic?carrier+' · '+tactic:hint+eliteAdvice(target.overload,bossRulesVersion))+'清场额外获得 '+overloadEchoes+' 残响。';
     }
     if(carrier && target.terrain!==undefined)hint+=sectorTerrains[sector][target.terrain].slice(0,2).join(' · ');
     if(stationMarket())hint='本舱蓄力攻击间隔缩短 15%。'+hint;
@@ -399,7 +410,10 @@ function exitSpec(target,echo){
     const restore=Math.min(capacity()-health,silenceLevel>=5?2:3);
     const upgrade=upgradeChoices().length>0;
     status=restore>0?'回复 '+restore+' 体力'+(upgrade?' / 强化':''):upgrade?'满血 · 可强化模块':'满血 · 无可强化模块';
+    if(bossRulesVersion>=22 && upgrade && !restore)status='满血 · 可免费强化';
     hint=status+'。'+(upgrade?'可选一个基础属性提升一级。':'');
+  }else if(target.type==='shop' && bossRulesVersion>=22){
+    ({status,hint}=shopForecast(target));
   }else if(target.type==='shop'){
     const pool=moduleOptions(voyagePool(),owned,voyageArrow).filter(card=>card.quality!=='legendary');
     let price='修理包 4';
@@ -428,7 +442,15 @@ function exitSpec(target,echo){
   }
   if(target.resupply)hint='清场回复 1 体力。'+hint;
   // 回声探路: the plaque also lists the doors waiting behind this one.
-  if(echo && target.exits.length)status+=' · 门后 '+target.exits.map(id=>chart.nodes[id].scrambled?'？':nodeKinds[chart.nodes[id].type].short).join('/');
+  if(forecast==='merge')status+=' · 后续汇合';
+  else if(forecast==='same')status+=' · 同类出口';
+  else if(echo && target.exits.length){
+    const next=target.exits.map(id=>chart.nodes[id]);
+    if(bossRulesVersion>=22){
+      status+=' · 门后 '+next.map(node=>forecastName(chart,node)).join('/');
+      hint+=' 门后可选 '+next.map(node=>forecastName(chart,node,true)).join('、')+'。';
+    }else status+=' · 门后 '+next.map(node=>node.scrambled?'？':nodeKinds[node.type].short).join('/');
+  }
   if(preferences.hints && onRarePath(target))hint='稀有航线 · 此路可达特殊门。'+hint;
   return {key:target.id,kind:target.type,band:target.band,threat,badge:target.overload?'超载精英':kind.label,title:nodeTitle(target),status,hint};
 }
@@ -450,9 +472,44 @@ function openDoorway(state,specs,saved){
   }
   renderRouteMap();draw();if(!saved)writeVoyage();
 }
-// Count only signs that can actually show at least one new room type. A
-// scrambled sign, a dead end and the single door to the boss give no preview.
+// Forecast only information the player is allowed to see. The full text and the
+// short door line encode the same choices, even when several lead to battles.
+function forecastName(map,node,full=false){
+  if(node.scrambled)return '？';
+  if(node.type==='battle'){
+    const band=bands[node.band]?.name??'',threat=threatFor(node,seed,map.sector,threatVersion);
+    return full?'战斗'+(band?' · '+band+'倾向':'')+(threat?' · '+threatLabel(threat):''):
+      '战·'+band.slice(0,1)+(doorThreats[threat]?.icon??'');
+  }
+  if(node.overload)return full?'超载精英':'超';
+  const kind=nodeKinds[node.type];
+  return full?kind?.label:kind?.short;
+}
+// Describe which extra information made a paid fork distinguishable.
+function forecastDetail(map,node){
+  const routes=node.exits.map(id=>map.nodes[id]).filter(d=>!d.scrambled && d.exits.some(i=>!map.nodes[i].scrambled));
+  const distinct=label=>new Set(routes.map(d=>d.exits.map(i=>{
+    const next=map.nodes[i];
+    return next.scrambled?'？':label(next);
+  }).sort().join('/'))).size>1;
+  if(routes.length!==node.exits.length || distinct(d=>d.overload?'超':d.type))return 'route';
+  return distinct(d=>d.type==='battle'?d.type+d.band:d.type)?'band':'threat';
+}
+function forecastKind(map,node){
+  if(node.exits.length<2)return null;
+  const doors=node.exits.map(id=>map.nodes[id]);
+  const visible=doors.filter(d=>!d.scrambled && d.exits.some(i=>!map.nodes[i].scrambled));
+  if(!visible.length)return null;
+  if(visible.length===doors.length){
+    const keys=visible.map(d=>d.exits.slice().sort((a,b)=>a-b).join('/'));
+    if(keys.every(k=>k===keys[0]) && visible.every(d=>d.exits.every(i=>!map.nodes[i].scrambled)))return 'merge';
+    const types=visible.map(d=>d.exits.map(id=>forecastName(map,map.nodes[id])).sort().join('/'));
+    if(types.every(k=>k===types[0]))return 'same';
+  }
+  return 'different';
+}
 function echoVisible(map,node,forksOnly){
+  if(bossRulesVersion>=22 && forksOnly)return forecastKind(map,node)==='different';
   return (!forksOnly || node.exits.length>1) && node.exits.some(id=>{
     const target=map.nodes[id];
     return !target.scrambled && target.exits.some(next=>!map.nodes[next].scrambled);
@@ -489,6 +546,10 @@ function openExits(saved){
     if(exitsEcho && !complimentary)echoCharges--;
   }
   const echo=has(21) || exitsEcho, keep=p;
+  const info=bossRulesVersion>=22 && !warp?forecastKind(chart,node):null;
+  const free=info==='merge' || info==='same'?info:undefined;
+  const forecast=free??(info==='different' && echo?
+    (has(21)?'module':node.title==='隐藏航线'?'gift':'spent'):undefined);
   resetSceneState();
   p=saved?saved.pilot:{x:keep.x,y:Math.max(keep.y,upperDoorY+1.4),hp:health};a={...p,state:'hand'};
   if(warp){
@@ -502,7 +563,9 @@ function openExits(saved){
       node.exits.length===3?'三门分岔 · 中门通往'+nodeTitle(chart.nodes[node.exits[1]])+'。':node.exits.length>1?'两扇舱门已开启。':'前方舱门已开启。';
     const deal=fieldDeals[rewardHistory.contract];
     for(const id of node.exits)noteSpecial(chart.nodes[id],'seen');
-    openDoorway({kind:'exits',prompt:deal?(deal.goal??'下战清场')+' +'+deal.gain+' 晶币 · 战败失效':prompt},node.exits.map(id=>exitSpec(chart.nodes[id],echo)),saved);
+    const remaining=free && echoCharges?' 航标保留 '+echoCharges+' 次。':'';
+    const detail=info==='different' && echo?forecastDetail(chart,node):undefined;
+    openDoorway({kind:'exits',forecast,detail,prompt:deal?(deal.goal??'下战清场')+' +'+deal.gain+' 晶币 · 战败失效':prompt+remaining},node.exits.map(id=>exitSpec(chart.nodes[id],echo,echo?undefined:free)),saved);
   }
   if(!saved)sound.doors(hallDoors.map(door=>door.kind));
 }
@@ -694,8 +757,8 @@ function roomSpoils(){
 function shopPrice(price){
   return price>discountShopPrice && mirrorAvailable('discount')?price-1:price;
 }
-function rollStock(){
-  const stock=drawStock(voyagePool(),owned,random,voyageArrow,currentNode()?.layer===2);
+function rollStock(roll=random,node=currentNode()){
+  const stock=drawStock(voyagePool(),owned,roll,voyageArrow,node?.layer===2);
   for(const item of stock)item.price=marketPrice(item.price);
   return stock;
 }
@@ -851,7 +914,7 @@ function showPrep(){
       extra.push(['预购航标　'+label,()=>{
         if(pendingReward!==stop || crystals<4 || echoCharges || has(21))return;
         spendCrystals(4,'预购航标');echoCharges=2;sound.play('coin');showReward();writeVoyage();
-      },{disabled:crystals<4 || echoCharges>0,tip:'下个星区前两次分岔，在门牌上显示再下一层的出口。'}]);
+      },{disabled:crystals<4 || echoCharges>0,tip:bossRulesVersion>=22?'下一区的两次有效探路。后续汇合或预告相同则顺延。':'下个星区前两次分岔，在门牌上显示再下一层的出口。'}]);
     }
   }
   panel('整备舱 · 免费三选一，选后离舱'+(stationMarket()?'　可先加购 · 持有 '+crystals+' 晶币':''),[
@@ -933,8 +996,8 @@ function showStory(choice){
       ]);
     }
     case 3:{
-      const blocked=beaconBlock(),when=stationMarket()?'分岔':'开门';
-      return panel('截获航标：'+(blocked?blocked+'。':'频道里闪过一段航标信号。'),[
+      const blocked=beaconBlock(),when=bossRulesVersion>=22?'出口不同的分岔':stationMarket()?'分岔':'开门';
+      return panel('截获航标：'+(blocked?blocked+'。':bossRulesVersion>=22?'预告下一层的类型、战斗倾向与威胁。后续汇合或预告相同则保留次数。':'频道里闪过一段航标信号。'),[
         ['调频接收　2 晶币 · '+when+'时多探一层',()=>{
           if(pendingReward!==choice || beaconBlock())return;
           spendCrystals(2,'截获航标');echoCharges++;

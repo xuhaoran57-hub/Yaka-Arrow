@@ -282,6 +282,7 @@ function drawWarnings(e,r) {
     const aim=rotationActor(e)?Math.atan2(p.y-e.y,p.x-e.x):e.angle;
     for(const offset of offsets){
       const direction=aim+offset;
+      if(m.tactics && e.type===6 && e.action==='冲刺')continue; // Full path and collision width are drawn together.
       const reach=e.huntPoint?dashReach(e):20;
       line(e.x,e.y,e.x+reach*Math.cos(direction),e.y+reach*Math.sin(direction),color,(training?.step===3?3:2)/pixelsPerUnit);
     }
@@ -560,6 +561,7 @@ function paintCombat(effectTime) {
     if(e.charge)drawWarnings(e,r);
     drawEnemy(e);
     if(warnHull)drawHullWarning(e);
+    if(warnBodyContact(e))drawBodyContact(e);
     if(e.type===4){
       const face=Math.acos(.25);
       signalArc(e.x,e.y,r+.055,e.angle-face,e.angle+face,'#a0eee4',3);

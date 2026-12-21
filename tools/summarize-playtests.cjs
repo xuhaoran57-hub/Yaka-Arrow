@@ -1,7 +1,7 @@
 // Usage: node tools/summarize-playtests.cjs [--as-of now|ISO8601] <JSON files or directories>
 const fs=require('node:fs');
 const path=require('node:path');
-const {lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCoreCounts}=require('./playtest-counts.js');
+const {lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCoreCounts,validTactics}=require('./playtest-counts.js');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
 const finaleNames={twins:'双弦扫荡',fork:'星群分裂',relay:'星印连锁',trace:'回声复奏',counter:'截频震荡',rhythm:'重奏蓄能',silent:'静海贯星'};
 const refitNames=['连跳分裂','标记连爆','回程留痕','打断反击','双生交汇','连贯接箭'];
@@ -324,8 +324,96 @@ function summarize(samples,activity){
     '观察截止 · '+[...players.values()].filter(p=>p.activity.observed.extended).length+' 人按收集截止时间延长观察，其余截至本机导出',
     '抵达外环首领前见过传说 '+rate(gold,bossArrivals),
     '双频可选时选取 '+rate(dualPicked,dualAvailable)+' · 威胁可避开时进入 '+rate(threatTaken,threatOffered),
-    ...actionReport(launched),...refitReport(launched),...growthReport(launched),...lockReport(launched),...innerReport(launched),
+    ...actionReport(launched),...refitReport(launched),...growthReport(launched),...lockReport(launched),...innerReport(launched),...tacticsReport(launched),
     ...betaReport(players),...doorReport(players)].join('\n');
+}
+
+function tacticsReport(orderedRuns){
+  const progress={active:0,saved:0,settled:0,replaced:0};
+  const forecast={spent:0,module:0,gift:0,merge:0,same:0,route:0,band:0,threat:0};
+  const blocked=[0,0,0,0],continued=[0,0],wait=[],pending=[];
+  const bosses=new Map(),pairs=new Map(),deaths=new Map();
+  const affix=name=>({静默:'断链',共鸣:'遗盾'}[name]??name);
+  let people=0,inner=0,final=0,runs=0,leaves=0,resumes=0,doors=0,fights=0;
+  let calls=0,shields=0,seals=0,cuts=0,sealed=0,open=0;
+  for(const player of orderedRuns){
+    const current=player.filter(r=>r.bossRulesVersion>=22);
+    if(!current.length)continue;
+    people++;
+    const met=new Set(),sectors=new Set();
+    for(const run of current){
+      const a=run.activity;
+      if(a){
+        runs++;progress[a.state]++;leaves+=a.leaves;resumes+=a.resumes;
+        if(a.stage==='door' && a.state==='active')open++;
+      }
+      for(const d of run.doors??[]){
+        if(d.chosen!==null)sectors.add(d.sector);
+        if(d.forecast){forecast[d.forecast]++;if(d.detail)forecast[d.detail]++;}
+        if(d.wait!==undefined){
+          doors++;
+          (d.chosen===null?pending:wait).push(d.wait);
+        }
+        const b=d.battle,c=b?.tactics,option=d.options[d.chosen];
+        const name=option?.kind==='首领'?(d.room || b?.bossMechanic?.name):null;
+        const first=name && !met.has(name);
+        if(name)met.add(name);
+        if(!c)continue;
+        fights++;
+        c.blocked.forEach((v,i)=>blocked[i]+=v);
+        c.continued.forEach((v,i)=>continued[i]+=v);
+        calls+=c.calls;shields+=c.shields;cuts+=c.cuts;seals+=c.seals;sealed+=Number(c.seals>0);
+        if(!b.won && b.fatal){
+          const key=(d.room??d.sector)+' · '+b.fatal;
+          deaths.set(key,(deaths.get(key)??0)+1);
+        }
+        if(b.core?.extra){
+          const key=[b.core.affix,b.core.extra].map(affix).sort().join('＋');
+          const row=pairs.get(key)??{n:0,hurt:0,calls:0,shields:0,support:0,escorts:0};
+          row.n++;row.hurt+=Number(b.hurt>0);
+          for(const k of ['calls','shields','support','escorts'])row[k]+=c[k];
+          pairs.set(key,row);
+        }
+        if(!name)continue;
+        const key=name+' · '+(first?'首遇':'再战');
+        const row=bosses.get(key)??{n:0,won:[],attacks:0,windows:0,replies:0,quiet:0,engines:0,wagons:0,couplers:0,
+          breach:0,closed:0,answers:0,slow:0};
+        row.n++;
+        for(const k of ['attacks','windows','engines','wagons','couplers','breach','closed','answers'])row[k]+=c[k];
+        const replies=b.bossMechanic?.count??c.bossCuts;
+        row.replies+=replies;
+        if(b.won){
+          row.won.push(b.seconds);
+          if(!c.attacks && !replies)row.quiet++;
+          if(b.seconds>=60)row.slow++;
+        }
+        bosses.set(key,row);
+      }
+    }
+    if(sectors.has('内核'))inner++;
+    if(sectors.has('终局'))final++;
+  }
+  const lines=[];
+  if(people)lines.push('抵达人数 · 内核 '+rate(inner,people)+' · 终局 '+rate(final,people)+' · 按同版出航玩家去重');
+  if(runs)lines.push('航次去向 · '+runs+' 趟 · 已结算 '+progress.settled+' · 保存返回 '+progress.saved+
+    ' · 被新航次替换 '+progress.replaced+' · 进行中 '+progress.active+'（其中门前 '+open+'） · 累计保存返回 '+leaves+' 次 · 读档 '+resumes+' 次');
+  if(doors || Object.values(forecast).some(Boolean))lines.push('探路 · 航标消耗 '+forecast.spent+' 次 · 模块 '+forecast.module+' 次 · 免费探路 '+forecast.gift+
+    ' 次 · 汇合 '+forecast.merge+' 处 · 同类 '+forecast.same+' 处 · 可区分舱型 / 倾向 / 威胁 '+[forecast.route,forecast.band,forecast.threat].join('/')+
+    ' · 已选分岔 '+wait.length+' 处（中位 '+median(wait)+' 秒） · 未选 '+pending.length+' 处（最后记录中位 '+median(pending)+' 秒）');
+  if(fights){
+    lines.push('断链 · '+fights+' 战 · 实际阻断（精英 / 中央场 / 信标 / 核心） '+blocked.join('/')+
+      ' · 暂停期间续跳（精英 / 中央场） '+continued.join('/'));
+    lines.push('实战触发 · 召集 '+calls+' 批 · 遗盾 '+shields+' 架次 · 截频打断 '+cuts+' 次 · 标频＋截频 '+seals+' 次（'+sealed+' 战）');
+  }
+  for(const [key,r] of pairs)lines.push('超载协同 · '+key+' · '+r.n+' 战 · 受击 '+rate(r.hurt,r.n)+' · 召集 '+r.calls+
+    ' 批 · 支援射击 '+r.support+' 次 · 遗盾 '+r.shields+' 架次 · 加速护卫 '+r.escorts+' 架');
+  for(const [key,r] of bosses)lines.push('首领交锋 · '+key+' · 胜场 '+rate(r.won.length,r.n)+' · 胜局中位 '+median(r.won)+
+    ' 秒 · 至少 60 秒 '+r.slow+' 胜 · 未出招且未反制 '+r.quiet+' 胜 · 出招 '+r.attacks+' 次 · 主反制机会 '+r.windows+
+    ' 次 · 成功操作 '+r.replies+' 次 · 破绽内 / 外伤害 '+Number(r.breach.toFixed(2))+' / '+Number(r.closed.toFixed(2))+
+    (key.startsWith('断环列车')?' · 机车 / 供电车 / 接头 '+[r.engines,r.wagons,r.couplers].join('/'):'')+
+    (key.startsWith('终曲指挥机')?' · 有效回送 '+r.answers+' 次':''));
+  for(const [key,count] of [...deaths].sort((a,b)=>b[1]-a[1]).slice(0,8))lines.push('战败来源 · '+key+' · '+count+' 战');
+  return lines;
 }
 
 function innerReport(orderedRuns){
@@ -724,6 +812,14 @@ function parseSample(s){
   }
   const door=(d,run)=>d && typeof d.sector==='string' && count(d.layer) && count(d.hp) && Array.isArray(d.options) &&
     d.options.length>=1 && d.options.length<=3 && d.options.every(o=>o && typeof o.kind==='string' && (o.threat===null || typeof o.threat==='string') && (o.special===undefined || name(o.special))) &&
+    (d.forecast===undefined || (run.bossRulesVersion>=22 && d.options.length>1 &&
+      ['merge','same','spent','module','gift'].includes(d.forecast))) &&
+    (d.detail===undefined || (['spent','module','gift'].includes(d.forecast) && ['route','band','threat'].includes(d.detail))) &&
+    (d.wait===undefined || (run.bossRulesVersion>=22 && Number.isFinite(d.wait) && d.wait>=0 && d.options.length>1)) &&
+    d.options.every(o=>o.affix===undefined || (run.bossRulesVersion>=22 && o.kind==='精英' && ['加固','迅捷','召集','共鸣','静默'].includes(o.affix))) &&
+    (d.battle?.tactics===undefined || (run.bossRulesVersion>=22 && validTactics(d.battle.tactics) &&
+      (d.options[d.chosen]?.kind==='首领' || !['attacks','windows','bossCuts','answers','engines','wagons','couplers','breach','closed'].some(k=>d.battle.tactics[k])) &&
+      d.battle.tactics.answers+d.battle.tactics.engines+d.battle.tactics.wagons+d.battle.tactics.couplers<=(d.battle.bossMechanic?.count??0))) &&
     (d.reserved===undefined || d.reserved===true) && (d.hold===undefined || ['兑现','失效'].includes(d.hold)) &&
     (d.battle?.fatal===undefined || name(d.battle.fatal)) && (d.battle?.phase===undefined || [1,2,3].includes(d.battle.phase)) &&
     (d.battle?.refitUses===undefined || count(d.battle.refitUses)) &&
@@ -776,6 +872,9 @@ function parseSample(s){
           r.passed===(i<t.steps.length-1 || t.result==='completed'))))) ||
     !Array.isArray(s.runs) || !s.runs.every(r=>attempt(r) && rowBuild(r) && (r.endedAt===null?r.won===null:typeof r.won==='boolean') &&
       (r.bossRulesVersion===undefined || count(r.bossRulesVersion)) &&
+      (r.activity===undefined || (r.bossRulesVersion>=22 && r.activity && count(r.activity.resumes) && count(r.activity.leaves) &&
+        (r.endedAt!==null?r.activity.state==='settled' && r.activity.stage==='settled':
+          ['base','door','battle','reward'].includes(r.activity.stage) && ['active','saved','replaced'].includes(r.activity.state)))) &&
       (r.guided===undefined || typeof r.guided==='boolean') &&
       (r.bands===undefined || (names(r.bands,3) && r.bands.every(b=>['跃频','标频','截频'].includes(b)) && new Set(r.bands).size===r.bands.length)) &&
       (r.completed===undefined || (typeof r.completed==='boolean' && r.endedAt!==null && (!r.completed || r.won) && names(r.finalBuild,60))) &&

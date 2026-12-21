@@ -1,7 +1,7 @@
 // The journal export and optional same-origin upload share the same local records.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-17.3';
+const trialBuild='2026-12-21.1';
 const trialSchema='2026-12-16.5';
 const trialBonusBuild='2026-12-16.5';
 const trialImpactBuild='2026-12-15.3';
@@ -193,7 +193,14 @@ function finishTrainingSample(attempt,result){
   autoSaveTrialJson();
   queueTrialUpload(true);
 }
-function storeTrialRun(won){
+function markTrialReplaced(slot){
+  if(trialMode!=='random' || slot.state!=='ready' || slot.raw===slotBaseline || !slotBaseline)return;
+  const key='run.'+slot.data.voyageId,run=sampleValue(key);
+  if(!run?.activity || run.endedAt!==null)return;
+  run.activity.state='replaced';
+  storeSample(key,run);queueTrialUpload(true);
+}
+function storeTrialRun(won,leaving=false){
   if(trialMode!=='random' || !trialDraft?.startedAt)return;
   const key='run.'+voyageId;
   if(sampleValue(key)?.endedAt!=null)return;
@@ -212,7 +219,11 @@ function storeTrialRun(won){
     const room=(bossDoor && (door.room || battle?.bossMechanic?.name)) || windows?.room || door.room;
     return {sector:sectorPlans[sector].name,layer,hp,entryCrystals:crystals,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat,
         ...(o.overload?{overload:true}:{}),
+        ...(bossRulesVersion>=22 && o.affix?{affix:o.affix}:{}),
         ...(o.special?{special:o.special}:{})})),
+      ...(door.forecast?{forecast:door.forecast,detail:door.detail}:{}),
+      ...(door.wait!==undefined?{wait:door.wait}:bossRulesVersion>=22 && doorway?.kind==='exits' &&
+        door===trialDraft.doors.at(-1) && door.chosen===null && options.length>1?{wait:Number(t.toFixed(2))}:{}),
       ...(door.reserved && after?{reserved:true}:{}),...(door.hold?{hold:door.hold}:{}),
       chosen:chosen===null?null:options.findIndex(o=>o.key===chosen),
       ...(room?{room}:{}),...(bossDoor?{bossBuild:door.build.map(id=>moduleCatalog[id].name)}:{}),
@@ -227,6 +238,7 @@ function storeTrialRun(won){
         phase:battle.phase,fatal:battle.fatal,refitUses:battle.refitUses,refitStats:battle.refitStats,
         ...(battle.finalHits?{finalHits:battle.finalHits}:{}),
         ...(battle.core?{core:battle.core}:{}),
+        ...(battle.tactics?{tactics:battle.tactics}:{}),
         ...(battle.bossMechanic?{bossMechanic:battle.bossMechanic}:{})},
       ...(windows?{recallWindows:windows}:{}),
       after:after && {hp:after.hp,crystals:after.crystals-crystals,echoes:after.echoes-echoes,
@@ -236,14 +248,18 @@ function storeTrialRun(won){
   const offers=trialDraft.offers.map(row=>({sector:row.sector,layer:row.layer,source:row.source,closed:row.closed,
     offered:names(row.offered),available:names(row.available),picked:names(row.picked)}));
   const uses=voyageStats.uses && Object.entries(voyageStats.uses).map(([id,count])=>({name:moduleCatalog[id].name,count}));
+  const stage=typeof won==='boolean'?'settled':doorway?doorway.kind==='base'?'base':'door':fighting?'battle':'reward';
+  const activity={stage,state:stage==='settled'?'settled':leaving?'saved':'active',
+    resumes:trialDraft.resumes??0,leaves:trialDraft.leaves??0};
   storeSample(key,{id:voyageId,build:trialDraft.build??null,bossRulesVersion,seed,silenceLevel,arrow:voyageArrow,form:voyageForm,startedAt:trialDraft.startedAt,endedAt:typeof won==='boolean'?Date.now():null,
     offers,offersPartial:trialDraft.partial,uses,refit:refits[rewardHistory.refit]?.[0],
+    ...(bossRulesVersion>=22?{activity}:{}),
     ...(bossRulesVersion>=9?{guided:!!voyageStats.guided}:{}),
     ...(typeof won==='boolean'?{finalBuild:names(owned),bands:leadingBands(owned),completed:won && sector===finaleSector && currentNode()?.type==='boss'}:{}),
     launchedAt:trialDraft.launchedAt,doors,doorsPartial:trialDraft.doorsPartial,
     won:won??null,recalls,choices:{legendBeforeBoss,dualAvailable:available,dualPicked:picked,threatOffered:optional,threatTaken:taken}});
   if(typeof won==='boolean')autoSaveTrialJson(voyageId);
-  queueTrialUpload(typeof won==='boolean');
+  queueTrialUpload(leaving || typeof won==='boolean');
 }
 function leadingBands(ids){
   const distinct=[...new Set(ids)];

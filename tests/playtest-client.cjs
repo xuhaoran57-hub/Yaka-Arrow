@@ -9,7 +9,7 @@ function part(file,from,to){
   const text=source(file),i=text.indexOf(from),j=text.indexOf(to,i+1);
   assert.ok(i>=0 && j>i,from);return text.slice(i,j);
 }
-function client({hints=true,twins=false,type='battle',build,url}={}){
+function client({hints=true,twins=false,type='battle',build,url,rules=10}={}){
   const db=new Map(),elements={},events={},noop=()=>{};
   const document={getElementById:id=>elements[id]??={parentElement:{},dataset:{collector:url}},addEventListener:noop};
   const e=vm.createContext({trialMode:'random',progressPrefix:'test.',document,window:{addEventListener:(name,fn)=>events[name]=fn},
@@ -18,8 +18,8 @@ function client({hints=true,twins=false,type='battle',build,url}={}){
     newLocalId:()=>'12-34-56-78',voyageId:'first',seed:0,sector:0,finaleSector:3,sectorPlans:[{name:'外环'}],nodeId:1,
     chart:{start:1,steps:7},currentNode:()=>({layer:1}),nodeKinds:{battle:{label:'战斗'}},moduleRoots:[],
     voyageStats:{uses:{}},voyageForm:0,voyageArrow:twins?'双生':'标准',owned:[],rewardHistory:{},moduleEffects:{},
-    bossRulesVersion:10,phase:'play',training:null,sparring:null,twinArrow:null,keys:new Set([' ']),preferences:{hints},
-    t:1,fast:0,health:6,comparisonMode:false,archiveEnabled:false,completedRoutes:[],roomTerrain:[],navigationHint:{},
+    bossRulesVersion:rules,phase:'play',training:null,sparring:null,twinArrow:null,keys:new Set([' ']),preferences:{hints},
+    t:1,fast:0,health:6,comparisonMode:false,archiveFacts:new Set(),archiveEnabled:false,completedRoutes:[],roomTerrain:[],navigationHint:{},
     moduleCatalog:[],setDoorway:noop,prepareBattleTerrain:noop,roomMirrored:()=>false,activeRoomTitle:()=>'首战',
     prepareRoomDeck:noop,updateRoomHud:noop,activateScene:noop,resizeArcadeSurface:noop,sendWave:noop,
     encounterHint:noop,draw:noop,writeVoyage:noop,resetSceneState(){e.m={active:0,passive:0,system:0,hurt:0,back:0,returnActive:0};},
@@ -148,12 +148,14 @@ test('客户端经本机 HTTP 发现收集器、提交快照、断网补交结�
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'yaka-client-')),server=createCollector({dir});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>{server.close();server.closeAllConnections();fs.rmSync(dir,{recursive:true,force:true});});
-  const e=client({url:'http://127.0.0.1:'+server.address().port+'/api/playtest'});
+  const e=client({rules:22,url:'http://127.0.0.1:'+server.address().port+'/api/playtest'});
   const saved=()=>JSON.parse(fs.readFileSync(path.join(dir,'12-34-56-78.json'),'utf8'));
   await e.connectTrialCollector();
   e.drawCombatCoaching();e.recall();e.sweep(e.a);e.storeTrialRun();
   await e.flushTrialUpload();
   assert.equal(saved().runs[0].doors[0].battle,null);
+  assert.equal(saved().runs[0].activity.stage,'battle');
+  e.m.tactics.blocked[0]=2;e.m.tactics.continued[0]=1;
   e.m.finals={trace:{damage:4,echo:{x:1,y:1,at:2}}};
   e.recordTrialStyle('trace');e.recordTrialStyle('trace');
   e.recordTrialBattle(true,null);e.storeTrialRun(true);
@@ -163,6 +165,9 @@ test('客户端经本机 HTTP 发现收集器、提交快照、断网补交结�
   assert.match(e.trialUploadStatus(),/将重试/);
   e.fetch=fetch;e.events.online();await e.flushTrialUpload();
   const data=saved(),door=parseSample(data)[0].runs[0].doors[0];
+  assert.equal(data.runs[0].activity.state,'settled');
+  assert.deepEqual(door.battle.tactics.blocked,[2,0,0,0]);
+  assert.deepEqual(door.battle.tactics.continued,[1,0]);
   assert.deepEqual(door.combat.finals,{trace:4});assert.deepEqual(door.formed,['trace']);
   assert.equal(door.recallWindows.cue.hit,1);assert.equal(door.combat.effective,1);
   assert.match(e.trialUploadStatus(),/最近成功提交/);

@@ -65,12 +65,19 @@ function runTrialMetricChecks(){
       if(node.event?.story!==3)continue;
       nodeId=node.id;events++;
       const paths=chartRoutes(chart).filter(route=>route.includes(node.id));
-      const valid=paths.every(path=>path.slice(path.indexOf(node.id)).some(id=>chart.nodes[id].exits.length>1));
+      const valid=paths.every(path=>path.slice(path.indexOf(node.id)).some(id=>{
+        const doors=chart.nodes[id].exits.map(i=>chart.nodes[i]);
+        const previews=doors.map(d=>d.exits.map(i=>forecastName(chart,chart.nodes[i])).sort().join('/'));
+        return new Set(previews).size>1;
+      }));
       const unavailable=!!beaconBlock();blocked+=Number(unavailable);
       equal(!unavailable,valid,'航标有效性 '+seed+' / '+nodeId);
     }
   }
-  equal([events,blocked],[306,110],'内核航标分布');
+  equal([events,blocked],[306,186],'内核航标分布');
+  visit(4055616904,8);
+  check(byName('调频接收').disabled && forecastKind(chart,currentNode())==='merge','所有路径只通向同一整备舱时禁售');
+  bossRulesVersion=21;check(!beaconBlock(),'旧航次保留航标旧定价规则');
   visit(13,10);reload();
   const invalid=byName('调频接收');
   check(invalid.disabled && instruments.panel.textContent.includes('没有可探路的分岔'),'末段单门有禁用说明');
@@ -79,12 +86,37 @@ function runTrialMetricChecks(){
   visit(0,7);const stale=byName('调频接收');
   echoCharges=1;stale.onclick();equal([crystals,echoCharges,ledger()],[80,1,[]],'剩余探路足够时拒绝旧按钮');
   echoCharges=0;crystals=1;stale.onclick();equal([crystals,echoCharges],[1,0],'支付前复查余额');
-  visit(7,5);byName('调频接收').click();reload();
+  visit(219,1);byName('调频接收').click();reload();
   equal([crystals,echoCharges,ledger().map(p=>p.kind)],[78,1,['截获航标']],'单门后仍有分岔时可购');
   instruments.panel.querySelector('button').click();equal([echoCharges,exitsEcho],[1,false],'单门不消耗');
   visit(0,7);byName('调频接收').click();instruments.panel.querySelector('button').click();reload();
   equal([crystals,echoCharges,exitsEcho],[78,0,true],'立即分岔只扣一次');
   check(hallDoors.some(d=>d.status.textContent.includes('门后')),'显示探路信息');
+  t=3.5;writeVoyage(false,true);
+  equal([sample().doors.at(-1).forecast,sample().doors.at(-1).wait,sample().activity.state,sample().activity.leaves],
+    ['spent',3.5,'saved',1],'记录门前等待与主动返回');
+  const resumeSlot=readVoyage(),resumeCount=sample().activity.resumes;
+  check(restoreVoyage(resumeSlot),'恢复等待中的分岔');
+  equal([sample().activity.resumes,sample().activity.state,echoCharges],[resumeCount+1,'active',0],'读档继续且不重复扣次');
+  const priorId=voyageId;
+  newRun(2696513289);markTrialReplaced(resumeSlot);
+  equal(sampleValue('run.'+priorId).activity.state,'replaced','只有成功替换后才标记重开');
+  route=[0,2,4];nodeId=4;crystals=2;owned=[0,13];echoCharges=1;
+  const beforePreview=rng;openExits();
+  const statuses=hallDoors.map(d=>d.status.textContent);
+  check(statuses.some(s=>s.includes('战·跃/战·截') && s.includes('免费强化')) &&
+    statuses.some(s=>s.includes('差 2 晶币') && s.includes('战·截')),'实测分岔预告倾向和差价');
+  equal([rng,echoCharges,sample().doors.at(-1).forecast],[beforePreview,0,'spent'],'门牌预览不消耗商店随机数');
+  for(const [key,id,kind,visible] of [[0,1,'same',false],[0,12,'merge',false],[654,16,'gift',true]]){
+    newRun(key);completedRoutes=[0,1].map(s=>chartRoutes(voyageChart(s))[0]);
+    sector=2;chart=voyageChart(2);nodeId=id;
+    route=chartRoutes(chart).find(path=>path.includes(id));
+    route=route.slice(0,route.indexOf(id)+1);echoCharges=1;openExits();
+    equal([doorway.forecast,exitsEcho,echoCharges],[kind,visible,1],'汇合、相同预告与隐藏航线免费探路 '+kind);
+    if(kind==='merge')check(hallDoors.every(d=>d.status.textContent.includes('后续汇合')),'汇合门给出免费说明');
+  }
+  const same={nodes:[{exits:[1,2]},{exits:[3]},{exits:[4]},{exits:[],type:'repair'},{exits:[],type:'repair'}]};
+  equal(forecastKind(same,same.nodes[0]),'same','不同节点但同一预告不扣次');
   const map={start:0,nodes:[{exits:[1,2]},{exits:[3],scrambled:true},{exits:[3]},{exits:[],scrambled:true}]};
   equal(guaranteedEchoUses(map),0,'全部信号被遮蔽时不消费');
   map.nodes[3].scrambled=false;equal(guaranteedEchoUses(map),1,'一扇门可提供新信息时可用');

@@ -40,7 +40,7 @@ function bossTitle(room){return rotationRoom(room)?.name??sectorPlans.find(plan=
 function bossOpening(room){
   if(bossRulesVersion>=14 && interactionHint(room))return interactionHint(room);
   if(bossRulesVersion>=19 && room===firstRotationRoom+trainBoss-firstRotationType)
-    return '开场踩亮踏板截停机车，推迟扇射，趁破绽连击。';
+    return '开场踩亮踏板截停机车，推迟扇射，趁破绽连击。'+(bossRulesVersion>=22?'第 4 次截停机车起，每次再扣 5 血。':'');
   if(room===firstRotationRoom+tideBoss-firstRotationType)return '箭过透镜后横移，金线穿过球心就松手。';
   return rotationRoom(room)?.notes[0]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[0]??'';
 }
@@ -266,6 +266,7 @@ function stepEchoScribe(e,s,u,dt){
   const head=readerStand(e);
   move(e,u>=3.2?head:fixedPoint(8,3.5),4*dt);
   if(crossesTime(u,dt,3.6) && e.nextPath){
+    bossAttack(e);
     const path=e.nextPath;delete e.nextPath;
     e.replay={path,index:1,start:t+1,x:path[0].x,y:path[0].y,hit:false};
   }
@@ -345,6 +346,7 @@ function trainVolleyAt(rig){
 function trainX(u){return u<5.6?2+12*ramp(u,0,5.6):14-12*ramp(u,5.6,8.8);}
 function stepSwitchTrain(e,s,u,dt){
   const wagon=rigPart('wagon'),joint=rigPart('coupler'),plate=dist(p,railPlate)<.65;
+  if(m.tactics && !s.plateOffered && u>=0){s.plateOffered=true;m.tactics.windows++;}
   if(plate && !s.onPlate && !s.divert && u<4.25){
     s.divert=u<=2.05?'engine':e.phase>=2?'wagon':null;
     if(s.divert)bossCue(e,s.divert==='engine'?'机车进支线':'供电车进支线');
@@ -361,8 +363,12 @@ function stepSwitchTrain(e,s,u,dt){
   if(e.phase>=2){wagon.hp=1;drive(wagon,clock-2.2,s.divert==='wagon');}
   const stoppedAt=s.divert==='engine'?2.05:4.25;
   if(s.divert && crossesTime(u,dt,stoppedAt)){
-    if(s.divert==='engine')e.breach=t+2;
-    rewardBossMove(e,s.divert==='engine'?'机车停靠 · 腹甲打开':'供电车停靠');
+    const engine=s.divert==='engine';
+    if(engine)e.breach=t+2;
+    if(m.tactics)m.tactics[engine?'engines':'wagons']++;
+    const boosted=engine && m.tactics?.engines>=4;
+    rewardBossMove(e,boosted?'截停机车 · 追加 5':engine?'机车停靠 · 腹甲打开':'供电车停靠',boosted?5:0);
+    if(e.hp<=0 || e.rig!==s)return;
   }
   if(e.phase===3 && clock>=5.5 && clock<7.4){
     wagon.x=e.x+(mirror?-1:1)*1.0;wagon.y=e.y+1.65;
@@ -422,6 +428,11 @@ function stepRotationBoss(e,dt){
   if(t<e.spawn || e.shieldUntil>t)return;
   const s=e.rig,u=t-s.start;
   const pattern=bossRulesVersion>=14?interactivePatterns[e.type]:null;
+  // Each active rig cycle offers one main interaction. The conductor and train
+  // only count their specific answer and engine windows when those open.
+  if(m.tactics && !s.offered && u>=0 && !s.stall && ![conductorBoss,trainBoss].includes(e.type)){
+    s.offered=true;m.tactics.windows++;
+  }
   (pattern??bossPatterns[e.type-firstRotationType])(e,s,u,dt);
   if(resolveHullContact(e,p))hurt(e,'机身碰撞');
   if(pattern && e.type===ramBoss && (e.rig.transit || e.rig.stall)){e.charge=false;return;}
@@ -501,6 +512,7 @@ function bossReturnContact(e,arrow){
       rewardBossMove(b,'反潮 · 核心外露',1+Math.min(3,arrow.piercedCount??0));
     }else rewardBossMove(b,'反潮',bossRulesVersion>=2?7:5);
   }else if(b.type===trainBoss && e.part==='coupler' && !s.powerCut){
+    if(m.tactics)m.tactics.couplers++;
     s.powerCut=u;b.breach=t+2;rewardBossMove(b,'断电停靠',4);
   }
 }
@@ -525,6 +537,9 @@ function validRotationBattle(data,battle){
     f.maxHp===(type===tugBoss?6:1) && f.hp<=f.maxHp)))return false;
   if(foes.some(f=>f!==e && f.type!==rigPartType && (f.type!==0 || !(f.silenceWing || type===craneBoss || type===tugBoss))))return false;
   const s=e.rig;
+  for(const k of ['plateOffered','phraseOffered','offered'])if(s[k]!==undefined &&
+    (!(data.bossRulesVersion>=22) || s[k]!==true ||
+      k!==(type===trainBoss?'plateOffered':type===conductorBoss?'phraseOffered':'offered')))return false;
   const lock=e.fireLock;
   const counts=battle.metrics?.fireLocks;
   if(counts!==undefined && (!(data.bossRulesVersion>=17) || !fireLockBosses.has(type) ||

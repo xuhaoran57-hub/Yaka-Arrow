@@ -25,6 +25,7 @@ function dashboard(reports){
     const gains=paragraphs(/^(成长 · |改装收益 · |改装首次收益 · |改装加伤 · )/);
     const first=paragraphs(/^(首战对照|旧版首战) · /),locks=paragraphs(/^定点反击 · /);
     const core=paragraphs(/^内核(超载精英)? · /);
+    const tactics=paragraphs(/^(航次去向|探路|断链|超载协同|首领交锋|实战触发|抵达人数|战败来源) · /);
     const groups=[['航程改装明细',/^(免费选项 · |改装 · )/],['选牌和构筑',/^(模块 · |通关主频段 · )/],['特殊门和消费',/^(特殊门 · |留货 · |晶币消费)/],['战败复盘','战败 · ']];
     const extras=groups.map(([title,test])=>{
       const rows=lines.filter(line=>typeof test==='string'?line.startsWith(test):test.test(line));
@@ -35,6 +36,7 @@ function dashboard(reports){
       (refits?'<h3>航程改装与构筑成长</h3><main>'+refits+'</main><p>'+esc(timing??'')+'。触发率按领取后已结算且有明细的首战、前两战分别统计。内核只统计首战已结算且记录改装进度的航次，已强化包含觉醒。</p>':'')+
       (first?'<h3>安装后首战对照</h3><p>同一改装按来源分组。只取安装后的第一战，独立触发和加伤命中都计入。实际扣血或消弹才算收益。缺明细、来源未明和未结算不进入分母。</p>'+first:'')+
       (locks?'<h3>首领定点反击</h3><p>每次锁定只计一个首次结果。后续反击单列，累计扣血含首次与后续反击。</p>'+locks:'')+
+      (tactics?'<h3>航次进度与战斗反制</h3><p>只计有相应明细的同版航次。门前时间按游戏内秒数计，含走向舱门的时间。未结算只表示最后记录的位置，无法推断离开原因。首遇和再战按同一玩家遇到同一首领的顺序分组。</p>'+tactics:'')+
       (core?'<h3>内核交锋与超载精英</h3><p>按已结算且有明细的战斗分组。连续弹丸和扇射按一次出招统计，首次出招均值只计成功出招的战斗。超载选择率只计已选择的分岔。</p>'+core:'')+
       (impact || gains?'<h3>改装实际收益与成长时间</h3><main>'+impact+'</main>'+gains+
         '<p>第三跳和叠印加伤单列，分母为同批战斗的敌人总扣血。加伤已经包含在原命中中，不重复相加。</p>'+

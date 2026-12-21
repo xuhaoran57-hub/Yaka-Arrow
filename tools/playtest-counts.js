@@ -33,4 +33,20 @@ function validCoreCounts(row,seconds){
     row.broken<=row.links && row.links<=2 &&
     (row.fired===0?row.first===null:Number.isFinite(row.first) && row.first>=0 && row.first<=seconds+.005001);
 }
-if(typeof module!=='undefined' && module.exports)module.exports={lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCoreCounts};
+// One battle, shared by save validation, the client export and the collector.
+// Sources in order: moving elite, deck field, beacon and final core.
+function newTactics(){
+  return {blocked:[0,0,0,0],continued:[0,0],calls:0,shields:0,escorts:0,support:0,
+    seals:0,cuts:0,bossCuts:0,attacks:0,windows:0,answers:0,engines:0,wagons:0,couplers:0,breach:0,closed:0};
+}
+function validTactics(row){
+  const count=v=>Number.isSafeInteger(v) && v>=0 && v<=1e6;
+  return !!row && row.bossCuts<=row.cuts && row.answers+row.engines<=row.windows &&
+    row.escorts<=2 && row.support<=1 && Object.keys(row).length===Object.keys(newTactics()).length &&
+    Object.keys(newTactics()).every(k=>{
+      if(k==='blocked'||k==='continued')return Array.isArray(row[k]) && row[k].length===(k==='blocked'?4:2) && row[k].every(count);
+      if(k==='breach'||k==='closed')return Number.isFinite(row[k]) && row[k]>=0 && row[k]<=1e9;
+      return count(row[k]);
+    });
+}
+if(typeof module!=='undefined' && module.exports)module.exports={newTactics,validTactics,lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCoreCounts};

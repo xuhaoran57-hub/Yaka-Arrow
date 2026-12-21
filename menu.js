@@ -138,7 +138,10 @@ $('#slot-accept').onclick=()=>{
   const slot=readVoyage();
   if(dailyMode && slotAction==='replace' && replacementSeed!==todayDailySeed()){showDailySetup();return;}
   if(slot.raw!==displayedSlot){showSlot(slotAction,slot,replacementSeed,...replacementLaunch);return;}
-  if(slotAction==='replace')newRun(replacementSeed,undefined,...replacementLaunch);
+  if(slotAction==='replace'){
+    newRun(replacementSeed,undefined,...replacementLaunch);
+    markTrialReplaced(slot);
+  }
   else if(!restoreVoyage(slot))showSlot('load',slot);
 };
 $('#slot-back').onclick=()=>showMainMenu(slotAction==='replace'?'menu-start':'menu-load');
@@ -210,7 +213,7 @@ $('#options-back').onclick=()=>{
 function leaveVoyage(){
   if(tourMode){tourResult('已结束体验');return;}
   if(sparring){showPractice();return;}
-  if((phase==='end'&&!pendingReward) || writeVoyage()){showMainMenu();return;}
+  if((phase==='end'&&!pendingReward) || writeVoyage(false,true)){showMainMenu();return;}
   panel(saveIssue,[
     ['留在游戏',()=>{if(phase==='end')showReward();else showPause();}],
     ['放弃未保存的进度，返回主菜单',()=>showMainMenu()]

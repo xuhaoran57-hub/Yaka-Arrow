@@ -64,6 +64,8 @@ function chainDescription(source){
 }
 function enemyReadout(e){
   const details=[];
+  if(m.tactics && e.boss && e.type===trainBoss)details.push('截停机车 '+m.tactics.engines+' 次 · 第 4 次起追加 5');
+  if(m.tactics && e.boss && e.type===conductorBoss)details.push('有效回送 '+m.tactics.answers+' 次 · 第 5 次起扣 10');
   if(e.spawn>t)details.push('即将入场');
   if(e.elite==='静默')details.push(chainDescription(e));
   if(hasAffix(e,'加固'))details.push(e.ward?'装甲 ×1':'装甲已碎');
@@ -118,7 +120,9 @@ function showBattleGuide(){
   for(const e of foes.filter(e=>e.elite || e.boss)){
     const name=e.boss?bossTitle(n):affixTitle(e.elite,e.extraAffix)+' · '+labels[e.type];
     const tip=e.elite==='召集' && !roomVersion?'入场 4 秒后首次召集，随后每 8 秒召集两只蜂，最多 3 次。':eliteAdvice(e.elite,bossRulesVersion);
-    card(name+'　'+Math.ceil(e.hp)+'/'+e.maxHp,enemyReadout(e),tip+eliteAdvice(e.extraAffix,bossRulesVersion)+enemyCounter(e),signalInks[e.elite]);
+    const extra=overloadHint(e.elite,e.extraAffix);
+    const advice=extra && (armorTransfer(e) || flankCaller(e))?extra:extra+tip+eliteAdvice(e.extraAffix,bossRulesVersion);
+    card(name+'　'+Math.ceil(e.hp)+'/'+e.maxHp,enemyReadout(e),advice+enemyCounter(e),signalInks[e.elite]);
   }
   if(m.core && m.core.plan!=='常规'){
     const info=m.coreLink?m.coreLink.map(i=>labels[es[i].type]).join(' ↔ '):m.core.broken?'连线已解除':'';
@@ -126,6 +130,7 @@ function showBattleGuide(){
   }
   const field=centralSilence();
   if(field)card('中央断链场',chainDescription(field),'圈内不能续跳，可直接发射或收箭。其他实线圈仍会断链。',signalInks.静默);
+  if(m.tactics && sector>=2 && has(3) && has(6))card('标频＋截频','已触发 '+m.tactics.seals+' 次',sealCutTip);
   if(encounter.threat || encounter.type==='challenge'){
     card(battleObjective(),'',encounter.threat?threatAdvice(encounter.threat):
       encounter.rule==='无伤'?'无伤清场才能获得挑战奖励。':'45 秒内清场才能获得挑战奖励。');
@@ -268,6 +273,7 @@ function drawEliteSignal(e){
   }else if(hasAffix(e,'加固')){
     if(!e.ward && !e.extraAffix)return;
     if(e.ward)title+=' ×1';
+    else if(armorTransfer(e))return;
     else title=displayAffix(e.elite==='加固'?e.extraAffix:e.elite);
   }
   if(hasAffix(e,'召集') && canSummon(e) && e.summonAt-t<=2){
@@ -278,7 +284,7 @@ function drawEliteSignal(e){
   signalLabel(e,title,ink,Math.max(1,enemySize(e)*.53+.35),true);
 }
 function drawEliteRange(e){
-  if(hasAffix(e,'共鸣') && e.hp<=e.maxHp*.5){
+  if(hasAffix(e,'共鸣') && (armorTransfer(e)?e.ward:e.hp<=e.maxHp*.5)){
     const ink=signalInks.共鸣;
     ctx.save();ctx.setLineDash([.08,.16]);
     signalArc(e.x,e.y,3,0,Math.PI*2,ink,1.4);ctx.restore();
@@ -297,7 +303,7 @@ function drawEliteRange(e){
       dial(at.x,at.y,.29,ink);mirrorGem(at.x,at.y,.095,ink);
     }
   }
-  if(hasAffix(e,'迅捷') && !(e.tunedUntil>t) && (e.dash>t || [0,1,4].includes(e.type))){
+  if((hasAffix(e,'迅捷') || escortRush(e)) && !(e.tunedUntil>t) && (e.dash>t || [0,1,4].includes(e.type))){
     const ink=signalInks.迅捷;
     ctx.save();
     for(const step of [.55,.79]){
@@ -309,6 +315,43 @@ function drawEliteRange(e){
   }
 }
 
+function bladeLanded(e){
+  return m.tactics && e.type===6 && e.boss && e.action==='冲刺' && !e.charge && !(e.dash>t) &&
+    !(e.shieldUntil>t) && t-e.firedAt<1.55;
+}
+function warnBodyContact(e){
+  return m.tactics && !(e.shieldUntil>t) && ((e.type===6 && e.boss && (bladeLanded(e) || e.dash>t || dist(e,p)<contactRadius(e)+.95)) ||
+    (n===reflectorRoom && e.type===4 && dist(e,p)<contactRadius(e)+1.5));
+}
+function drawBodyContact(e){
+  const r=contactRadius(e);
+  signalArc(e.x,e.y,r,0,Math.PI*2,'#4d1424',4);
+  signalArc(e.x,e.y,r,0,Math.PI*2,'#ff887c',2);
+}
+function drawBladePath(e){
+  const end=dashEndpoint(e),r=contactRadius(e),locked=!e.charge || e.until-t<=.35;
+  const ink=locked?'#ff8077':'#ffcd85';
+  // Movement clamps the two axes separately, so a dash can slide along the wall.
+  const vx=Math.cos(e.angle),vy=Math.sin(e.angle);
+  const reach=Math.min(vx?Math.abs((end.x-e.x)/vx):Infinity,vy?Math.abs((end.y-e.y)/vy):Infinity);
+  let start=e;
+  ctx.save();
+  if(!locked)ctx.setLineDash([.14,.13]);
+  for(const stop of [{x:e.x+vx*reach,y:e.y+vy*reach},end]){
+    const d=dist(start,stop);
+    if(d>.001){
+      const dx=(start.y-stop.y)*r/d,dy=(stop.x-start.x)*r/d;
+      for(const side of [-1,1])line(start.x+dx*side,start.y+dy*side,stop.x+dx*side,stop.y+dy*side,ink,.04);
+      line(start.x,start.y,stop.x,stop.y,ink,.03);
+    }
+    start=stop;
+  }
+  dial(end.x,end.y,r,ink);
+  ctx.restore();
+  pixelLine(end.x-.14,end.y-.14,end.x+.14,end.y+.14,ink,2);
+  pixelLine(end.x-.14,end.y+.14,end.x+.14,end.y-.14,ink,2);
+  if(locked && e.charge)signalLabel(end,'锁定 · 侧移',ink,1.06,true);
+}
 function drawTacticalGuides(target,twin){
   ctx.save();
   drawInnerSignals();
@@ -320,11 +363,12 @@ function drawTacticalGuides(target,twin){
     }
     if(e.elite)drawEliteRange(e);
     const contact=(e.type<=8 || e.type===carrierType || e.type===regentType) && !e.bay;
-    if(contact && !(e.shieldUntil>t) && dist(e,p)<contactRadius(e)+.95)
+    const blade=m.tactics && e.type===6 && e.boss;
+    if(contact && !(e.shieldUntil>t) && dist(e,p)<contactRadius(e)+.95 && !warnBodyContact(e))
       signalArc(e.x,e.y,contactRadius(e),0,Math.PI*2,'#ff887c');
-    if(e.charge && e.action==='冲刺'){
-      const run=dashReach(e);
-      const x=bounded(e.x+Math.cos(e.angle)*run,.5,15.5),y=bounded(e.y+Math.sin(e.angle)*run,.5,9.5);
+    if(blade && (e.dash>t || (e.charge && e.action==='冲刺')))drawBladePath(e);
+    else if(e.charge && e.action==='冲刺'){
+      const {x,y}=dashEndpoint(e);
       dial(x,y,contactRadius(e),'#ff9386');
       pixelLine(x-.14,y-.14,x+.14,y+.14,'#ff9386',2);
       pixelLine(x-.14,y+.14,x+.14,y-.14,'#ff9386',2);
@@ -352,13 +396,13 @@ function drawTacticalGuides(target,twin){
     if(e.type===regentType){
       const core=regentCore(e);dial(core.x,core.y,.37,'#89ffce');
     }
-    if(!preferences.hints)continue;
     const aim=[target,twin,a.goal,twinArrow?.goal].includes(e);
-    if(aim && reflectsArrow(e)){
-      const end=reflectedEndpoint(e,a);
+    if(aim && reflectsArrow(e) && (preferences.hints || (m.tactics && n===reflectorRoom))){
+      const end=reflectedEndpoint(e,twinArrow?.goal===e?twinArrow:a);
       ctx.setLineDash([.1,.1]);line(e.x,e.y,end.x,end.y,'#99e8ff',.045);ctx.setLineDash([]);
       dial(end.x,end.y,.23,'#99e8ff');
     }
+    if(!preferences.hints)continue;
     if(aim && n===freightRoom && es.some(j=>activeJammer(j) && dist(e,j)<=jammerRadius) && !inSilenceField(e)){
       ctx.setLineDash([.18,.15]);dial(e.x,e.y,jumpReach(false,e),'#ffb075');ctx.setLineDash([]);
     }
@@ -383,8 +427,9 @@ function drawBossReadout(e){
     signalLabel(e,armor,armor==='已穿甲'?'#83ffc1':'#ffdb82',1.43);
   if(lock && !lock.at && lock.shots>0)signalLabel(p,'锁定 '+lock.shots+'/3','#ffc990',.92);
   if(e.type===trainBoss && age>=0 && !s.divert && age<4.25 && (age<=2.05 || e.phase>=2)){
-    signalLabel(railPlate,age<=2.05?'引机车':'引供电车','#ffdb86',.74);
+    signalLabel(railPlate,age<=2.05?(m.tactics?.engines>=3?'截停 +5':'引机车'):'引供电车','#ffdb86',.74);
   }
+  if(e.type===conductorBoss && m.tactics?.answers>=4 && !s.answered)signalLabel(e,'回送 10','#ffdb86',.91);
   if(e.type===tugBoss && s.aim && age<tugFire && towBee())signalLabel(towBee(),'引蜂挡弹','#9be8df',.73);
   if(e.type===ramBoss && s.buffer!=null && !s.stall && bossRulesVersion>=14)
     signalLabel(fixedPoint(...crossingBuffers[s.buffer]),'撞墩','#9affd5',.82);
@@ -418,6 +463,9 @@ function drawBattleReadouts(){
   }
   for(const e of alive){
     if(e.spawn>t)continue;
+    if(bladeLanded(e))signalLabel(e,'避开机身','#ff9386',1.34,true);
+    if(e.type===4 && warnBodyContact(e))
+      signalLabel(e,'退开 · 绕背','#ffb38b',e.elite?1.44:.84,true);
     if(e.type===beaconType)signalLabel(e,'信标 · 常驻断链','#dfbcff',.84,true);
     if(e.type===jammerType)signalLabel(e,'跳距 −2','#ffb276',.85,true);
     if(e.type===catcherType && arrowHeldBy(e)){
@@ -425,7 +473,7 @@ function drawBattleReadouts(){
     }
     if(e.type===tetherType && a.tetherFirst && e!==a.tetherFirst)signalLabel(e,'再中此机','#ffde85',.75);
     if(reflectsArrow(e) && (t<e.spawn+1.4 || a.goal===e || a.last===e))
-      signalLabel(e,has(18)?'回扫卸盾':'反射 · 回扫','#a9ecff',.83);
+      signalLabel(e,has(18)?'回扫卸盾':'反射 · 回扫','#a9ecff',.83,!!m.tactics && n===reflectorRoom);
     if(e.type===mirrorMachineType || e.type===scribeBoss){
       if(e.replay)signalLabel(e,e.replay.start>t?'即将重放':'重放中','#ffadde');
       else if(e.nextPath || a.mirrorTrace)signalLabel(e,'记录回程','#e2c2ff');

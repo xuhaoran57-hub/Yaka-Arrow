@@ -149,6 +149,37 @@ test('内核按战斗统计出招与侧翼，不把无明细的旧舱计为无�
   }
 });
 
+test('规则 22 按玩家与首领区分首遇、再战和未选分岔，实际行动只累计一次',t=>{
+  const build='2026-12-21.1';
+  const {newTactics}=require('../tools/playtest-counts.js');
+  const boss={sector:'终局',layer:1,hp:4,chosen:0,options:[{kind:'首领',threat:null}],room:'终曲指挥机',after:null,
+    battle:{won:true,hurt:0,seconds:56,reward:'',bossMechanic:{name:'终曲指挥机',action:'回送',count:5},
+      tactics:{...newTactics(),answers:5,windows:7,attacks:2,breach:35.25,closed:54.75}}};
+  const elite={sector:'内核',layer:3,hp:5,chosen:1,options:[{kind:'战斗',threat:null},{kind:'精英',threat:null,affix:'静默',overload:true}],
+    wait:3.5,forecast:'spent',detail:'band',after:null,battle:{won:true,hurt:1,seconds:20,reward:'',
+      core:{plan:'常规',affix:'静默',extra:'召集',casts:3,fired:2,cuts:1,first:2,links:0,broken:0,specials:0,sideFired:1},
+      tactics:{...newTactics(),calls:2,blocked:[3,2,1,0],continued:[2,1]}}};
+  const base={...example.runs[0],build,bossRulesVersion:22,launchedAt:instant-500,doorsPartial:false,
+    activity:{stage:'settled',state:'settled',leaves:0,resumes:0},won:true};
+  const sample={...example,build,visits:[{build,day:example.exportDay}],runs:[
+    {...base,id:'a',doors:[elite,boss]},{...base,id:'b',doors:[boss]},
+    {...base,id:'c',won:null,endedAt:null,activity:{stage:'door',state:'saved',leaves:1,resumes:2},
+      doors:[{...elite,chosen:null,battle:null,forecast:'merge',detail:undefined,wait:4.5}]}]};
+  const report=sampleReport(t,[sample,sample])();
+  assert.match(report,/抵达人数 · 内核 1\/1.*终局 1\/1/);
+  assert.match(report,/航次去向 · 3 趟 · 已结算 2 · 保存返回 1.*读档 2 次/);
+  assert.match(report,/探路 · 航标消耗 1 次.*汇合 1 处.*0\/1\/0.*未选 1 处.*4.5 秒/);
+  assert.match(report,/断链 · 3 战.*3\/2\/1\/0.*2\/1/);
+  assert.match(report,/超载协同 · 召集＋断链 · 1 战.*召集 2 批/);
+  for(const group of ['首遇','再战'])assert.match(report,new RegExp('终曲指挥机 · '+group+' · 胜场 1/1.*35.25 / 54.75.*有效回送 5 次'));
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/航次进度与战斗反制/);
+  for(const patch of [r=>r.activity.resumes=-1,r=>r.activity.state='active',r=>r.doors[0].wait=-1,
+    r=>r.doors[0].forecast='other',r=>r.doors[0].battle.tactics.blocked=[1,2],
+    r=>r.doors[1].battle.tactics.answers=6,r=>r.doors[1].battle.tactics.windows=4,r=>r.bossRulesVersion=21]){
+    const bad=structuredClone(sample);patch(bad.runs[0]);assert.throws(()=>parseSample(bad),/格式/);
+  }
+});
+
 test('定点反击分首领汇总，零锁定和未知分开，每次锁定只有一个首次结果',t=>{
   const build='2026-12-16.5',name='落锤吊机';
   const zero=require('../tools/playtest-counts.js').newLockCounts();

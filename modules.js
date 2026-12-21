@@ -66,14 +66,17 @@ const moduleCatalog = [
   ['幕间','rare','branch',[6],'每舱首次打断蓄力后，获得 1 秒无敌。']
 ].map(([name,quality,kind,roots,description,arrow],id)=>({id,name,quality,kind,roots,description,arrow}));
 
+const sealCutTip='标频＋截频 · 内核起每发首次回程引爆 +1，目标刚被打断或处于破绽时改为 +2。';
 function moduleDescription(card,catalog=false){
+  const duet=(catalog?currentBossRules:bossRulesVersion)>=22 && (catalog || (card.id===3 && has(6)) || (card.id===6 && has(3)))?' '+sealCutTip:'';
   if((catalog?currentBossRules:bossRulesVersion)>=11){
     if(card.id===0)return '连中 3 个不同敌人，下一跳双速双伤。非首领战中，强化跳的基础搜索半径再加 1 格。';
-    if(card.id===3)return '去程标记 5 秒，回程引爆 +2。去程击破时，1.8 格内最多 2 个未标记的非首领目标各受 1 点伤害。';
-    if(card.id===6)return '首击打断蓄力，清除目标 1.6 格内至多 2 枚敌弹，同一目标免疫打断 3 秒。';
+    if(card.id===3)return '去程标记 5 秒，回程引爆 +2。去程击破时，1.8 格内最多 2 个未标记的非首领目标各受 1 点伤害。'+duet;
+    if(card.id===6)return '首击打断蓄力，清除目标 1.6 格内至多 2 枚敌弹，同一目标免疫打断 3 秒。'+duet;
     if(card.id===moduleEffects.silence)return '打断清弹强化至 2.5 格内最多 4 枚。';
     if(card.id===moduleEffects.split && (catalog || !silenceLevel))return card.description+'常规航次的余音首击也能分裂，副箭造成七成伤害。';
   }
+  if(card.id===21 && (catalog?currentBossRules:bossRulesVersion)>=22)return '预告下一层的出口类型、战斗倾向与附加威胁。杂波仍然隐藏。';
   if(catalog)return card.description;
   if(card.id===moduleEffects.silentLine)return card.description+finaleHint('silent');
   return card.id===12 && usesLegacyPiercingTip()?'每级去程伤害 +1。':card.description;

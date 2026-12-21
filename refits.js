@@ -269,19 +269,22 @@ function saleAt(node,zone=sector){
   return bossRulesVersion>=7 && node.type==='shop' && node.layer>2 &&
     chartRandom(Math.imul(seed^0x1627d9,0x85ebca77),zone,node.id)()<.25;
 }
-function shopArrival(node){
-  const stock=rollStock(),shop={kind:'shop',stock,healed:false};
+function shopArrival(node,preview=false){
+  // Forecast with a private copy of the voyage stream. Never claim a reservation on the door.
+  let state=rng;
+  const stock=preview?rollStock(()=> (state=nextRandomState(state))/4294967296,node):rollStock();
+  const shop={kind:'shop',stock,healed:false};
   if(bossRulesVersion<7)return shop;
   const reserved=rewardHistory.reserved;
   if(reserved!==undefined){
-    delete rewardHistory.reserved;
+    if(!preview)delete rewardHistory.reserved;
     if(eligible(reserved) && voyagePool().some(c=>c.id===reserved) && stock.length){
       const found=stock.find(item=>item.id===reserved);
       const item=found??{id:reserved,price:marketPrice(regularShopPrice(moduleCatalog[reserved])),sold:false};
       if(!found)stock[stock.length-1]=item;
       item.held=true;
     }else shop.released=true;
-    const arrival=trialArrival();
+    const arrival=!preview && trialArrival();
     if(arrival)arrival.hold=shop.released?'失效':'兑现';
   }
   if(stock.length && saleAt(node)){

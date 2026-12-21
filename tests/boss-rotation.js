@@ -443,6 +443,7 @@ function runBossRotationRegressions(){
   const moves=m.bossMoves;checkpoint();
   until('返场再接一拍',()=>boss.rig.encore,playCounter);
   check(m.bossMoves===moves && boss.breach>=t+1-simulationStep-1e-8,'返场只延长破绽不重复扣血');
+  check(m.tactics.answers===moves && m.tactics.windows>=moves,'返场不额外累计有效回送次数');
   checkpoint();
 
   const lureRam=()=>{
@@ -626,6 +627,30 @@ function runBossRotationRegressions(){
   check(!solidRotationHull(boss),'断电列车没有附加机身碰撞');
   until('两秒后恢复运行',()=>t>cut+2.45 && Math.abs(boss.x-engineX)>.25);
 
+  check(m.tactics.wagons===1 && m.tactics.couplers===1 && !m.tactics.engines,'供电车和接头不计入机车奖励');
+  for(const rules of [21,22]){
+    boardBoss(34,'标准',[],undefined,rules);
+    for(let i=1;i<=5;i++){
+      if(i>1)newBossCycle(boss,t+2);
+      const s=boss.rig,prior=boss.hp;
+      t=s.start+conductorScore(boss,0).open+.1;
+      const stamp={hornBeat:s.start};
+      answerPhrase(boss,[stamp]);answerPhrase(boss,[stamp]);
+      check(prior-boss.hp===(rules===22 && i>=5?10:5),'每轮首次回送奖励 '+rules+' / '+i);
+      if(i===4)checkpoint();
+    }
+    if(rules===22)check(m.tactics.answers===5 && m.tactics.windows===5 && m.tactics.breach===30,'有效回送与实际破绽伤害跨档累计');
+    boardBoss(33,'标准',[],undefined,rules);
+    for(let i=1;i<=4;i++){
+      if(i>1)newBossCycle(boss,t+2);
+      const s=boss.rig,prior=boss.hp;
+      s.onPlate=false;Object.assign(p,railPlate);t=s.start+1;
+      stepSwitchTrain(boss,s,1,simulationStep);t=s.start+2.05;stepSwitchTrain(boss,s,2.05,simulationStep);
+      check(prior-boss.hp===(rules===22 && i>=4?5:0),'截停机车奖励 '+rules+' / '+i);
+      if(i===3)checkpoint();
+    }
+    if(rules===22)check(m.tactics.engines===4 && m.tactics.windows===4 && m.tactics.breach===5,'第四次机车追加直伤');
+  }
   newRun(0,undefined,0,false);
   const old=readVoyage();
   check(!Object.hasOwn(old.data,'bossRoster') && !Object.hasOwn(old.data,'bossRulesVersion'),'原始航次无名单和轮换规则号');

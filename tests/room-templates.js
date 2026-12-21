@@ -248,10 +248,13 @@ function runRoomTemplateRegressions(){
       p.x=8;p.y=5;const target=spawn(2,10,4,0,true);target.next=99;
       check(inSilenceField({x:9.5,y:4}) && !inSilenceField({x:9.51,y:4}),'移动圈半径 1.5 格');
       input(' ',true);check(a.goal===source,'圈内可以首发');
-      Object.assign(a,{x:8,y:4,last:source});check(!next(a),'圈内停跳');
+      Object.assign(a,{x:8,y:4,last:source,first:false});check(!next(a),'圈内停跳');
       seekNextTarget(a);
       check(a.state==='wait' && fx.some(f=>f.kind==='chainStop'),'有可跳目标才提示断链');
+      stepArrow(a,simulationStep,null);
+      check(m.tactics.blocked[0]===1 && !m.tactics.continued[0],'等待时只记一次阻断');
       t=source.spawn+3.6;stepArrow(a,simulationStep,null);
+      check(m.tactics.continued[0]===1,'进入短暂停用窗口后续跳一次');
       check(a.goal===target && a.state==='out','断链暂停时原箭继续跳');
       const prior=source.x;p.x=3;p.y=4;t=4;enemyStep(source,.2);
       check(source.x<prior && !inSilenceField({x:9.5,y:4}),'断链圈跟随实体移动');
@@ -335,11 +338,16 @@ function runRoomTemplateRegressions(){
     const old=es.find(e=>e.elite);
     check(!old.charge && !old.extraAffix && !m.core && old.hp===21,'规则 20 保持旧开场与体力');
     checkpoint();
+    inner(2175734977,2,21);
+    const legacy=es.find(e=>e.elite);
+    near(legacy.summonAt,legacy.spawn+8,'规则 21 召集计时不变');
+    check(!m.tactics,'旧航次不补填交锋数据');
+    checkpoint();
     const node=inner(2175734977,2),door=exitSpec(node,false);
     let cannon=es.find(e=>e.elite);
     check(door.badge==='超载精英' && door.status.includes('断链＋召集脉冲炮台') &&
       cannon.extraAffix==='召集' && cannon.elite==='静默' && cannon.hp===24 && cannon.charge,'超载预览、双词缀与精英体力');
-    near(cannon.summonAt,cannon.spawn+8,'副词缀召集计时');
+    near(cannon.summonAt,cannon.spawn+1.5,'副词缀召集计时');
     near(cannon.until,2,'入场预警 1.2 秒');
     t=1.75;
     const slot=checkpoint(),bad=JSON.parse(slot.raw);
@@ -351,6 +359,9 @@ function runRoomTemplateRegressions(){
     check(shots.length===1 && m.core.fired===1 && m.core.first===2 && !cannon.charge,'普通静默单发并记录有效出招');
     checkpoint();
     const elite=es.find(e=>e.elite);
+    t=elite.summonAt;const beforeAdds=es.length;enemyStep(elite,simulationStep);
+    check(es.length===beforeAdds+2 && m.tactics.calls===1 && es.at(-2).x<2 && es.at(-1).x>14,'断链召集从两翼提前增援');
+    near(elite.summonAt,t+8,'两翼后续召集保持原间隔');
     loseEnemyHealth(elite,1000);tick(simulationStep);
     check(!inSilenceField({x:elite.x-1.5*(mirror?-1:1),y:elite.y}),'击破解除精英移动圈');
     for(const e of es)e.hp=0;
@@ -412,7 +423,49 @@ function runRoomTemplateRegressions(){
     inner(147926525,1);t=1;
     const armor=es.find(e=>e.elite);check(armor.ward && armor.extraAffix==='加固','副词缀加固生效');
     loseEnemyHealth(armor,30);check(armor.hp===armor.maxHp && !armor.ward,'副词缀仅挡首击');
-    loseEnemyHealth(armor,1000);check(es.some(e=>e.resonanceShield===2),'破甲后主词缀遗盾仍正常生效');
+    const granted=m.tactics.shields;
+    check(granted && es.some(e=>e.resonanceShield===2),'加固与遗盾在首次破甲时传盾');
+    loseEnemyHealth(armor,1000);check(m.tactics.shields===granted,'死亡时不会二次传盾');
+    inner(3337565728,5);t=1;
+    const runner=es.findIndex(escortRush);
+    check(runner>=0 && m.tactics.escorts===es.filter(escortRush).length,'只有可追击的护卫获加速');
+    checkpoint();
+    t=es[runner].rushUntil;check(!escortRush(es[runner]),'加速三秒后结束');
+    inner(1204993649,8);t=1;
+    const sentry=es.find(escortRush);
+    check(sentry?.type===2 && m.tactics.escorts===2,'无追兵编队改由炮台支援');
+    t=sentry.next-.5;enemyStep(sentry,simulationStep);
+    check(sentry.charge && sentry.action==='点射','护卫首发提前瞄准');
+    near(sentry.until-t,enemyWindup(sentry),'护卫预警时长不变');
+    checkpoint();
+    for(const [key,id] of [[3098215336,2],[3633418778,9],[1648773224,7],[1431004281,12]]){
+      inner(key,id);t=1;
+      const {lead,gun}=m.coverFire;
+      check(lead!==gun && es[lead].elite && canInterrupt(es[lead]),'协射精英有可打断的蓄力');
+      const bad=JSON.parse(checkpoint().raw);
+      bad.battle.metrics.coverFire.gun=lead;check(!validVoyage(bad),'支援者不能是自身');
+      t=es[lead].until;enemyStep(es[lead],simulationStep);
+      check(!m.coverFire && shots.length>=2 && m.tactics.support===1,'首轮增加一发协射');
+      checkpoint();
+      inner(key,id);t=1.5;interruptCharge(es[lead],false);
+      check(!m.coverFire && !es[lead].charge && m.tactics.support===0 && m.core.cuts===1,'截频解除协射');
+      checkpoint();
+      inner(key,id);t=1;loseEnemyHealth(es[gun],999);
+      check(!m.coverFire && !m.tactics.support,'击破支援端取消协射');
+      checkpoint();
+    }
+    function detonation(rules,region,interrupted=false,returning=true,prior=0){
+      inner(0,1,rules);sector=region;owned=[3,6];t=1;
+      const target=es.find(e=>e.elite);target.ward=0;target.knot=10;
+      if(interrupted)target.immune=t+1;
+      a.knots=prior;
+      const before=target.hp;detonateMark(target,returning);
+      return before-target.hp;
+    }
+    const base=detonation(21,2);
+    check(detonation(22,1)===base && detonation(22,2,false,true,1)===base,'前两区和同发后续引爆不加成');
+    check(detonation(22,2)===base+1 && detonation(22,2,true)===base+2,'内核首次回程引爆和打断追击');
+    check(detonation(22,2,false,false)===detonation(21,2,false,false),'去程连跳不能触发回程加成');
   }
   function terrainCase(index){return samples[0].get('0,'+index);}
   function fixture(sample,type='标准'){

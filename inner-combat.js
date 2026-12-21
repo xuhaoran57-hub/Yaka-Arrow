@@ -1,4 +1,4 @@
-// Rule 21. All timings are simulation seconds. Room tactics never consume voyage RNG.
+// Rules 21–22. All timings are simulation seconds. Room tactics never consume voyage RNG.
 function hasAffix(enemy,id){return enemy.elite===id || enemy.extraAffix===id;}
 function innerBattle(rules,area,spec){
   return rules>=21 && area===2 && spec?.layer>1 && !spec.threat &&
@@ -40,8 +40,72 @@ function prepareInnerBattle(){
   m.core={plan:innerPlan(n,encounter),affix:encounter.affix,extra:node?.overload??null,
     casts:0,fired:0,cuts:0,sideFired:0,first:null,links:0,broken:0,specials:0};
 }
+function overloadHint(primary,extra,rules=bossRulesVersion){
+  if(rules<22 || !extra)return '';
+  const pair=[primary,extra];
+  if(pair.includes('静默'))return '精英入场 1.5 秒后两翼召蜂，随后每 8 秒一次。断链圈每 5 秒暂停 1.4 秒。';
+  if(pair.includes('加固'))return '首击破甲，3 格内的其他敌人立刻获得 2 点盾。先清护卫可阻止传盾。';
+  if(!pair.includes('迅捷'))return '';
+  return pair.includes('召集')?'开场连线协射。截频打断精英或击破支援者可取消支援弹。':
+    '开场至多两名护卫加速 3 秒。没有追兵时，炮台提前半秒瞄准。击破精英可解除加速。';
+}
+function flankCaller(e){
+  return bossRulesVersion>=22 && e.elite==='静默' && e.extraAffix==='召集';
+}
+function armorTransfer(e){
+  return bossRulesVersion>=22 && hasAffix(e,'加固') && hasAffix(e,'共鸣');
+}
+function grantLegacyShield(enemy){
+  for(const ally of live())if(ally!==enemy && !ally.prism && dist(enemy,ally)<=3){
+    ally.resonanceShield=roundDamage((ally.resonanceShield??0)+2);
+    if(m.tactics)m.tactics.shields++;
+    fx.push({kind:'legacyShield',fromX:enemy.x,fromY:enemy.y,x:ally.x,y:ally.y,msg:'护盾 +2',end:t+.65});
+  }
+}
+function escortRush(e){
+  return e.rushUntil>t && es.some(other=>other.elite && other.hp>0);
+}
+// One extra projectile from a visible partner. Both endpoints use the stable
+// actor indices already used for arrow targets. The aim locks with the leader.
+function prepareOverload(leader,arrivals){
+  if(!leader?.extraAffix || !m.tactics || !hasAffix(leader,'迅捷'))return;
+  const allies=arrivals.filter(e=>e!==leader && !e.prism);
+  if(hasAffix(leader,'共鸣')){
+    const runners=allies.filter(e=>[0,1,4].includes(e.type)).slice(0,2);
+    if(!runners.length)runners.push(...allies.filter(e=>e.type===2).slice(0,2));
+    for(const e of runners)e.rushUntil=e.spawn+3;
+    m.tactics.escorts+=runners.length;
+  }else if(hasAffix(leader,'召集') && allies.length){
+    if(!leader.charge)startInnerCast(leader,'协射',1.5);
+    const ally=allies.reduce((best,e)=>dist(e,leader)>dist(best,leader)?e:best);
+    m.coverFire={lead:es.indexOf(leader),gun:es.indexOf(ally),angle:Math.atan2(p.y-ally.y,p.x-ally.x)};
+  }
+}
+function supportStep(e,fire=false){
+  const row=m.coverFire;
+  if(!row || es[row.lead]!==e)return;
+  const gun=es[row.gun];
+  if(!e.charge || gun.hp<=0){delete m.coverFire;return;}
+  if(t<e.until-.35)row.angle=Math.atan2(p.y-gun.y,p.x-gun.x);
+  if(fire){
+    volley({x:gun.x,y:gun.y,type:gun.type,angle:row.angle},1,0,5);
+    m.tactics.support++;
+    delete m.coverFire;
+  }
+}
 function validInnerBattle(data,node){
   const {metrics,enemies}=data.battle,stats=metrics.core,link=metrics.coreLink;
+  const cover=metrics.coverFire;
+  const duo=(a,b)=>data.bossRulesVersion>=22 && node.overload && [node.affix,node.overload].includes(a) && [node.affix,node.overload].includes(b);
+  if(cover!==undefined){
+    const leader=enemies[cover?.lead],gun=enemies[cover?.gun];
+    if(!duo('迅捷','召集') || !Number.isInteger(cover?.lead) || !Number.isInteger(cover?.gun) ||
+      !leader?.elite || !leader.charge || !(leader.hp>0) || !(gun?.hp>0) || gun===leader ||
+      !Number.isFinite(cover.angle) || Math.abs(cover.angle)>Math.PI)return false;
+  }
+  const rush=enemies.filter(e=>e.rushUntil!==undefined);
+  if(rush.length && (!duo('迅捷','共鸣') || rush.length>2 || rush.some(e=>e.elite ||
+    ![0,1,2,4].includes(e.type) || e.rushUntil!==e.spawn+3)))return false;
   if(!innerBattle(data.bossRulesVersion,data.sector,data.encounter)){
     return stats===undefined && link===undefined &&
       enemies.every(e=>e.extraAffix===undefined && e.sideWing===undefined && e.huntPoint===undefined);
@@ -65,7 +129,8 @@ function validInnerBattle(data,node){
       e.huntPoint.x<0 || e.huntPoint.x>16 || e.huntPoint.y<0 || e.huntPoint.y>10))return false;
     if(e.charge && e.action==='蓄能' && (stats.plan!=='蓄能护卫' || !link || enemies[link[0]]!==e))return false;
     if(e.windup!==undefined && (!e.charge || !Number.isFinite(e.until) || Math.abs(e.until-e.spawn-e.windup)>1e-8 ||
-      !(e.windup===1.2 && e.type===2 && e.elite && data.room===lockdownRoom || e.windup===2 && e.action==='蓄能')))return false;
+      !(e.windup===1.2 && e.type===2 && e.elite && data.room===lockdownRoom || e.windup===2 && e.action==='蓄能' ||
+        e.windup===1.5 && e.action==='协射' && e.elite && duo('迅捷','召集'))))return false;
     return true;
   });
 }
@@ -73,7 +138,7 @@ function validInnerBattle(data,node){
 function prepareInnerWave(arrivals){
   const stats=m.core;
   if(!stats)return;
-  delete m.coreLink;
+  delete m.coreLink;delete m.coverFire;
   if(wave>1 && n!==beaconRoom)return;
   const leader=arrivals.find(e=>e.elite);
   if(n===lockdownRoom && leader?.type===2){
@@ -90,11 +155,12 @@ function prepareInnerWave(arrivals){
       arrivals.find(e=>e!==caster && (e.type===1 || e.type===4)) || arrivals.find(e=>e!==caster);
     if(caster && ally)pair=[caster,ally];
   }
-  if(!pair)return;
+  if(!pair){prepareOverload(leader,arrivals);return;}
   m.coreLink=pair.map(e=>es.indexOf(e));
   stats.links++;
   // Non-gun elites get a single, interruptible windup. Their native attacks resume afterwards.
   if(pair[0].type!==2)startInnerCast(pair[0],'蓄能',2);
+  prepareOverload(leader,arrivals);
 }
 function startInnerCast(e,action,duration){
   Object.assign(e,{charge:true,interruptible:true,action,angle:Math.atan2(p.y-e.y,p.x-e.x),
@@ -105,9 +171,10 @@ function inCoreLink(e){
   return m.coreLink && (es[m.coreLink[0]]===e || es[m.coreLink[1]]===e);
 }
 function breakCoreLink(e){
+  if(m.coverFire && (es[m.coverFire.lead]===e || es[m.coverFire.gun]===e))delete m.coverFire;
   if(!inCoreLink(e))return;
   const caster=es[m.coreLink[0]];
-  if(caster.action==='蓄能'){caster.charge=false;delete caster.windup;}
+  if(caster.action==='蓄能'){caster.charge=false;delete caster.windup;delete m.coverFire;}
   delete m.coreLink;
   m.core.broken++;
   fx.push({x:e.x,y:e.y,msg:'连线解除',end:t+.55});
@@ -125,6 +192,7 @@ function innerWindup(e){
   }
 }
 function innerShotOffsets(e){
+  if(m.core && e.action==='协射')return [0];
   if(!m.core || (e.action!=='点射' && e.action!=='蓄能'))return null;
   if(n===lockdownRoom && e.elite && e.turn===1 && silenceLevel>=8)return [-.38,0,.38];
   if(!inCoreLink(e))return null;
@@ -136,6 +204,7 @@ function innerShotOffsets(e){
 }
 function innerAttack(e){
   if(!m.core)return false;
+  supportStep(e,true);
   const stats=m.core,offsets=innerShotOffsets(e);
   stats.fired++;stats.first??=Number(t.toFixed(2));
   if(e.sideWing)stats.sideFired++;
@@ -159,6 +228,13 @@ function hatchPositions(hive){
 }
 function drawInnerSignals(){
   if(!m.core)return;
+  if(m.coverFire){
+    const {lead,gun,angle}=m.coverFire,ally=es[gun],leader=es[lead];
+    ctx.save();ctx.setLineDash([.13,.12]);
+    line(ally.x,ally.y,leader.x,leader.y,'#ffafe5',.044);
+    line(ally.x,ally.y,ally.x+Math.cos(angle)*20,ally.y+Math.sin(angle)*20,'#ff8574',.055);
+    ctx.restore();
+  }
   if(m.coreLink){
     const [first,other]=m.coreLink.map(i=>es[i]);
     if(first.hp>0 && other.hp>0 && first.spawn<=t && other.spawn<=t){
@@ -183,6 +259,8 @@ function drawInnerSignals(){
 }
 function innerReadouts(){
   if(!m.core)return;
+  if(m.coverFire)signalLabel(es[m.coverFire.gun],'协射 · 打断精英','#ffafe5',.92,true);
+  for(const e of es)if(e.hp>0 && escortRush(e) && e.spawn<=t)signalLabel(e,e.type===2?'提前瞄准':'加速护卫','#74f3dd',.82);
   if(m.coreLink){
     const [first,other]=m.coreLink.map(i=>es[i]);
     if(first.spawn>t || other.spawn>t)return;

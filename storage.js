@@ -437,6 +437,15 @@ function validVoyage(data) {
       typeof echo.hit!=='boolean' || segmentDistance(echo,echo.path[echo.index-1],echo.path[echo.index])>1e-7)return false;
   }
   if(!validInnerBattle(data,node))return false;
+  const tactics=b.metrics.tactics;
+  if(data.bossRulesVersion>=22){
+    if(!validTactics(tactics) || (b.metrics.attackAt!==undefined &&
+      !(Number.isFinite(b.metrics.attackAt) && b.metrics.attackAt>=0 && b.metrics.attackAt<=data.time)))return false;
+    const actor=b.enemies.find(e=>e.boss);
+    if((tactics.engines+tactics.wagons+tactics.couplers && actor?.type!==trainBoss) ||
+       (tactics.answers && actor?.type!==conductorBoss) ||
+       tactics.engines+tactics.wagons+tactics.couplers+tactics.answers>(b.metrics.bossMoves??0))return false;
+  }else if(tactics!==undefined)return false;
   const tethered=b.enemies.filter(e=>e.type===tetherType);
   const wings=b.enemies.filter(e=>e.silenceWing);
   if(wings.length>b.wave)return false;
@@ -634,7 +643,7 @@ function claimVoyageSlot() {
   try {slotBaseline=localStorage.getItem(voyageKey);} catch {slotBaseline=undefined;}
   saveIssue='';
 }
-function writeVoyage(remove=false) {
+function writeVoyage(remove=false,leaving=false) {
   if(tourMode)return false;
   if(training || sparring)return false;
   nextAutosave=t+8;
@@ -645,14 +654,18 @@ function writeVoyage(remove=false) {
     if(current!==(slotBaseline??null)){
       saveIssue='另一页已更新航次，此页的进度无法写入。';return false;
     }
-    const raw=remove?null:JSON.stringify(captureVoyage());
+    const data=remove?null:captureVoyage();
+    if(leaving && data?.trialDraft?.leaves!==undefined)
+      data.trialDraft={...data.trialDraft,leaves:data.trialDraft.leaves+1};
+    const raw=remove?null:JSON.stringify(data);
     if(remove)localStorage.removeItem(voyageKey);else localStorage.setItem(voyageKey,raw);
     slotBaseline=raw;saveIssue='';saved=true;retryDiscoveries();
   }catch{
     saveIssue='本次进度未能保存，请检查浏览器的本地存储空间或权限。';
   }
   if(!remove){
-    storeTrialRun();
+    if(saved && leaving && trialDraft?.leaves!==undefined)trialDraft.leaves++;
+    storeTrialRun(undefined,saved && leaving);
     if(saved)autoSaveTrialJson();
   }
   return saved;
@@ -738,6 +751,10 @@ function restoreVoyage(slot) {
   completedRoutes=data.completedRoutes??[];
   rewardHistory=data.rewardHistory??newRewardHistory();
   trialDraft=loadTrialDraft(data.trialDraft,nodeId!==null);
+  if(trialDraft?.resumes!==undefined){
+    const previous=sampleValue('run.'+voyageId)?.activity?.resumes;
+    trialDraft.resumes=Math.max(trialDraft.resumes,Number.isSafeInteger(previous)?previous:0)+1;
+  }
   voyageTunings=data.voyageTunings??[];
   voyageMirror=data.voyageMirror??[];
   voyagePerfect=data.voyagePerfect??0;
@@ -792,6 +809,7 @@ function restoreVoyage(slot) {
     draw();
   }
   renderRouteMap();
+  if(trialDraft?.resumes!==undefined)storeTrialRun();
   nextAutosave=t+8;
   return true;
 }

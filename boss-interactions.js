@@ -13,6 +13,7 @@ const interactionNotes={
 };
 function interactionHint(room,stage=1){
   const type=firstRotationType+room-firstRotationRoom;
+  if(bossRulesVersion>=22 && type===conductorBoss && stage===1)return '去程碰亮号角，双环合拢时松手回送。前 4 次扣 5 血，第 5 次起扣 10 血。';
   return (bossRulesVersion<16 && oldGateNotes[type] || interactionNotes[type])?.[stage-1];
 }
 function bounded(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
@@ -53,7 +54,7 @@ function updateFireLock(e,launched=false){
   if(e.fireLock?.at!==undefined && t>=e.fireLock.at){
     e.fireLock.at=t+fireLockDelay;
     const before=p.hp;
-    hurt(e,'定点反击');
+    bossAttack(e);hurt(e,'定点反击');
     if(counts){
       const loss=Math.max(0,before-Math.max(0,p.hp));
       if(counts.pending)resolveFireLock(loss?'hit':'blocked');
@@ -105,8 +106,11 @@ function stepTrackingClaws(e,s,u,dt){
     arm.hp=ext>0 && !open && !(s.stopped&bit)?1:0;
     if(!arm.hp)continue;
     if(bossRulesVersion>=16){
-      if(crossesTime(u,dt,land) && dist(p,s[key])<clawDropRadius)hurt(e,'落钳');
+      if(crossesTime(u,dt,land)){
+        bossAttack(e);if(dist(p,s[key])<clawDropRadius)hurt(e,'落钳');
+      }
     }else if(!s.bitPlayer && u>=clawClose && u<clawEnd){
+      if(crossesTime(u,dt,clawClose))bossAttack(e);
       const {mark,end}=clawJaw(s,bit);
       if(segmentDistance(p,mark,end)<.88){hurt(e,'合钳');s.bitPlayer=true;}
     }
@@ -210,6 +214,7 @@ function stepCrossing(e,s,u,dt){
   }
   if(crossesTime(u,dt,ramLockTime))sound.play('warn');
   if(u<ramLaunchTime())return;
+  if(crossesTime(u,dt,ramLaunchTime()))bossAttack(e);
   s.transit=false;
   const old={x:e.x,y:e.y};
   e.angle=Math.atan2(s.exit.y-e.y,s.exit.x-e.x);
@@ -249,6 +254,7 @@ function stepHomingCrane(e,s,u,dt){
     }
   }
   if(s.drop && !s.landed && t>=s.drop.at+craneFall){
+    bossAttack(e);
     s.landed=true;
     const onSeat=s.drop.cut && Math.abs(s.drop.x-craneSeat(e,s))<.95;
     for(const bee of live().filter(f=>f.type===0 && dist(f,s.drop)<1.65))loseEnemyHealth(bee,8);
@@ -292,7 +298,7 @@ function stepCableTug(e,s,u,dt){
     }
   }
   if(gun.hp>0 && crossesTime(u,dt,tugFire)){
-    gun.firedAt=t;s.shell={...s.muzzle};
+    bossAttack(e);gun.firedAt=t;s.shell={...s.muzzle};
   }
   if(s.shell){
     const old={...s.shell},done=move(s.shell,tugLineEnd(s),10*dt),bee=towBee();
@@ -342,12 +348,14 @@ function answerPhrase(e,flights){
     return;
   }
   if(beat.age>=beat.close)return;
+  if(m.tactics && !s.phraseOffered){s.phraseOffered=true;m.tactics.windows++;}
   if(beat.second)s.encore=true;
   if(beat.second && s.answered){
     e.breach=Math.max(e.breach??0,t)+1;bossCue(e,'连拍 · 破绽加 1 秒');
   }else{
     s.answered=true;e.breach=t+2;
-    rewardBossMove(e,'回送 · 音浪取消',5);
+    const boosted=m.tactics && ++m.tactics.answers>=5;
+    rewardBossMove(e,boosted?'回送 · 音浪取消 · 10':'回送 · 音浪取消',boosted?10:5);
   }
 }
 function waveGap(e,horn){
@@ -357,6 +365,8 @@ function waveGap(e,horn){
 function stepScoredConductor(e,s,u,dt){
   const beat=conductorScore(e,u),horn=rigPart(beat.horn);
   if(beat.second && crossesTime(u,dt,beat.offset)){delete s.aim;delete s.early;}
+  // A second horn can rescue a missed phrase, but can never score a second damage reward.
+  if(m.tactics && !s.phraseOffered && beat.age>=beat.open){s.phraseOffered=true;m.tactics.windows++;}
   const active=!conductorAnswered(s,beat);
   if(active && beat.age<beat.close){
     if(!s.aim || beat.age<beat.open)s.aim=pilotPoint();

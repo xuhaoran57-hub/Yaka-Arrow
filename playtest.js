@@ -44,6 +44,10 @@ function validTrialDoor(row){
       typeof o.label==='string' && (o.threat===null || Object.hasOwn(doorThreats,o.threat))) &&
     (row.chosen===null || row.options.some(o=>o.key===row.chosen)) &&
     (row.room===undefined || (row.chosen!==null && typeof row.room==='string' && row.room.length>0 && row.room.length<=64)) &&
+    (row.forecast===undefined || ['merge','same','spent','module','gift'].includes(row.forecast)) &&
+    (row.detail===undefined || (row.forecast && ['route','band','threat'].includes(row.detail))) &&
+    (row.wait===undefined || (Number.isFinite(row.wait) && row.wait>=0 && row.options.length>1)) &&
+    (row.battle?.tactics===undefined || validTactics(row.battle.tactics)) &&
     (row.shopAffordable===undefined || typeof row.shopAffordable==='boolean') &&
     (row.hold===undefined || ['兑现','失效'].includes(row.hold)) &&
     (row.reserved===undefined || row.reserved===true) &&
@@ -93,7 +97,9 @@ function loadTrialDraft(saved,partial=false){
       (row.edit!=='banish' || row.offered.includes(row.banished))));
   const hasOffers=typeof saved?.partial==='boolean' && Array.isArray(saved.offers) && saved.offers.every(validOffer);
   const hasDoors=Array.isArray(saved?.doors) && saved.doors.length<=25 && saved.doors.every(validTrialDoor);
-  return {partial:hasOffers?saved.partial:partial,offers:hasOffers?saved.offers:[],
+  const counter=x=>Number.isSafeInteger(x) && x>=0?x:0;
+  return {...(trialMode==='random' && bossRulesVersion>=22?{resumes:counter(saved?.resumes),leaves:counter(saved?.leaves)}:{}),
+    partial:hasOffers?saved.partial:partial,offers:hasOffers?saved.offers:[],
     ...(saved?.launchedAt===null || (Number.isSafeInteger(saved?.launchedAt) && saved.launchedAt>=saved.startedAt)?{launchedAt:saved.launchedAt}:{}),
     ...(typeof saved?.build==='string' || saved?.build===null?{build:saved.build}:{}),
     ...(Number.isSafeInteger(saved?.startedAt) && saved.startedAt>0 && saved.startedAt<=8.64e15?{startedAt:saved.startedAt}:{}),
@@ -113,13 +119,17 @@ function recordTrialDoors(specs){
       threat:s.threat??null,label:[s.badge,s.title,s.status].filter(Boolean).join(' · ')};
   });
   trialDraft.doors.push({sector,from:nodeId,layer:currentNode()?.layer??0,hp:health,crystals,echoes:runEchoes,build:[...owned],
+    ...(doorway?.forecast?{forecast:doorway.forecast,detail:doorway.detail}:{}),
     options,chosen:null,battle:null,after:null,purchases:[]});
 }
 function chooseTrialDoor(key){
   if(key==='launch' && trialDraft?.startedAt && trialDraft.launchedAt==null)
     trialDraft.launchedAt=Math.max(trialDraft.startedAt,Date.now());
   const row=trialDraft?.doors.at(-1);
-  if(row && row.sector===sector && row.from===nodeId && row.chosen===null && row.options.some(o=>o.key===key))row.chosen=key;
+  if(row && row.sector===sector && row.from===nodeId && row.chosen===null && row.options.some(o=>o.key===key)){
+    row.chosen=key;
+    if(bossRulesVersion>=22 && row.options.length>1)row.wait=Number(t.toFixed(2));
+  }
 }
 function trialArrival(){
   const row=trialDraft?.doors.at(-1);
@@ -201,6 +211,7 @@ function recordTrialBattle(won,reward){
   if(!row)return;
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
   if(m.core)row.battle.core={...m.core};
+  if(m.tactics)row.battle.tactics={...m.tactics,blocked:[...m.tactics.blocked],continued:[...m.tactics.continued]};
   if(!won && m.fatalHit)row.battle.fatal=m.fatalHit;
   if(boss?.phase)row.battle.phase=boss.phase;
   if(rewardHistory.refit){
