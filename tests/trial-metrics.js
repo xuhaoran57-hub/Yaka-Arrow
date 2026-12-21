@@ -163,6 +163,17 @@ function runTrialMetricChecks(){
   byName('预购航标').click();reload();byName('精炼').click();byName(moduleCatalog[12].name).click();reload();
   equal(ledger().map(p=>[p.source,p.kind,p.amount]),[['整备','预购航标',4],['整备','精炼',11]],'整备服务分类');
   check(trialDoorText().includes('预购航标 −4 晶币'),'战报包含实际消费');
+  newRun(2696513289);passDoor(hallDoors[0]);crystals=28;
+  sector=2;chart=voyageChart(sector);completedRoutes=[0,1].map(i=>chartRoutes(voyageChart(i))[0]);
+  route=chartRoutes(chart)[0];nodeId=chart.boss;n=currentNode().room;
+  openExits();passDoor(hallDoors[0]);
+  instruments.panel.querySelector('.panel-actions button').click();
+  byName('兑换残响').click();reload();
+  check(byName('兑换残响').disabled && crystals===18,'终局兑换后续档保留限购');
+  byName('直接前进').click();
+  const warp=sample().doors.at(-2);
+  equal([warp.sector,warp.room,warp.options[warp.chosen].kind,warp.purchases,warp.after.crystals,warp.after.echoes],
+    ['内核','终局整备','跃迁',[{kind:'兑换残响',source:'整备',amount:10,balance:18}],-10,20],'终局整备沿用出发舱位，兑换和离舱收益各计一次');
 
   for(const [build,rules] of [['2026-12-11.5',4],['2026-12-09.3',1],[null,0]]){
     newRun(13,undefined,0,!!rules,rules,'标准',build);passDoor(hallDoors[0]);reload();

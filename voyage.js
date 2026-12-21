@@ -2,7 +2,7 @@
 // doors; only the door plaques tell the player what lies behind them.
 let sector=0, chart=null, nodeId=null, route=[], crystals=0, echoCharges=0, exitsEcho=false;
 // The existing run-level rules snapshot also keeps early battles stable after an update.
-const currentBossRules=22;
+const currentBossRules=23;
 let bossRoster=null,bossRulesVersion=0;
 let completedRoutes=[],voyageId,dockLayout=2,coreLayout=2,roomVersion=0,voyageTunings=[];
 let voyageArrow='标准',voyageForm=0,standardExclusives=true,voyagePoolVersion=currentPoolVersion;
@@ -435,6 +435,7 @@ function exitSpec(target,echo,forecast){
   const cover=target.type==='event'?null:deckForNode(seed,sector,target,bossRulesVersion);
   if(cover)hint+=cover.name+' · '+cover.hint;
   if(target.type==='prep' && stationMarket())hint='可花 '+servicePrice({kind:'prep'},'forged')+' 晶币任选一项基础属性升一级，再免费回复、重调或强化。';
+  if(target.type==='prep' && stationMarket() && bossRulesVersion>=23 && sector===2)hint+='另可花 4 晶币购买修理包。';
   const lesson=bandOpening(target);
   if(lesson){
     status=lesson.name+' · +2 晶币';
@@ -554,8 +555,9 @@ function openExits(saved){
   p=saved?saved.pilot:{x:keep.x,y:Math.max(keep.y,upperDoorY+1.4),hp:health};a={...p,state:'hand'};
   if(warp){
     const destination=sectorPlans[sector+1].name;
+    const exchange=sector+1===finaleSector && stationMarket() && bossRulesVersion>=23;
     openDoorway({kind:'warp',prompt:'跃迁门已开启 · '+destination},[
-      {kind:'warp',key:'warp',badge:'跃迁',title:sector+1===finaleSector?'终局整备':'星区 '+(sector+2)+' · '+destination,status:'',hint:'前往'+destination}
+      {kind:'warp',key:'warp',badge:'跃迁',title:sector+1===finaleSector?'终局整备':'星区 '+(sector+2)+' · '+destination,status:'',hint:'前往'+destination+(exchange?' · 整备时可花 10 晶币换 15 残响。':'')}
     ],saved);
   }else{
     const prompt=sector===1 && node.layer===1?'船坞前哨 · 选择泊位。':
@@ -646,7 +648,10 @@ function afterReward(returnHome=false){
   else openExits();
 }
 function openSub(choice){
-  if(pendingReward?.forged && (choice.kind==='prep' || choice.back==='prep'))choice.forged=true;
+  if(choice.kind==='prep' || choice.back==='prep'){
+    if(pendingReward?.forged)choice.forged=true;
+    if(pendingReward?.prepExtra)choice.prepExtra=true;
+  }
   pendingReward=choice;showReward();writeVoyage();
 }
 function fightHere(type){
@@ -909,6 +914,21 @@ function showPrep(){
   const extra=[],stop=pendingReward;
   if(stationMarket()){
     extra.push(serviceAction(stop,'forged'));
+    if(bossRulesVersion>=23 && sector>=2){
+      const final=sector===finaleSector,cost=final?10:4;
+      const recovery=Math.min(capacity()-health,silenceLevel>=11?1:2);
+      const name=final?'兑换残响':'修理包';
+      const detail=final?'航次残响 +15':recovery?'回复 '+recovery+' 体力':'体力已满';
+      const blocked=()=>stop!==pendingReward || !!stop.prepExtra || crystals<cost || (!final && health>=capacity());
+      extra.push([name+'　'+(stop.prepExtra?'本舱已使用':detail+'（'+cost+' 晶币）'),()=>{
+        if(blocked())return;
+        stop.prepExtra=true;
+        spendCrystals(cost,name);
+        if(final)runEchoes+=15;
+        else heal(recovery);
+        sound.play('coin');showReward();writeVoyage();
+      },{disabled:blocked(),tip:final?'航次结束时结算，战败照常折算。保留免费整备。':'每舱限购一次。保留免费整备。'}]);
+    }
     if(sector<2 && !has(21) && guaranteedEchoUses(voyageChart(sector+1))>=2){
       const label=echoCharges?'已有 '+echoCharges+' 次探路':'下区探路 2 次（4 晶币）';
       extra.push(['预购航标　'+label,()=>{

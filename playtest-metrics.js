@@ -1,8 +1,8 @@
 // The journal export and optional same-origin upload share the same local records.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-21.1';
-const trialSchema='2026-12-16.5';
+const trialBuild='2026-12-21.2';
+const trialSchema='2026-12-21.2';
 const trialBonusBuild='2026-12-16.5';
 const trialImpactBuild='2026-12-15.3';
 const trialRefitBuild='2026-12-15.1';
@@ -45,6 +45,7 @@ function recordTrialReturn(second){
 function measureTrialCombat(){
   if(m.effectiveRecalls===undefined)return;
   return {active:m.active,effective:m.effectiveRecalls,damage:m.returnDamage??0,kills:m.returnKills??0,
+    ...(bossRulesVersion>=23 && sweepBonusEnabled()?{closeReturns:m.closeReturns??0}:{}),
     sweeps:m.sweeps??0,finals:Object.fromEntries(Object.entries(m.finals??{}).map(([id,row])=>[id,row.damage]))};
 }
 function validTrialCombat(row){
@@ -52,6 +53,7 @@ function validTrialCombat(row){
   const damage=n=>Number.isFinite(n) && n>=0 && n<=1e9;
   return row && [row.active,row.effective,row.sweeps,row.kills].every(count) &&
     row.effective<=row.active && row.sweeps<=row.effective && damage(row.damage) &&
+    (row.closeReturns===undefined || (count(row.closeReturns) && row.closeReturns<=row.effective)) &&
     row.finals && typeof row.finals==='object' && !Array.isArray(row.finals) &&
     Object.entries(row.finals).every(([id,n])=>Object.hasOwn(finaleCards,id) && damage(n));
 }
@@ -103,7 +105,7 @@ function recallOpportunity(flights){
       if(e.prism || inertRigPart(e) || tetherProtected(e) || (e.type===carrierType && !flight.visited?.has(e)) ||
         (e.type!==regentType && e.shieldUntil>t) || !mirrorGuideHits(e,path,radius,flight))continue;
       targets.add(e);
-      if(!e.bay && [0,1,3,4].includes(e.type) && dist(e,p)<=2)near.add(e);
+      if(closeRecallTarget(e))near.add(e);
     }
   }
   const mask=(near.size?nearRecallWindow:0) | (targets.size>=2?multiRecallWindow:0);

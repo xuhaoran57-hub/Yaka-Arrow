@@ -348,7 +348,15 @@ function drawCombatCoaching(target){
   if(!sweepBonusEnabled() || !keys.has(' '))return;
   const flights=[a,twinArrow].filter(f=>f?.state==='out' && f.hops>0 && (f.goal || f.silentEnd || f.plateEnd));
   const option=flights.length && recallOpportunity(flights);
-  if(!option || option.targets.size<2)return;
+  if(!option)return;
+  if(option.targets.size<2){
+    if(bossRulesVersion>=23 && option.near.size && !a.sweepFirst){
+      const target=option.near.values().next().value;
+      dial(target.x,target.y,enemySize(target)*.48+.24,'#83ffdc');
+      caption('近身松手 +1',Math.min(13.8,Math.max(2.2,p.x)),p.y>2?p.y-1.1:p.y+1.1,.34,'#99ffde',14);
+    }
+    return;
+  }
   recordReplayCue('双穿');
   if(!signalledVolleys.has(a)){
     signalledVolleys.add(a);

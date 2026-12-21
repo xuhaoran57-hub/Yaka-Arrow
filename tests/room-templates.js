@@ -310,6 +310,32 @@ function runRoomTemplateRegressions(){
   check(battleObjective()==='无伤挑战失败','无伤受击反馈');
   // Replay real doors so predictions, battle data, saves and rewards use the same versioned chart.
   const inner=(seed,id,rules=currentBossRules)=>board({seed,sector:2,id},undefined,rules);
+  for(const [id,type] of [[3,2],[6,5]]){
+    const key=2696513289;
+    inner(key,id,22);
+    check(!m.coreLink && m.core.plan==='常规','旧普通舱保持原编队');
+    checkpoint();
+    inner(key,id,23);
+    const [gun,helper]=m.coreLink;
+    check(es[gun].type===type && es[gun].charge && es[gun].interruptible && m.core.casts===1,'金线双发可打断');
+    t=1.6;enemyStep(es[gun],simulationStep);
+    const offsets=innerShotOffsets(es[gun]);
+    check(offsets.length===2 && offsets[0]===-offsets[1] && !shots.length,'双发先预告弹道');
+    const bad=JSON.parse(checkpoint().raw);
+    bad.battle.enemies[gun].windup=2;
+    check(!validVoyage(bad),'不能改写普通战预警时间');
+    const aim=es[gun].angle;
+    t=es[gun].until;enemyStep(es[gun],simulationStep);
+    check(!m.coreLink && shots.length===2 && shots.every((shot,i)=>Math.abs(shot.angle-aim-offsets[i])<1e-7) &&
+      m.core.fired===1 && m.core.specials===1 && !es[gun].charge,'续档后只按预警双发一次');
+    checkpoint();
+    inner(key,id,23);t=1;loseEnemyHealth(es[helper],999);
+    check(!m.coreLink && !es[gun].charge && m.core.broken===1,'击破供能者可取消双发');
+    checkpoint();
+    inner(key,id,23);t=1;interruptCharge(es[gun],false);
+    check(!m.coreLink && m.core.cuts===1 && !es[gun].charge,'截频打断金线双发');
+    checkpoint();
+  }
   {
     const pairs=new Set();
     for(let i=0;i<160;i++){

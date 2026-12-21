@@ -709,6 +709,9 @@ function returnEntryTime(enemy, fromX, fromY, dx, dy, radius) {
 function sweepBonusEnabled(){
  return !training && bossRulesVersion>=5 && encounter?.type==='battle';
 }
+function closeRecallTarget(enemy){
+ return !enemy.bay && [0,1,3,4].includes(enemy.type) && dist(enemy,p)<=2;
+}
 function hitReturningEnemies(fromX, fromY, arrow=a) {
  if(arrow.mirrorTrace)appendMirrorPoint(arrow.mirrorTrace,arrow);
  const longLine=has(18);
@@ -748,13 +751,18 @@ function hitReturningEnemies(fromX, fromY, arrow=a) {
    // Count different enemies actually damaged by a deliberate return, once per volley.
    const sweeping=arrow.deliberate && arrow.hops>0 && sweepBonusEnabled() && !a.sweepPaid && !enemy.prism;
    const second=sweeping && a.sweepFirst && enemy!==a.sweepFirst;
-   damage(enemy, amount+Number(!!second), fromX, fromY, 'return',arrow);
+   const close=sweeping && !a.sweepFirst && bossRulesVersion>=23 && closeRecallTarget(enemy);
+   damage(enemy, amount+Number(!!second || close), fromX, fromY, 'return',arrow);
    if(enemy.hp<before){
     if(arrow.deliberate){
      recordReturnStrike(before,enemy.hp,second);
      if(m.effectiveRecalls!==undefined)recordTrialReturn(second);
     }
     if(sweeping && !a.sweepFirst)a.sweepFirst=enemy;
+    if(close){
+     m.closeReturns=(m.closeReturns??0)+1;
+     fx.push({x:enemy.x,y:Math.max(1.3,enemy.y),msg:'近身收箭 +1',end:t+.55});
+    }
     if(second){
      a.sweepPaid=true;sound.play('sweep');earnAchievement('sweep');
      fx.push({x:enemy.x,y:Math.max(1.3,enemy.y),msg:'双穿 +1',end:t+.55});

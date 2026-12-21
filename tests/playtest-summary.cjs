@@ -180,6 +180,27 @@ test('规则 22 按玩家与首领区分首遇、再战和未选分岔，实际�
   }
 });
 
+test('规则 23 普通舱、近身收箭和两种整备加购可汇总及校验',t=>{
+  const build='2026-12-21.2';
+  const prep=(sector,kind,amount)=>({sector,layer:1,hp:4,chosen:0,options:[{kind:'整备',threat:null}],battle:null,
+    purchases:[{kind,amount,balance:4,source:'整备'}],after:{hp:6,crystals:-amount,echoes:5,gained:[]}});
+  const fight={sector:'内核',layer:2,hp:4,chosen:0,options:[{kind:'战斗',threat:null}],after:null,
+    combat:{active:2,effective:1,damage:4,kills:0,sweeps:0,closeReturns:1,finals:{}},
+    battle:{won:true,hurt:0,seconds:9,reward:'',core:{plan:'双发齐射',affix:null,extra:null,
+      casts:1,fired:0,cuts:1,first:null,links:1,broken:1,specials:0,sideFired:0}}};
+  const sample={...example,build,visits:[{build,day:example.exportDay}],runs:[{...example.runs[0],
+    build,bossRulesVersion:23,launchedAt:instant-500,doorsPartial:false,
+    doors:[fight,prep('内核','修理包',4),{...prep('内核','兑换残响',10),room:'终局整备',options:[{kind:'跃迁',threat:null}]}]}]};
+  const text=sampleReport(t,[sample])();
+  assert.match(text,/近身收箭 · 1 场普通战.*1\/2/);
+  assert.match(text,/后期整备 · 已离舱 2 次.*修理包 1 次.*兑换残响 1 次/);
+  assert.match(text,/普通 · 双发齐射.*解除连线 1\/1/);
+  for(const patch of [r=>r.doors[0].combat.closeReturns=2,r=>r.doors[2].purchases[0].amount=1,
+    r=>r.doors[0].battle.core.links=2,r=>r.bossRulesVersion=22]){
+    const bad=structuredClone(sample);patch(bad.runs[0]);assert.throws(()=>parseSample(bad),/格式/);
+  }
+});
+
 test('定点反击分首领汇总，零锁定和未知分开，每次锁定只有一个首次结果',t=>{
   const build='2026-12-16.5',name='落锤吊机';
   const zero=require('../tools/playtest-counts.js').newLockCounts();

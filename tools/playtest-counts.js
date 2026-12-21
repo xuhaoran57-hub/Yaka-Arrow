@@ -23,7 +23,8 @@ function validRefitBonus(row,seconds,available=1e9){
 }
 // Count executed attack actions, not individual pellets or hits.
 function validCoreCounts(row,seconds){
-  if(!row || !['常规','追猎','火力协同','蓄能护卫'].includes(row.plan))return false;
+  if(!row || !['常规','追猎','火力协同','蓄能护卫','双发齐射'].includes(row.plan))return false;
+  if(row.plan==='双发齐射' && (row.affix!==null || row.links!==1 || row.casts<1 || row.specials+row.broken>1))return false;
   const affixes=['加固','迅捷','召集','共鸣','静默'];
   if(row.affix!==null && !affixes.includes(row.affix))return false;
   if(row.extra!==null && (!row.affix || !affixes.includes(row.extra) || row.extra===row.affix))return false;

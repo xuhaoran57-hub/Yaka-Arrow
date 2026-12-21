@@ -13,6 +13,7 @@ const interactionNotes={
 };
 function interactionHint(room,stage=1){
   const type=firstRotationType+room-firstRotationRoom;
+  if(bossRulesVersion>=23 && type===craneBoss && stage===1)return '吊钩对准方座时回程切扣。砸中扣 6 血，取消扇射，本轮副箭恢复完整破甲。';
   if(bossRulesVersion>=22 && type===conductorBoss && stage===1)return '去程碰亮号角，双环合拢时松手回送。前 4 次扣 5 血，第 5 次起扣 10 血。';
   return (bossRulesVersion<16 && oldGateNotes[type] || interactionNotes[type])?.[stage-1];
 }
@@ -260,7 +261,7 @@ function stepHomingCrane(e,s,u,dt){
     for(const bee of live().filter(f=>f.type===0 && dist(f,s.drop)<1.65))loseEnemyHealth(bee,8);
     if(dist(p,s.drop)<1.25)hurt(e,'配重落点');
     if(onSeat){
-      s.suppressed=true;rewardBossMove(e,'击穿支座 · 扇射取消',6);
+      s.suppressed=true;rewardBossMove(e,bossRulesVersion>=23?'扇射取消 · 副箭破甲增强':'击穿支座 · 扇射取消',6);
       if(e.rig!==s || e.hp<=0)return;
     }
   }

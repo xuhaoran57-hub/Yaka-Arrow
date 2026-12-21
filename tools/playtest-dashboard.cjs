@@ -25,7 +25,7 @@ function dashboard(reports){
     const gains=paragraphs(/^(成长 · |改装收益 · |改装首次收益 · |改装加伤 · )/);
     const first=paragraphs(/^(首战对照|旧版首战) · /),locks=paragraphs(/^定点反击 · /);
     const core=paragraphs(/^内核(超载精英)? · /);
-    const tactics=paragraphs(/^(航次去向|探路|断链|超载协同|首领交锋|实战触发|抵达人数|战败来源) · /);
+    const tactics=paragraphs(/^(航次去向|探路|近身收箭|后期整备|断链|超载协同|首领交锋|实战触发|抵达人数|战败来源) · /);
     const groups=[['航程改装明细',/^(免费选项 · |改装 · )/],['选牌和构筑',/^(模块 · |通关主频段 · )/],['特殊门和消费',/^(特殊门 · |留货 · |晶币消费)/],['战败复盘','战败 · ']];
     const extras=groups.map(([title,test])=>{
       const rows=lines.filter(line=>typeof test==='string'?line.startsWith(test):test.test(line));

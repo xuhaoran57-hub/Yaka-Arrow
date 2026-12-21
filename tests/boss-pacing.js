@@ -162,7 +162,19 @@ function runBossPacing(){
         if(changed){
           const [counter,mid,full]=times.slice(-3);
           // Deliberate disarms and weight drops can skip several complete salvos.
-          const minimum=room===27?30:room===29?20:lo;
+          // Five successful answers now start earning double damage. Keep the
+          // pre-bonus target for rule 21 and compare new voyages with rule 22.
+          const conductor=room===firstRotationRoom+conductorBoss-firstRotationType;
+          const minimum=room===27?30:room===29?20:conductor?60:lo;
+          if(conductor){
+            for(const rules of [21,22]){
+              boardTimingTrial(seeds[0],null,builds[area][0],rules,area);
+              flyInteractiveTrial();
+              if(boss.hp>0 || p.hp<=0 || m.bossMoves<5 ||
+                (rules===21 ? t<lo || t>hi || t<=counter : Math.abs(t-counter)>1))
+                failures.push('指挥机的连续回送与旧版时长失配 '+rules);
+            }
+          }
           if(!(counter>=minimum && counter<=hi && full>=6 && full<=15 && full<mid && mid<counter))
             failures.push(bossTitle(room)+' 反制路线需保留交锋和三档构筑差距');
           rows.push([bossTitle(room)+' · 主动反制',counter.toFixed(2),mid.toFixed(2),full.toFixed(2),strong.toFixed(2),minimum+'–'+hi].join(' / '));
@@ -170,6 +182,37 @@ function runBossPacing(){
     }
   }
 
+  // A fixed jump build that could clear both phases before the first volley.
+  const jumps=timingCards('跃频、加速箭、穿甲尖、余锋、超频、穿甲尖、远渡、永鸣、回旋、长链、返刃、标频、穿甲尖、雪崩、加速箭、返刃、轻步、追击、截频、消音、复写、轻步');
+  for(const rules of [22,currentBossRules]){
+    const board=()=>{boardTimingTrial(2696513289,null,jumps,rules,2,'标准','fork');setHealth(5);};
+    board();
+    let home,park,casts=0;
+    for(let step=0;phase==='play' && t<20;step++){
+      const stride=(step+240)%720,ready=arrowsHome();
+      if(stride===180 || stride===540){input('a',stride===180);input('d',stride===540);}
+      if(ready){
+        home??=t;
+        if(!casts || t-home>=.08)input(' ',true);
+      }else home=undefined;
+      if(volleyState()==='wait'){
+        park??=t;
+        if(t-park>=.69)input(' ',false);
+      }else park=undefined;
+      tick(simulationStep);
+      if(ready&&!arrowsHome())casts++;
+    }
+    if(boss.hp>0 || p.hp<=0 || m.bossMoves || (rules===22 ? casts!==2 || Math.abs(t-3.55)>.05 : !m.tactics.attacks || t<7 || t>15))
+      failures.push('星仪两发速杀对照异常 '+rules);
+    const times=[];
+    for(const mode of ['悬停','遇线']){
+      board();
+      if(!flyTideTrial(mode) || Boolean(m.bossMoves)!==(mode==='遇线'))failures.push('星仪反潮对照失配 '+rules);
+      times.push(t);
+    }
+    if((times[0]>times[1])!==(rules>=23))failures.push('规则 23 应奖励反潮 '+rules);
+    rows.push('星仪连跳 · 规则 '+rules+' · 悬停 / 遇线 '+times.map(s=>s.toFixed(2)).join(' / '));
+  }
   const prior=trainBuildPacing(18),now=trainBuildPacing(currentBossRules);
   for(const [version,r] of [[18,prior],[currentBossRules,now]]){
     rows.push('列车实装 · 规则 '+version+' · 中位 '+r.median.toFixed(2)+' 秒 · 15 秒内 '+r.quick+'/27 · 发出扇射 '+r.fired+'/27');

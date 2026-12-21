@@ -465,5 +465,28 @@ function runRefitChecks(){
   check(!picks().length && byName('开启跃迁门'),'旧航次沿用原通关奖励');
   outerPrize(currentBossRules,'标准',[0],'fork');
   check(!picks().length && byName('开启跃迁门') && rewardHistory.refit==='fork','已提前购买的改装保留且不叠加');
+  for(const region of [2,finaleSector])for(const rules of [22,23]){
+    begin(seedWithStores,rules);
+    const final=region===finaleSector,name=final?'兑换残响':'修理包',cost=final?10:4;
+    completedRoutes=Array.from({length:region},(_,i)=>chartRoutes(voyageChart(i))[0]);
+    sector=region;chart=voyageChart(region);
+    route=chartRoutes(chart)[0].slice(0,-2);
+    setHealth(3);
+    enterNode(chart.prep);
+    if(final)instruments.panel.querySelector('button[data-module],.panel-actions button').click();
+    check(pendingReward.kind==='prep','完成领卡再整备');
+    if(rules===22){check(!byName(name),'旧整备没有新服务');continue;}
+    crystals=cost-1;showReward();
+    check(byName(name).disabled,'余额不足不可加购');
+    if(!final){setHealth(capacity());crystals=24;showReward();check(byName(name).disabled,'满血不能购买修理包');}
+    setHealth(3);crystals=24;showReward();
+    const balance=runEchoes,button=byName(name);
+    button.click();button.click();
+    check(crystals===24-cost && runEchoes===balance+(final?15:0) && health===(final?3:5),'限购一次并按服务结算');
+    byName('强化模块').click();reload();byName('返回').click();reload();
+    check(byName(name).disabled && !byName('精炼').disabled && !byName('强化模块').disabled,'加购和免费整备分开计次，跨菜单读档不重置');
+    byName('回复').click();
+    check(phase==='hub' && health===(final?5:6),'仍可免费回复后离舱');
+  }
   return checks+' 项通过 · 外环免费改装、六种成长与觉醒、特卖、留货、交易与存档';
 }

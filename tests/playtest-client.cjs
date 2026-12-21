@@ -55,6 +55,28 @@ function client({hints=true,twins=false,type='battle',build,url,rules=10}={}){
   return e;
 }
 
+test('规则 23 近身主动收箭只奖励第一个有效目标，双生共享，保留双穿',()=>{
+  function run(rules,{hints=true,twins=false,type='battle',manual=true,range=1}={}){
+    const e=client({rules,hints,twins,type});
+    const foe=e.es[0];e.es=[foe];
+    Object.assign(foe,{type:1,hp:15,y:e.p.y-range});
+    const cues=[];e.caption=msg=>cues.push(msg);
+    e.sampleFlightWindows();e.drawCombatCoaching();e.recall(manual);e.sweep(e.a);
+    if(twins)e.sweep(e.twinArrow);
+    return [15-foe.hp,cues.some(x=>x.includes('近身')),e.m.sweeps??0];
+  }
+  const e=client({rules:23});
+  Object.assign(e.es[1],{type:1,hp:10,y:e.p.y-1.5});
+  e.recall();e.sweep(e.a);
+  assert.equal(e.measureTrialCombat().closeReturns,1);
+  assert.equal(e.m.sweeps,1);
+  const damage=run(22)[0];
+  assert.deepEqual(run(23),[damage+1,true,0]);
+  assert.deepEqual(run(23,{hints:false}),[damage+1,false,0]);
+  assert.deepEqual(run(23,{twins:true}),[run(22,{twins:true})[0]+1,true,0]);
+  for(const option of [{range:2.2},{type:'elite'},{manual:false}])
+    assert.equal(run(23,option)[0],run(22,option)[0]);
+});
 test('双穿提示按实际绘制和松手计数，双生命中、跨存档与关闭提示不重复',()=>{
   const e=client();
   e.sampleFlightWindows();e.drawCombatCoaching();e.drawCombatCoaching();e.recall();

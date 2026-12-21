@@ -651,6 +651,27 @@ function runBossRotationRegressions(){
     }
     if(rules===22)check(m.tactics.engines===4 && m.tactics.windows===4 && m.tactics.breach===5,'第四次机车追加直伤');
   }
+  for(const rules of [22,23]){
+    boardBoss(32,'标准',[],2696513289,rules);
+    t=1;a.hullStress=20;
+    const hit=kind=>damageThroughHull(boss,4,kind,a,true);
+    check(hit('hit')===(rules===23?12:26) && hit('split')===4,'星仪闭甲主箭与追加伤害分开结算 '+rules);
+    boss.breach=t+1.6;
+    check(hit('hit')===26 && hit('split')===26,'反潮期间允许完整爆发 '+rules);
+    t=boss.breach;
+    check(hit('boost')===(rules===23?12:26),'破绽结束当帧恢复装甲 '+rules);
+    boardBoss(29,'标准',[],2696513289,rules);
+    t=1;a.hullHitAt=t-.1;
+    damageThroughHull(boss,4,'split',a);
+    check(a.hullStress===(rules===23?4:16),'未压制吊机的快速副箭积累 '+rules);
+    a.hullStress=28;
+    check(hit('split')===(rules===23?4:8.8) && hit('return')===8.8,'吊机仅限制副箭穿甲 '+rules);
+    boss.rig.suppressed=true;a.hullStress=0;
+    damageThroughHull(boss,4,'split',a);
+    check(a.hullStress===16,'砸中支座后副箭积累恢复');
+    a.hullStress=28;
+    check(hit('split')===8.8,'砸中支座后副箭倍率恢复');
+  }
   newRun(0,undefined,0,false);
   const old=readVoyage();
   check(!Object.hasOwn(old.data,'bossRoster') && !Object.hasOwn(old.data,'bossRulesVersion'),'原始航次无名单和轮换规则号');

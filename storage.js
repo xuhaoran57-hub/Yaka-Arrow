@@ -248,6 +248,8 @@ function validVoyage(data) {
     const available=id=>allowed(id) && !history?.banished?.includes(id);
     if(c.forged!==undefined && (!(data.bossRulesVersion>=6) || c.forged!==true ||
       !(c.kind==='shop' || c.kind==='prep' || c.back==='prep')))return false;
+    if(c.prepExtra!==undefined && (!(data.bossRulesVersion>=23) || c.prepExtra!==true || data.sector<2 ||
+      node.type!=='prep' || !(c.kind==='prep' || (c.back==='prep' && ['retune','upgrade'].includes(c.kind)))))return false;
     switch(c.kind){
       case 'module':return distinct(c.options,3,available) && (c.note===undefined||typeof c.note==='string') &&
         (c.eliteUsed===undefined || (c.eliteUsed===true && data.bossRulesVersion>=8 && node.type==='elite' && c.tier==='elite')) &&
@@ -311,6 +313,8 @@ function validVoyage(data) {
     (b.metrics.fireLocks!==undefined && !variant) ||
     (b.metrics.recallWindows!==undefined && !validRecallWindows(b.metrics.recallWindows)) ||
     (b.metrics.effectiveRecalls!==undefined && (!b.metrics.recallWindows || !between(b.metrics.effectiveRecalls,0,b.metrics.active))) ||
+    (b.metrics.closeReturns!==undefined && (!(data.bossRulesVersion>=23) || data.encounter.type!=='battle' ||
+      !between(b.metrics.closeReturns,0,b.metrics.effectiveRecalls??b.metrics.active))) ||
     (b.metrics.comparisonUses!==undefined && !uint(b.metrics.comparisonUses)) ||
     (b.metrics.rearReachedAt!==undefined && (data.room!==regentRoom || !comparisonMode || (b.metrics.rearReachedAt!==null &&
       (!positive(b.metrics.rearReachedAt) || b.metrics.rearReachedAt>data.time+1e-8)))) ||

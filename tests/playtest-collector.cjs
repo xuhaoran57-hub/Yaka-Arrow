@@ -47,7 +47,7 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   const discovery=await fetch(url,{method:'HEAD'});
   assert.equal(discovery.status,204);
   assert.equal(discovery.headers.get('X-Playtest-Collector'),'1');
-  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-16.5');
+  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-21.2');
   assert.deepEqual(fs.readdirSync(dir),[],'确认收集服务不产生试玩记录');
   assert.equal(await post(sample('1-2-3-4',10)),204);
   const before=Date.now();
@@ -93,6 +93,15 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   locks.escaped=0;boss.battle.refitStats.bonus.damage=5;
   assert.equal(await post(stats),400,'加伤不能超过实际总扣血');
   assert.equal(saved('5-6-7-8').exportedAt,13);
+  const build23='2026-12-21.2';
+  const warp={sector:'内核',layer:8,hp:6,chosen:0,options:[{kind:'跃迁',threat:null}],room:'终局整备',
+    after:{hp:6,crystals:-10,echoes:20,gained:[]},battle:null,
+    purchases:[{kind:'兑换残响',source:'整备',amount:10,balance:18}]};
+  const current={...sample('5-6-7-8',15,[{...fresh,build:build23,bossRulesVersion:23,doors:[warp]}]),build:build23};
+  assert.equal(await post(current),204,'从内核跃迁到终局整备的消费可上传');
+  assert.deepEqual(saved('5-6-7-8').runs[0].doors[0],warp);
+  warp.purchases.push({...warp.purchases[0]});
+  assert.equal(await post(current),400,'同一航次的终局加购只结算一次');
   assert.equal(await post(sample('9-9-9-9',10)),507,'达到人数上限后不再新建');
   assert.equal(await fetch(url).then(response=>response.status),405);
   assert.equal(await fetch(url.replace('playtest','other'),{method:'POST',body:'{}'}).then(response=>response.status),404);

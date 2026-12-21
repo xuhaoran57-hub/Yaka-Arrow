@@ -41,7 +41,7 @@ function bossOpening(room){
   if(bossRulesVersion>=14 && interactionHint(room))return interactionHint(room);
   if(bossRulesVersion>=19 && room===firstRotationRoom+trainBoss-firstRotationType)
     return '开场踩亮踏板截停机车，推迟扇射，趁破绽连击。'+(bossRulesVersion>=22?'第 4 次截停机车起，每次再扣 5 血。':'');
-  if(room===firstRotationRoom+tideBoss-firstRotationType)return '箭过透镜后横移，金线穿过球心就松手。';
+  if(room===firstRotationRoom+tideBoss-firstRotationType)return '箭过透镜后横移，金线穿过球心就松手。'+(bossRulesVersion>=23?'反潮后趁露核连击，穿甲更强。':'');
   return rotationRoom(room)?.notes[0]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[0]??'';
 }
 function practiceFocus(room,phase,metrics){
@@ -54,7 +54,8 @@ function bossHint(room,phase=1){
   const hint=rotationRoom(room)?.notes[phase-1]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[phase-1]??'';
   if(bossRulesVersion>=12 && room===firstRotationRoom+ramBoss-firstRotationType)
     return hint+' 撞墩扣 '+ramImpactDamage+' 血，飞轮外露 2 秒，趁机追击。';
-  if(bossRulesVersion>=3 && room===firstRotationRoom+tideBoss-firstRotationType)return hint+' 反潮露核，同一发连续命中可穿甲。';
+  if(bossRulesVersion>=3 && room===firstRotationRoom+tideBoss-firstRotationType)return hint+
+    (bossRulesVersion>=23?' 反潮露核 1.6 秒，穿甲部分由 3 倍升到 6.5 倍。':' 反潮露核，同一发连续命中可穿甲。');
   if(bossRulesVersion>=3 && room===firstRotationRoom+tugBoss-firstRotationType)return hint+' 拆掉任一舷会露出舰桥。';
   if(bossRulesVersion>=19 && room===firstRotationRoom+trainBoss-firstRotationType && phase===1)return bossOpening(room);
   if(bossRulesVersion>=3 && room===3)return hint+' 同一发折回再中守卫，可以击穿刚打出的裂口。';
@@ -138,8 +139,11 @@ function damageThroughHull(e,amount,kind,arrow,preview=false){
   // In the inner sectors a proc can open the hull for the shaft or recall.
   // Successful counters restore the full chain for the duration of the breach.
   // Silent arrows fly straight and cannot chain jumps.
-  const followUp=bossRulesVersion>=19 && sector>=2 && voyageArrow!=='静默' && !(e.breach>t) &&
-    kind!=='hit' && kind!=='boost' && kind!=='return';
+  // A weight on the seat suppresses the crane until its cycle resets.
+  const closed=!(e.breach>t);
+  const craneSplit=bossRulesVersion>=23 && e.type===craneBoss && !e.rig?.suppressed && kind==='split';
+  const followUp=closed && (craneSplit || (bossRulesVersion>=19 && sector>=2 && voyageArrow!=='静默' &&
+    kind!=='hit' && kind!=='boost' && kind!=='return'));
   if(locked && rapid)amount*=.5;
   const stress=locked?0:(a.hullStress??0);
   const charge=Math.max(0,(arrow.energy??0)-3);
@@ -162,7 +166,8 @@ function damageThroughHull(e,amount,kind,arrow,preview=false){
   if(e.type===regentType && ['hit','boost','split','return'].includes(kind))weakPoint=amount*.7*charge;
   if(e.type===6 && arrow.last===e && (kind==='hit' || kind==='boost'))weakPoint=amount*.4;
   // The outer sector also limits split shots under its original rule.
-  const multiplier=followUp || (bossRulesVersion>=11 && sector===0 && kind==='split')?1:armor.pierce??6.5;
+  const pierce=bossRulesVersion>=23 && e.type===tideBoss && closed?3:armor.pierce??6.5;
+  const multiplier=followUp || (bossRulesVersion>=11 && sector===0 && kind==='split')?1:pierce;
   const start=hullWearStart(e);
   const minimum=bossRulesVersion>=14 && ram && e.breach>t?.52:armor.chip;
   const chip=t>start?minimum+(1-minimum)*ramp(t,start,start+12):minimum;
