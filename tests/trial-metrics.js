@@ -41,6 +41,35 @@ function runTrialMetricChecks(){
   equal(m.recallWindows.cue.released,0,'提示消失后松手不算响应');
   lineUp();drawCombatCoaching(null);input(' ',false,undefined,false);advance(arrowsHome);
   equal([m.recallWindows.cue.released,m.effectiveRecalls],[0,0],'系统收箭不计入主动命中');
+  function closeShot(hp,shield=0,guard=false,twins=false){
+    lineUp();
+    const target=es[0];
+    es.splice(1,1);
+    if(twins)twinArrow={...a,hit:new Set(),block:new Set()};
+    input(' ',false);
+    const power=returnPower(a);
+    Object.assign(target,{type:guard?4:1,hp:hp??power+1,resonanceShield:shield,angle:-Math.PI/2});
+    for(const arrow of [a,twinArrow].filter(Boolean)){
+      arrow.y=9;hitReturningEnemies(8,3,arrow);
+    }
+    storeTrialRun();
+    const combat=sample().doors[0].combat;
+    check(validTrialCombat(combat),'近身明细符合导出格式');
+    return [combat.closeReturns,combat.closeBonus.hits,combat.closeBonus.damage,combat.closeBonus.kills];
+  }
+  equal(closeShot(1),[1,0,0,0],'基础伤害足够时仍触发，实际多扣为零');
+  equal(closeShot(null),[1,1,1,1],'仅加伤使本次命中击破');
+  equal(closeShot(10,20),[0,0,0,0],'护盾完全吸收不奖加伤');
+  equal(closeShot(10,0,true),[1,1,1,0],'盾甲正面减伤后比较同一次命中');
+  equal(closeShot(20,0,false,true),[1,1,1,0],'双生同一发近身收益只计一次');
+  lineUp();Object.assign(es[1],{type:1,y:7.2,hp:10,maxHp:10});
+  input(' ',false);advance(()=>m.closeReturns===1);reload();advance(arrowsHome);writeVoyage();
+  const hit=sample().doors[0].combat;
+  equal([hit.closeReturns,hit.closeBonus,hit.sweeps],[1,{hits:1,damage:1,kills:0},1],'近身、双穿和跨档不重计');
+  const invalidBonus=JSON.parse(readVoyage().raw);invalidBonus.battle.metrics.closeBonus.kills=2;
+  check(!validVoyage(invalidBonus),'拒绝近身击破超过触发数');
+  newRun(0,undefined,0,true,23,'标准','2026-12-21.2');passDoor(hallDoors[0]);reload();
+  check(sample().doors[0].combat.closeBonus===undefined,'同规则旧开局不补造近身收益');
   newRun(0);passDoor(hallDoors[0]);t=1;es=[];spawn(2,8,5,0,true);
   input(' ',true);input(' ',false);writeVoyage();
   equal([sample().doors[0].combat.active,sample().doors[0].combat.effective],[1,0],'首击前松手无伤不算有效收箭');
@@ -163,6 +192,19 @@ function runTrialMetricChecks(){
   byName('预购航标').click();reload();byName('精炼').click();byName(moduleCatalog[12].name).click();reload();
   equal(ledger().map(p=>[p.source,p.kind,p.amount]),[['整备','预购航标',4],['整备','精炼',11]],'整备服务分类');
   check(trialDoorText().includes('预购航标 −4 晶币'),'战报包含实际消费');
+  for(const first of ['精炼','修理包']){
+    visit(0,'prep',[12]);
+    const buy=()=>{byName('修理包').click();reload();};
+    const forge=()=>{byName('精炼').click();byName(moduleCatalog[12].name).click();reload();};
+    if(first==='精炼'){forge();buy();}else{buy();forge();}
+    const door=sample().doors.at(-1);
+    equal(door.prepOffer,{balance:80,missing:2},'首次可买条件不随重绘、加购或精炼刷新');
+    equal([door.purchases[0].kind,door.purchases[0].balance,crystals,health],
+      [first,first==='精炼'?68:76,64,6],'整备消费顺序、扣款和修理');
+    byName('直接前进').click();
+    const closed=sample().doors.at(-2);
+    equal([closed.after.crystals,closed.after.echoes],[-16,5],'整备消费和离舱残响只结一次');
+  }
   newRun(2696513289);passDoor(hallDoors[0]);crystals=28;
   sector=2;chart=voyageChart(sector);completedRoutes=[0,1].map(i=>chartRoutes(voyageChart(i))[0]);
   route=chartRoutes(chart)[0];nodeId=chart.boss;n=currentNode().room;
@@ -172,6 +214,7 @@ function runTrialMetricChecks(){
   check(byName('兑换残响').disabled && crystals===18,'终局兑换后续档保留限购');
   byName('直接前进').click();
   const warp=sample().doors.at(-2);
+  equal(warp.prepOffer.balance,28,'终局领卡后按首次展示余额记账');
   equal([warp.sector,warp.room,warp.options[warp.chosen].kind,warp.purchases,warp.after.crystals,warp.after.echoes],
     ['内核','终局整备','跃迁',[{kind:'兑换残响',source:'整备',amount:10,balance:18}],-10,20],'终局整备沿用出发舱位，兑换和离舱收益各计一次');
 

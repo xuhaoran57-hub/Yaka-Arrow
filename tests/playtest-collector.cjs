@@ -47,7 +47,7 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   const discovery=await fetch(url,{method:'HEAD'});
   assert.equal(discovery.status,204);
   assert.equal(discovery.headers.get('X-Playtest-Collector'),'1');
-  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-21.2');
+  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-21.3');
   assert.deepEqual(fs.readdirSync(dir),[],'确认收集服务不产生试玩记录');
   assert.equal(await post(sample('1-2-3-4',10)),204);
   const before=Date.now();
@@ -102,6 +102,23 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   assert.deepEqual(saved('5-6-7-8').runs[0].doors[0],warp);
   warp.purchases.push({...warp.purchases[0]});
   assert.equal(await post(current),400,'同一航次的终局加购只结算一次');
+  const buildDetail='2026-12-21.3';
+  const battle={sector:'内核',layer:3,hp:4,chosen:0,options:[{kind:'战斗',threat:null}],after:null,
+    combat:{active:1,effective:1,damage:2,kills:1,sweeps:0,closeReturns:1,closeBonus:{hits:1,damage:1,kills:1},finals:{}},
+    battle:{won:true,hurt:1,reward:'',seconds:10,core:{plan:'双发齐射',affix:null,extra:null,links:1,broken:0,
+      casts:1,fired:1,specials:1,first:2,sideFired:0,cuts:0,salvo:{hits:1,damage:1,fatal:false}}}};
+  const prep={...warp,prepOffer:{balance:28,missing:0},purchases:warp.purchases.slice(0,1)};
+  const detail={...sample('5-6-7-8',16,[{...fresh,build:buildDetail,bossRulesVersion:23,doors:[battle,prep]}]),build:buildDetail};
+  assert.equal(await post(detail),204,'近身、齐射和首次整备明细可同时上传');
+  assert.equal(await post(detail),204,'幂等重传不重复计数');
+  detail.exportedAt++;
+  battle.battle.core.salvo.fatal=true;
+  assert.equal(await post(detail),400,'胜场不能被齐射击败');
+  battle.battle.core.salvo.fatal=false;prep.prepOffer.balance=9;
+  assert.equal(await post(detail),400,'首次余额不足却兑换成功');
+  prep.prepOffer.balance=28;battle.combat.closeBonus.kills=2;
+  assert.equal(await post(detail),400,'近身击破不能多于有效加伤');
+  assert.equal(saved('5-6-7-8').exportedAt,16);
   assert.equal(await post(sample('9-9-9-9',10)),507,'达到人数上限后不再新建');
   assert.equal(await fetch(url).then(response=>response.status),405);
   assert.equal(await fetch(url.replace('playtest','other'),{method:'POST',body:'{}'}).then(response=>response.status),404);

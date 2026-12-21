@@ -913,11 +913,13 @@ function runCombatRegressions() {
     });
 
     check('商店和维修门显示当前收益，预览不推进抽货随机数',()=>{
+      const fixed=trialMode==='recall';
       newRun(runSeed,undefined,0,true,21);const before=rng,target={id:1,layer:2,type:'shop',exits:[]};
+      equal(bossRulesVersion,fixed?0:21,'固定试玩沿用原航线，旧版航次使用规则 21');
       crystals=7;
       equal(exitSpec(target,false).status,'持有 7 晶币 · 特价 2','二层特价');
       silenceLevel=5;target.layer=4;
-      const special=bossRulesVersion>=7 && runSeed===0?' · 首件特卖 −2':'';
+      const special=!fixed && runSeed===0?' · 首件特卖 −2':'';
       equal(exitSpec(target,false).status,'持有 7 晶币 · 普通模块 5'+special,'静默价位与首件特卖预告');
       target.type='repair';setHealth(capacity());
       equal(exitSpec(target,false).status,'满血 · 可强化模块','满血可进门强化');
@@ -925,12 +927,14 @@ function runCombatRegressions() {
       equal(exitSpec(target,false).status,'回复 1 体力 / 强化','回复量按实际缺血量');
       equal(rng,before,'预览不会改变货架');
       newRun(runSeed);crystals=7;target.type='shop';target.layer=2;
-      equal(exitSpec(target,false).status,'特价 2 起 · 可购买','新门牌标明可购买');
+      equal([roomVersion,bossRulesVersion],fixed?[0,0]:[1,currentBossRules],'按入口选择开局规则');
+      equal(exitSpec(target,false).status,fixed?'持有 7 晶币 · 特价 2':'特价 2 起 · 可购买','二层商店门牌');
       silenceLevel=5;target.layer=4;crystals=1;
-      const price=runSeed===0?3:5;
-      equal(exitSpec(target,false).status,(runSeed===0?'特卖':'模块')+' '+price+' 起 · 差 '+(price-1)+' 晶币','静默和首件特卖后的差价');
+      const price=!fixed && runSeed===0?3:5;
+      equal(exitSpec(target,false).status,fixed?'持有 1 晶币 · 普通模块 5':
+        (runSeed===0?'特卖':'模块')+' '+price+' 起 · 差 '+(price-1)+' 晶币','静默价位与新版首件特卖差额');
       target.type='repair';setHealth(capacity());
-      equal(exitSpec(target,false).status,'满血 · 可免费强化','新门牌标明免费强化');
+      equal(exitSpec(target,false).status,fixed?'满血 · 可强化模块':'满血 · 可免费强化','满血时的维修门提示');
       equal(rng,before,'查看商店和维修门后随机状态不变');
       target.type='shop';
       equal(Math.min(...shopArrival(target).stock.map(i=>shopPrice(i.price))),price,'进店首批货架与预告一致');

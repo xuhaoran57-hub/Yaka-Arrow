@@ -55,7 +55,8 @@ function validTrialDoor(row){
     (row.battle?.fatal===undefined || (typeof row.battle.fatal==='string' && row.battle.fatal.length<=80)) &&
     (row.battle?.refitUses===undefined || count(row.battle.refitUses)) &&
     (row.battle?.refitStats===undefined || validRefitStats(row.battle)) &&
-    (row.battle?.core===undefined || (row.sector===2 && validCoreCounts(row.battle.core,row.battle.seconds))) &&
+    (row.battle?.core===undefined || (row.sector===2 &&
+      validCoreCounts(row.battle.core,row.battle.seconds,row.battle.hurt,row.battle.won))) &&
     (row.refitStages===undefined || (row.chosen!==null && Array.isArray(row.refitStages) &&
       row.refitStages.length>0 && new Set(row.refitStages).size===row.refitStages.length &&
       row.refitStages.every(stage=>['install','boost','awake'].includes(stage)))) &&
@@ -74,6 +75,8 @@ function validTrialDoor(row){
       row.purchases.every(p=>p && trialPurchaseKinds.includes(p.kind) && purchaseSources.includes(p.source) &&
         count(p.amount) && p.amount>0 && count(p.balance) && (p.module===undefined || playableModuleIds.has(p.module))))) &&
     (row.purchasesPartial===undefined || (row.purchasesPartial===true && Array.isArray(row.purchases))) &&
+    (row.prepOffer===undefined || (!row.purchasesPartial &&
+      validPrepOffer(row.prepOffer,row.purchases,row.chosen==='warp' || row.sector===finaleSector))) &&
     (row.battle===null || (row.battle && Number.isFinite(row.battle.seconds) && row.battle.seconds>=0 &&
       count(row.battle.hurt) && typeof row.battle.won==='boolean' && typeof row.battle.reward==='string' &&
       (row.battle.recalls===undefined || ['active','passive','system'].every(k=>count(row.battle.recalls?.[k]))))) &&
@@ -143,6 +146,10 @@ function measureTrialActions(){
 }
 function measureTrialImpact(){
   return bossRulesVersion>=13 && measureTrialActions() && trialBuildAtLeast(trialDraft.build,trialImpactBuild);
+}
+function measureBattleDetails(){
+  return bossRulesVersion>=23 && !training && !sparring &&
+    (trialMode!=='random' || trialBuildAtLeast(trialDraft?.build,trialDetailBuild));
 }
 // Stages are earned after a battle or during shopping. Preserve the first door
 // even if a module is removed again before leaving or the panel is reopened.

@@ -21,10 +21,43 @@ function validRefitBonus(row,seconds,available=1e9){
     (row.damage===0 || row.hits>0) && (seconds===undefined?row.first===undefined:
       row.damage>0?Number.isFinite(row.first) && row.first>=0 && row.first<=seconds:row.first===null);
 }
+// A close return adds one base point, scaled by at most 1.5 on a tuned small enemy.
+function validCloseBonus(row,triggers,damage,kills){
+  if(row===undefined)return true;
+  return !!row && Number.isSafeInteger(row.hits) && row.hits>=0 && row.hits<=triggers &&
+    Number.isSafeInteger(row.kills) && row.kills>=0 && row.kills<=row.hits && row.kills<=kills &&
+    Number.isFinite(row.damage) && row.damage>=0 && row.damage<=damage+1e-8 &&
+    row.damage<=1.5*row.hits+1e-8 && (row.damage>0)===(row.hits>0);
+}
+// At the final stop the inner boss prize is chosen before the first prep panel.
+function validPrepOffer(offer,purchases,final){
+  if(!offer || !Number.isSafeInteger(offer.balance) || offer.balance<0 ||
+    !Number.isSafeInteger(offer.missing) || offer.missing<0 || !Array.isArray(purchases))return false;
+  let balance=offer.balance,extra=false,forged=false;
+  for(const p of purchases){
+    if(p.source!=='整备')continue;
+    if(p.kind==='精炼'){
+      if(forged || p.amount!==12)return false;
+      forged=true;
+    }else{
+      if(extra || p.kind!==(final?'兑换残响':'修理包') || p.amount!==(final?10:4) ||
+        p.module!==undefined || (!final && !offer.missing))return false;
+      extra=true;
+    }
+    balance-=p.amount;
+    if(balance<0 || balance!==p.balance)return false;
+  }
+  return true;
+}
 // Count executed attack actions, not individual pellets or hits.
-function validCoreCounts(row,seconds){
+function validCoreCounts(row,seconds,hurt,won){
   if(!row || !['常规','追猎','火力协同','蓄能护卫','双发齐射'].includes(row.plan))return false;
   if(row.plan==='双发齐射' && (row.affix!==null || row.links!==1 || row.casts<1 || row.specials+row.broken>1))return false;
+  const s=row.salvo;
+  if(s!==undefined && (row.plan!=='双发齐射' || !s || !Number.isSafeInteger(s.hits) || s.hits<0 ||
+    s.hits>row.specials*2 || s.hits>hurt || !Number.isSafeInteger(s.damage) ||
+    s.damage<s.hits || s.damage>2*s.hits || typeof s.fatal!=='boolean' ||
+    (s.fatal && (!s.hits || won!==false))))return false;
   const affixes=['加固','迅捷','召集','共鸣','静默'];
   if(row.affix!==null && !affixes.includes(row.affix))return false;
   if(row.extra!==null && (!row.affix || !affixes.includes(row.extra) || row.extra===row.affix))return false;
@@ -50,4 +83,5 @@ function validTactics(row){
       return count(row[k]);
     });
 }
-if(typeof module!=='undefined' && module.exports)module.exports={newTactics,validTactics,lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCoreCounts};
+if(typeof module!=='undefined' && module.exports)module.exports={newTactics,validTactics,lockBossNames,newLockCounts,
+  validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validCoreCounts};

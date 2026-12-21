@@ -180,6 +180,68 @@ test('规则 22 按玩家与首领区分首遇、再战和未选分岔，实际�
   }
 });
 
+test('新明细按同一批已结算样本计收益、整备和双发直接伤害，旧记录保持未知',t=>{
+  const build='2026-12-21.3';
+  const core={plan:'双发齐射',affix:null,extra:null,casts:1,fired:1,cuts:0,first:2,
+    links:1,broken:0,specials:1,sideFired:0};
+  const fight={sector:'内核',layer:2,hp:2,chosen:0,options:[{kind:'战斗',threat:null}],after:null,
+    battle:{won:false,hurt:2,seconds:3,reward:'',core:{...core,salvo:{hits:1,damage:1,fatal:true}}},
+    combat:{active:3,effective:3,damage:8,kills:1,sweeps:1,closeReturns:2,closeBonus:{hits:1,damage:0.6,kills:1},finals:{}}};
+  const old={...fight,battle:{...fight.battle,won:true,hurt:1,core},combat:{...fight.combat,closeBonus:undefined}};
+  const broken={...old,combat:undefined,battle:{...old.battle,hurt:0,core:{...core,broken:1,specials:0}}};
+  const halted={...broken,battle:{...broken.battle,won:false,hurt:1,
+    core:{...core,fired:0,first:null,specials:0}}};
+  const prep={sector:'内核',layer:6,hp:4,chosen:0,options:[{kind:'整备',threat:null}],battle:null,
+    prepOffer:{balance:16,missing:2},after:{hp:6,crystals:-16,echoes:5,gained:[]},purchases:[
+      {kind:'精炼',source:'整备',amount:12,balance:4},{kind:'修理包',source:'整备',amount:4,balance:0}]};
+  const empty={...prep,purchases:[],after:{...prep.after,crystals:0}};
+  const warp={...prep,room:'终局整备',options:[{kind:'跃迁',threat:null}],prepOffer:{balance:10,missing:0},
+    purchases:[{kind:'兑换残响',source:'整备',amount:10,balance:0}],after:{...prep.after,crystals:-10,echoes:20}};
+  const run={...example.runs[0],build,bossRulesVersion:23,launchedAt:instant-500,doorsPartial:false};
+  const sample={...example,build,runs:[{...run,doors:[fight,old,broken,halted,prep,warp,
+    {...empty,prepOffer:{balance:8,missing:0}},{...empty,prepOffer:{balance:3,missing:1}},
+    {...empty,prepOffer:undefined},{...empty,after:null}]},
+    {...run,id:'b',endedAt:null,won:null,doors:[{...fight,options:[{kind:'杂波',threat:null}],battle:null,pendingSalvo:true}]}]};
+  const report=sampleReport(t,[sample,sample])();
+  assert.match(report,/近身收箭 · 2 场普通战.*4\/6/);
+  assert.match(report,/近身收益 · 明细 1 战 · 缺明细 1 战.*1\/2.*实际多扣血 0.6.*当次击破 1/);
+  assert.match(report,/内核修理包 · 到达 5 .*账本完整 4.*缺首次展示 1.*满血 1.*余额不足 1.*首次可买 1\/1.*精炼后余额中位 4.*仍可买 1\/1/);
+  assert.match(report,/终局兑换残响 · 到达 1 .*首次可买 1\/1/);
+  assert.match(report,/双发齐射 · 已齐射 · 整场受击 2\/2.*战败 1\/2.*缺弹丸明细 1 战.*直接扣血战 1\/1.*实扣 1 · 致命 1/);
+  assert.match(report,/双发齐射 · 提前解除 · 整场受击 0\/1/);
+  assert.match(report,/双发齐射 · 未解除且未开火 .*战败 1\/1/);
+  assert.match(report,/双发齐射 · 未结算记录 1 战/);
+  const page=require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]);
+  for(const label of ['近身收益','整备明细','直接扣血战'])assert.ok(page.includes(label));
+  for(const corrupt of [
+    d=>d[0].combat.closeBonus.hits=3,d=>d[0].combat.closeBonus.damage=2,d=>d[0].combat.closeBonus.kills=2,
+    d=>d[0].combat.closeReturns=undefined,d=>d[0].battle.core.salvo.hits=3,d=>d[0].battle.core.salvo.damage=3,
+    d=>d[0].battle.won=true,d=>d[0].pendingSalvo=true,d=>d[4].prepOffer.missing=0,
+    d=>d[4].purchases[0].balance=5,d=>d[4].purchases[1].amount=3,d=>d[5].prepOffer.balance=9
+  ]){
+    const bad=structuredClone(sample);corrupt(bad.runs[0].doors);assert.throws(()=>parseSample(bad),/格式/);
+  }
+});
+test('指挥机按进场频段及有效回送分组，星仪与吊机首遇、再战分开看未反制速杀',t=>{
+  const build='2026-12-21.3';
+  const {newTactics}=require('../tools/playtest-counts.js');
+  const door=(name,count,seconds,bossBuild=[],won=true)=>({
+    sector:'终局',layer:1,hp:3,chosen:0,options:[{kind:'首领',threat:null}],room:name,bossBuild,after:null,
+    battle:{won,hurt:1,seconds,reward:'',bossMechanic:{name,action:'主反制',count},
+      tactics:{...newTactics(),answers:name==='终曲指挥机'?count:0,windows:6}}});
+  const run={...example.runs[0],build,bossRulesVersion:23,launchedAt:instant-500,doorsPartial:false};
+  const sample={...example,build,runs:[{...run,doors:[door('引潮星仪',0,9.99),door('落锤吊机',0,10),
+    door('终曲指挥机',4,60,['截频','标频','返刃'])]},
+    {...run,id:'b',doors:[door('引潮星仪',1,8),door('落锤吊机',0,5,[],false),door('终曲指挥机',5,59.99,['标频','跃频'])]}]};
+  const report=sampleReport(t,[sample,sample])();
+  assert.match(report,/终曲指挥机 · 首遇 · 标频＋截频 · 有效回送 1–4 次.*至少 60 秒 1\/1/);
+  assert.match(report,/终曲指挥机 · 再战 · 跃频＋标频 · 有效回送 至少 5 次.*至少 60 秒 0\/1/);
+  assert.match(report,/引潮星仪 · 首遇 · 未反制 .*低于 10 秒 1\/1/);
+  assert.match(report,/引潮星仪 · 再战 · 已反制 .*低于 10 秒 1\/1/);
+  assert.match(report,/落锤吊机 · 首遇 · 未反制 .*低于 10 秒 0\/1/);
+  assert.match(report,/落锤吊机 · 再战 · 未反制 .*胜场 0\/1.*低于 10 秒 0\/0/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/首领反制 · 引潮星仪/);
+});
 test('规则 23 普通舱、近身收箭和两种整备加购可汇总及校验',t=>{
   const build='2026-12-21.2';
   const prep=(sector,kind,amount)=>({sector,layer:1,hp:4,chosen:0,options:[{kind:'整备',threat:null}],battle:null,

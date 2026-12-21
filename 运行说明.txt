@@ -11,6 +11,9 @@
 最后看红虚线锁定的位置，向侧面移动，躲过三发点射。被打中不扣体力，已躲过的次数保留。每一步都可重试或跳过。主菜单的“训练舱”可以重练，退出会保留原航次。首次进站可直接点“出航”，也可点“整备设施”查看全部功能。
 外环前 3 层普通战斗舱敌弹减速 10%。红虚线预告危险方向，金圈表示当前配装可打断蓄力。双穿属于可选技巧。在普通战斗舱里，去程至少命中一次后主动收箭，回程扫中的第二名不同敌人额外受 1 点伤害，每发最多一次。
 
+2026-12-21.3　战报与试玩统计（规则 23）
+普通战报显示近身收箭的实际额外扣血和当次击破。随机试玩新增后期整备首次可买条件、开场双发实际受击、首领反制和战斗用时分组。原开局保留原统计。战斗数值与售价保持不变。
+
 2026-12-21.2　反潮、配重与内核双发齐射（规则 23）
 常规航次和随机试玩新开局生效，续档与同种子重开保留原规则。引潮星仪未反潮时，穿甲部分按 3 倍结算。反潮露核 1.6 秒，穿甲回到 6.5 倍。落锤吊机的配重砸中支座后取消扇射，本轮副箭恢复完整破甲。
 部分内核普通战斗舱开场有金色供能线，连线 1.2 秒后沿两条预警线射击。打掉供能者或截频打断即可取消。普通战斗舱中，连跳途中主动收箭，首个受伤目标若为 2 格内的侦察蜂、铁卫、突袭机或盾甲机，额外造成 1 点伤害。双生箭每发共享一次，第二名不同敌人的双穿奖励保留。
@@ -231,7 +234,7 @@ tests/regression.html?experience 检查收箭反馈、配装、图鉴、复盘�
 外环首领舱的 freeRefit 记录展示、领取、跳过或待选择。已改装的战斗在 battle.refitStats 记录首次触发秒数、直伤、消弹和传印，规则 13 增加适配进度 rank。看板区分免费和付费来源，单列首战触发、前两战触发和内核首战的强化与觉醒比例。旧版缺失的指标不补零。
 服务器上运行 node tools/playtest-collector.cjs（PLAYTEST_DIR 指定保存目录，PORT 默认 3901，只监听本机），由网站把 /api/playtest 转发给它。收集服务用汇总工具同一套规则检查格式，每位试玩者只保留最新一份「试玩编号.json」，原始 JSON 单次上限 1 MiB。新版客户端将超过 512 KiB 的内容切为最多 16 片，每片最多 512 KiB，按序提交。反向代理须透传 X-Playtest-Transfer、X-Playtest-Part、X-Playtest-Count，分片请求送同一收集进程。收到 202 仅表示暂存，2 分钟内收全并通过校验后才写入。每次重传从第 0 片开始。IP 只用于内存限流和分片匹配，不写入样本。当前部署在 155.138.219.113，数据在 /var/lib/yaka-playtest。可在服务器上运行 node /opt/yaka-playtest/summarize-playtests.cjs /var/lib/yaka-playtest 汇总，也可以拷回本地后用同一工具汇总。node --test tests/playtest-collector.cjs 检查收集服务。
 把试玩者的 JSON 放进同一文件夹，运行 node tools/summarize-playtests.cjs "文件夹路径"。重复导出按试玩编号和航次编号去重。首次引导训练完成率以进入首次引导的玩家为分母。第 3 局起主动收箭率继续按原口径计算，系统召回单列。2026-12-11.3 起的新随机航次还会逐舱记录引潮星仪出现金线、提示时手动松手、该箭成功反潮的次数。每次出箭的每个环节最多计一次，包含悬停后看准金线松手的箭，双生按同一发计数。
-用 python tools/build_release.py --server 同时生成 dist/whistle-arrow-playtest-2026-12-21.2.zip 和同版 -server.zip。后者按 docs/试玩服务部署.md 更新收集服务和站点，只有 site/ 对外提供静态文件。分享 /index.html?trial=random 或 /tests/random-playtest.html 即可收集，普通入口不提交。
+用 python tools/build_release.py --server 同时生成 dist/whistle-arrow-playtest-2026-12-21.3.zip 和同版 -server.zip。后者按 docs/试玩服务部署.md 更新收集服务和站点，只有 site/ 对外提供静态文件。分享 /index.html?trial=random 或 /tests/random-playtest.html 即可收集，普通入口不提交。
 2026-12-14.1 新版随机航次记录 doors[].combat 的主动发数、有效发数、直接伤害、击破、双穿加伤和终极触发直伤。doors[].formed 记录首次成型，recallWindows.cue 分别记录提示展示、提示时主动松手、同发获得双穿加伤。操作指标以已结束战斗为准，途中快照随续玩覆盖。统计同时给出第三局到达人数与每人主动收箭率的中位数。旧版同种重开沿用原来的统计范围。打开 tests/regression.html?trial=random&metrics 检查，另可运行 node --test tests/playtest-client.cjs tests/playtest-collector.cjs tests/playtest-summary.cjs。
 2026-12-13.6 重绘七种特殊敌人、五种装置及四区原版首领，战斗规则仍为 10。打开 tests/enemy-gallery.html 可以并排对照 16 组新旧机体。航海日志的「遭遇图鉴」会为已收录的敌人显示头像。
 2026-12-13.5 延续规则 10。tests/regression.html?fifth 检查长期任务、外观和连战规则，tests/regression.html?rush 实跑五箭对十二位首领。查询参数增加 &trial=random 可在独立随机试玩档复测。连战成绩只在本机独立保存，不进入试玩统计。

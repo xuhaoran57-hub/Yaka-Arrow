@@ -185,6 +185,10 @@ function startEncounter(room,spec){
  }
  if(bossRulesVersion>=22)m.tactics=newTactics();
  prepareInnerBattle();
+ if(measureBattleDetails() && sweepBonusEnabled()){
+  m.closeReturns=0;
+  m.closeBonus={hits:0,damage:0,kills:0};
+ }
  prepareBattleTerrain();
  p={x:n===6?(mirror?14:2):8,y:9,hp:health};a={...p,state:'hand'};
  for(const tile of roomTerrain)if(tile.kind==='relay'){
@@ -313,6 +317,13 @@ function finish(){
     recordBossResult(health>0);
    }
    if(m.finals)collectFinales();
+   // Never fill in unmeasured contributions from the first part of a legacy run.
+   if(m.closeBonus && (voyageStats.closeBonus || !voyageStats.closeReturns)){
+    const totals=voyageStats.closeBonus??={hits:0,damage:0,kills:0};
+    totals.hits+=m.closeBonus.hits;
+    totals.damage=roundDamage(totals.damage+m.closeBonus.damage);
+    totals.kills+=m.closeBonus.kills;
+   }
    for(const key of returnFields)voyageStats[key]=roundDamage((voyageStats[key]??0)+(m[key]??0));
    if(rewardHistory.refit){
     if(m.refitBonus && (voyageStats.refitBonus || voyageStats.refitDamage===undefined)){
@@ -752,7 +763,7 @@ function hitReturningEnemies(fromX, fromY, arrow=a) {
    const sweeping=arrow.deliberate && arrow.hops>0 && sweepBonusEnabled() && !a.sweepPaid && !enemy.prism;
    const second=sweeping && a.sweepFirst && enemy!==a.sweepFirst;
    const close=sweeping && !a.sweepFirst && bossRulesVersion>=23 && closeRecallTarget(enemy);
-   damage(enemy, amount+Number(!!second || close), fromX, fromY, 'return',arrow);
+   damage(enemy, amount+Number(!!second || close), fromX, fromY, 'return',arrow,close?1:0);
    if(enemy.hp<before){
     if(arrow.deliberate){
      recordReturnStrike(before,enemy.hp,second);
@@ -1092,7 +1103,8 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
  const scale=enemy.tunedUntil>t?(bossTarget?3:1.5):1;
  // Price just the added points against the same pre-hit hull and shield. Never
  // apply a second hit, consume an opening twice or add the credit to total HP loss.
- const meter=bonus>0 && m.refitBonus;
+ const close=kind==='return';
+ const meter=bonus>0 && (close?m.closeBonus:m.refitBonus);
  let base;
  if(meter){
   base=(amount-bonus)*scale;
@@ -1113,10 +1125,13 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
  if(meter){
   const without=roundDamage(enemy.hp-Math.min(base,Math.max(0,enemy.hp-threshold)));
   const extra=roundDamage(without-Math.max(0,remaining));
-  meter.hits++;
+  if(!close)meter.hits++;
   if(extra>0){
    meter.damage=roundDamage(meter.damage+extra);
-   meter.first??=Number(t.toFixed(2));
+   if(close){
+    meter.hits++;
+    if(remaining<=0 && without>0)meter.kills++;
+   }else meter.first??=Number(t.toFixed(2));
   }
  }
  if(m.tactics && enemy.boss){
@@ -1312,12 +1327,18 @@ function hit(impactFrom=a,arrow=a){
  }
  if(!gripArrow(e,arrow) && voyageArrow!=='静默')seekNextTarget(arrow);
 }
-function hurt(attacker,attack='接触',sourceType=attacker?.type){
+function hurt(attacker,attack='接触',sourceType=attacker?.type,salvo=false){
  if(training || t<inv)return;
  if(attack==='接触' && attacker && [0,1,4].includes(attacker.type))attacker.contactAt=t;
  m.hurt++;voyageStats.hurt++;sectorClean=false;
  breakDefeatRun();
- sound.play('hurt');p.hp-=has(19)?2:1;p.hurtAt=t;inv=t+(silenceLevel>=9?.7:.85);
+ const loss=has(19)?2:1;
+ if(salvo && p.hp>0 && m.core?.salvo){
+  m.core.salvo.hits++;
+  m.core.salvo.damage+=Math.min(loss,p.hp);
+  m.core.salvo.fatal=p.hp<=loss;
+ }
+ sound.play('hurt');p.hp-=loss;p.hurtAt=t;inv=t+(silenceLevel>=9?.7:.85);
  if(p.hp<=0){
    m.fatalType=sourceType===rigPartType?boss?.type:sourceType;
    const source=labels[m.fatalType];
@@ -1715,7 +1736,7 @@ const enemyWall=wall && mirrorWallAt(t,wallEnemyMargin);
   if(!b.reflected && distance<.42){
    if(deckBlocks(b))return !!b.reflected;
    if(training?.step===3){training.wasHit=true;p.hurtAt=t;}
-   else hurt(null,b.attack??'弹幕',b.sourceType);
+   else hurt(null,b.attack??'弹幕',b.sourceType,b.salvo);
    return false;
   }
   if(bossRulesVersion>=8)grazeShot(b,distance);

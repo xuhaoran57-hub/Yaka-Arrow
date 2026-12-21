@@ -1,7 +1,39 @@
 // From the first menu to the archived report, using player input for every fight and reward.
-function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossRules,refitPolicy='free'){
+function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossRules,refitPolicy='free',prepFirst=false){
   const trail=[],rank=[17,15,26,27,12,24,22,5,3,6,0,33,39,51,47,38,35,41,45,37,14,16];
-  const shops=[];
+  const shops=[],preps=[];
+  let stop;
+  function checkPrep(ok,message){
+    if(!ok)throw Error('整备 · '+message+' · 种子 '+runSeed+' / '+doorPolicy+' / '+refitPolicy+' / '+(prepFirst?'加购优先':'原策略'));
+  }
+  function visitPrep(){
+    const final=sector===finaleSector,name=final?'兑换残响':'修理包',cost=final?10:4;
+    const missing=capacity()-health,eligible=crystals>=cost && (final || missing>0);
+    const button=[...instruments.panel.querySelectorAll('button')].find(b=>b.textContent.startsWith(name));
+    checkPrep(button && button.disabled===!eligible,'首次显示的可购状态');
+    stop={sector,name,cost,missing,eligible,balance:crystals,echoes:runEchoes,paid:false,forged:false,
+      index:trialDraft?trialDraft.doors.length-1:null};
+    preps.push(stop);
+    if(!prepFirst || !eligible)return false;
+    const hp=health;
+    button.click();
+    checkPrep(pendingReward?.kind==='prep' && pendingReward.prepExtra && crystals===stop.balance-cost &&
+      runEchoes===stop.echoes+(final?15:0) && health===hp+(final?0:Math.min(missing,silenceLevel>=11?1:2)),'购买与扣款');
+    stop.paid=true;
+    return true;
+  }
+  function checkDeparture(){
+    const expected=stop.balance-(stop.paid?stop.cost:0)-(stop.forged?12:0);
+    checkPrep(crystals===expected && runEchoes===stop.echoes+5+(stop.paid && sector===finaleSector?15:0),'离舱余额或残响');
+    if(trialMode==='random'){
+      const door=trialDraft.doors[stop.index],ledger=door.purchases.filter(p=>p.source==='整备');
+      checkPrep(door.prepOffer?.balance===stop.balance && door.prepOffer.missing===stop.missing &&
+        validPrepOffer(door.prepOffer,door.purchases,sector===finaleSector) &&
+        ledger.map(p=>p.kind).join() === [stop.paid && stop.name,stop.forged && '精炼'].filter(Boolean).join() &&
+        door.after?.crystals===crystals && door.after.echoes===runEchoes,'首次展示、加购与精炼顺序或离舱账本');
+    }
+    stop=null;
+  }
   let coreCrystals=null,forges=0,legends=0,beacons=0;
   let installed,skipped=false,refitSpent=0;
   let resumes=0;
@@ -28,6 +60,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
     const kind=pendingReward.kind,options=[...instruments.panel.querySelectorAll('button:enabled')];
     const byName=name=>options.find(b=>b.textContent.includes(name));
     let choice,visit;
+    if(doorPolicy && rules>=23 && kind==='prep' && sector>=2 && !stop && visitPrep())return;
     // The free prize is a notice too. Taking its first button would consume the only refit slot.
     if(kind==='notice' && instruments.panel.classList.contains('refit-prize')){
       checkRefit(!installed && !skipped && !rewardHistory.refit,'重复提供免费奖励');
@@ -70,6 +103,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
       const choices=[...instruments.panel.querySelectorAll('button:enabled')];
       choice=choices.find(b=>b.textContent.startsWith('加压服'))??choices.find(b=>b.textContent.startsWith('返刃'))??choices[0];
       forges++;
+      if(stop)stop.forged=true;
     }else if(doorPolicy && kind==='prep' && byName('预购航标')){
       choice=byName('预购航标');beacons++;
     }
@@ -148,20 +182,30 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
     else if(phase==='end' && pendingReward){
       for(let i=0;i<60 && clearTimeLeft>0;i++)frame(prev+1000/60);
       chooseReward();
+      if(stop && phase==='hub')checkDeparture();
     }else throw Error('航次停在 '+phase);
   }
   const entry=readMeta()?.journal.find(row=>row.id===voyageId);
   if(doorPolicy){
     if(!entry || !revealed)throw Error('路线未结算 '+runSeed+' '+doorPolicy+' '+trail.at(-1));
     checkRefit(rewardHistory.refit===installed,'结算改装与实际选择不符');
+    checkPrep(!stop && entry.earned===(entry.won?runEchoes:Math.floor(runEchoes/2)),'胜利结算或战败折半');
     if(trialMode==='random'){
       const purchases=trialDraft.doors.flatMap(d=>d.purchases??[]).filter(p=>p.kind.startsWith('改装·'));
       checkRefit(purchases.length===Number(refitSpent>0) && purchases.every(p=>
         p.amount===refitSpent && p.kind==='改装·'+refits[installed][0]),'试玩账本与扣款不符');
+      if(rules>=23){
+        const sample=sampleValue('run.'+voyageId);
+        const fights=sample.doors.filter(d=>d.battle && d.combat?.closeReturns!==undefined);
+        const sum=f=>roundDamage(fights.reduce((n,d)=>n+f(d.combat),0));
+        if(!fights.length || sum(c=>c.closeReturns)!==voyageStats.closeReturns ||
+          ['hits','damage','kills'].some(k=>sum(c=>c.closeBonus[k])!==voyageStats.closeBonus[k]))
+          throw Error('逐舱近身收益与整航统计不符 · '+runSeed+' / '+doorPolicy);
+      }
     }
     const last=shops.filter(s=>s.spent>0).at(-1);
     return {seed:runSeed,won:entry.won,rooms:trail.length,coreCrystals,shops,balance:crystals,forges,legends,beacons,
-      installed,skipped,refitSpent,
+      installed,skipped,refitSpent,preps,bonus:voyageStats.closeBonus,close:voyageStats.closeReturns,
       sinceShop:last?crystals-(last.entry-last.spent):null};
   }
   if(!entry?.won || trail.length!==25 || resumes<4)throw Error('未完成全航次 · '+trail.at(-1));
@@ -223,6 +267,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
 }
 
 function runShopComparison(){
+  const baseline=[],extra=[];
   const lines=['静默 0 · 种子 0–11 · 外环提前购买组在首领前优先安装。跳过后购买组先选高评分模块、精炼或预购航标，再用余款购买。',
     '种子 / 路线 / 结果 / 进内核晶币 / 进店 / 买得起模块却零消费 / 最后一次消费离店后净增 / 结算晶币 / 实装改装 / 改装支出'];
   const median=values=>{
@@ -234,6 +279,10 @@ function runShopComparison(){
   for(const [rules,id] of groups)for(const [policy,name] of [['shop','优先进店'],['elite','优先精英']]){
     const label='规则 '+rules+' · '+strategies[id]+' · '+name;
     const runs=Array.from({length:12},(_,s)=>runFullVoyage(0,policy,s,rules,id));
+    if(rules>=23 && id==='free'){
+      baseline.push(...runs);
+      extra.push(...runs.map(r=>runFullVoyage(0,policy,r.seed,rules,id,true)));
+    }
     const paid=runs.filter(r=>r.refitSpent>0),free=runs.filter(r=>r.installed && !r.refitSpent);
     const skipped=runs.filter(r=>r.skipped).length;
     if(id==='free' && !free.length)throw Error(label+' 未覆盖免费领取');
@@ -252,6 +301,26 @@ function runShopComparison(){
       ' 趟，入区晶币中位 '+median(balances)+' · 平均 '+(balances.length?(balances.reduce((a,b)=>a+b,0)/balances.length).toFixed(1):'—')+
       ' · 末次进店消费后净增中位 '+median(runs.map(r=>r.sinceShop))+
       ' · 免费领取 '+free.length+' 趟 · 跳过 '+skipped+' 趟 · 付费 '+paid.length+' 趟 · 实扣 '+paid.reduce((s,r)=>s+r.refitSpent,0)+' 晶币');
+  }
+  if(baseline.length){
+    baseline.forEach((r,i)=>{
+      const snapshot=run=>run.preps.filter(p=>p.sector===2).map(p=>[p.balance,p.missing]);
+      if(r.seed!==extra[i].seed || JSON.stringify(snapshot(r))!==JSON.stringify(snapshot(extra[i])))
+        throw Error('加购前同种子同路线的内核整备状态不同 · '+i);
+    });
+    for(const [label,runs] of [['原策略',baseline],['优先加购',extra]]){
+      const stops=runs.flatMap(r=>r.preps);
+      const services=[2,3].map(area=>{
+        const visits=stops.filter(s=>s.sector===area),eligible=visits.filter(s=>s.eligible);
+        const paid=visits.filter(s=>s.paid);
+        if(!eligible.length || paid.length!==(runs===extra?eligible.length:0))throw Error(label+'未覆盖可购整备 '+area);
+        return (area===2?'修理包':'兑换残响')+' 购买/可买/抵达 '+[paid.length,eligible.length,visits.length].join('/');
+      });
+      const sum=f=>runs.reduce((n,r)=>n+f(r),0);
+      lines.push('同种整备 · '+label+' · '+services.join(' · ')+' · 精炼 '+sum(r=>r.forges)+' 次 · 通关 '+
+        sum(r=>Number(r.won))+'/'+runs.length+' · 近身有效 / 触发 '+sum(r=>r.bonus.hits)+'/'+sum(r=>r.close)+
+        ' · 额外扣血 '+roundDamage(sum(r=>r.bonus.damage))+' · 当次击破 '+sum(r=>r.bonus.kills));
+    }
   }
   return lines.join('\n');
 }

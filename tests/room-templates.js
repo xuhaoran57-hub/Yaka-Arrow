@@ -328,9 +328,33 @@ function runRoomTemplateRegressions(){
     t=es[gun].until;enemyStep(es[gun],simulationStep);
     check(!m.coreLink && shots.length===2 && shots.every((shot,i)=>Math.abs(shot.angle-aim-offsets[i])<1e-7) &&
       m.core.fired===1 && m.core.specials===1 && !es[gun].charge,'续档后只按预警双发一次');
-    checkpoint();
+    const fired=checkpoint();
+    check(shots.every(b=>b.salvo) && !m.core.salvo.hits,'两枚弹跨档保留来源，开火不等于受击');
+    const forged=JSON.parse(fired.raw);
+    forged.battle.metrics.core.salvo.hits=1;forged.battle.metrics.core.salvo.damage=1;
+    check(!validVoyage(forged),'两弹仍在场时不能已有齐射命中');
+    if(trialMode==='random')check(sampleValue('run.'+voyageId).doors.at(-1).pendingSalvo,'未结算齐射单列');
+    for(const b of shots){b.x=p.x;b.y=p.y;}
+    m.coverReady=t+1;inv=0;
+    if(type===5){grant(19);setHealth(1);}
+    tick(simulationStep);
+    check(m.core.salvo.hits===1 && m.core.salvo.damage===1 && m.core.salvo.fatal===(type===5),
+      '同帧第二弹受无敌保护，致命伤害不超过剩余体力');
+    if(type===2){
+      checkpoint();
+      inv=0;hurt(null,'弹幕',2);
+      check(m.hurt===2 && m.core.salvo.hits===1,'后续普通弹不计入齐射');
+    }else if(trialMode==='random'){
+      const last=sampleValue('run.'+voyageId).doors.at(-1);
+      check(!last.pendingSalvo && last.battle?.core.salvo.fatal,'战败导出致命齐射并清除未结算标记');
+    }
+    inner(key,id,23);
+    t=es[gun].until;enemyStep(es[gun],simulationStep);
+    deckPlan={zone:2,panels:[{x:p.x-1,y:p.y-1,w:2,h:2}]};
+    Object.assign(shots[0],{x:p.x,y:p.y});inv=0;tick(simulationStep);
+    check(shots.some(s=>s.salvo && s.reflected) && !m.core.salvo.hits,'镜墙反弹的齐射不计伤害');
     inner(key,id,23);t=1;loseEnemyHealth(es[helper],999);
-    check(!m.coreLink && !es[gun].charge && m.core.broken===1,'击破供能者可取消双发');
+    check(!m.coreLink && !es[gun].charge && m.core.broken===1 && !m.core.salvo.damage,'击破供能者可取消双发');
     checkpoint();
     inner(key,id,23);t=1;interruptCharge(es[gun],false);
     check(!m.coreLink && m.core.cuts===1 && !es[gun].charge,'截频打断金线双发');

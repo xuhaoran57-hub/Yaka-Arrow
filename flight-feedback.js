@@ -45,12 +45,14 @@ function returnContactFeedback(arrow,enemy){
 const sweepLesson='双穿成功 · 松手让回程穿过两名敌人，第二名额外受伤。';
 const returnFields=['returnDamage','returnKills','sweeps','closeReturns'];
 function validReturnStats(row){
-  return returnFields.every(key=>row[key]===undefined || (Number.isFinite(row[key]) && row[key]>=0 &&
+  return validCloseBonus(row.closeBonus,row.closeReturns,row.returnDamage??0,row.returnKills??0) &&
+    returnFields.every(key=>row[key]===undefined || (Number.isFinite(row[key]) && row[key]>=0 &&
     row[key]<=1e9 && (key==='returnDamage' || Number.isInteger(row[key]))));
 }
 function returnReport(row){
   const hits='主动回程直伤 '+(row.returnDamage??0)+' · 击破 '+(row.returnKills??0)+
-    (row.closeReturns?' · 近身加伤 '+row.closeReturns+' 次':'');
+    (row.closeReturns?' · 近身加伤 '+row.closeReturns+' 次'+(row.closeBonus?
+      '（有效 '+row.closeBonus.hits+' 次，多扣 '+row.closeBonus.damage+'，当次击破 '+row.closeBonus.kills+'）':''):'');
   return bossRulesVersion>=11 && !row.sweeps?hits:hits+' · 双穿加伤 '+(row.sweeps??0)+' 次';
 }
 function recordReturnStrike(before,after,second){

@@ -1,8 +1,9 @@
 // The journal export and optional same-origin upload share the same local records.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-21.2';
-const trialSchema='2026-12-21.2';
+const trialBuild='2026-12-21.3';
+const trialSchema='2026-12-21.3';
+const trialDetailBuild='2026-12-21.3';
 const trialBonusBuild='2026-12-16.5';
 const trialImpactBuild='2026-12-15.3';
 const trialRefitBuild='2026-12-15.1';
@@ -46,6 +47,7 @@ function measureTrialCombat(){
   if(m.effectiveRecalls===undefined)return;
   return {active:m.active,effective:m.effectiveRecalls,damage:m.returnDamage??0,kills:m.returnKills??0,
     ...(bossRulesVersion>=23 && sweepBonusEnabled()?{closeReturns:m.closeReturns??0}:{}),
+    ...(m.closeBonus?{closeBonus:{...m.closeBonus}}:{}),
     sweeps:m.sweeps??0,finals:Object.fromEntries(Object.entries(m.finals??{}).map(([id,row])=>[id,row.damage]))};
 }
 function validTrialCombat(row){
@@ -54,6 +56,7 @@ function validTrialCombat(row){
   return row && [row.active,row.effective,row.sweeps,row.kills].every(count) &&
     row.effective<=row.active && row.sweeps<=row.effective && damage(row.damage) &&
     (row.closeReturns===undefined || (count(row.closeReturns) && row.closeReturns<=row.effective)) &&
+    validCloseBonus(row.closeBonus,row.closeReturns,row.damage,row.kills) &&
     row.finals && typeof row.finals==='object' && !Array.isArray(row.finals) &&
     Object.entries(row.finals).every(([id,n])=>Object.hasOwn(finaleCards,id) && damage(n));
 }
@@ -230,6 +233,8 @@ function storeTrialRun(won,leaving=false){
       chosen:chosen===null?null:options.findIndex(o=>o.key===chosen),
       ...(room?{room}:{}),...(bossDoor?{bossBuild:door.build.map(id=>moduleCatalog[id].name)}:{}),
       ...(door.shopAffordable!==undefined?{shopAffordable:door.shopAffordable}:{}),
+      ...(door.prepOffer?{prepOffer:{...door.prepOffer}}:{}),
+      ...(door===fighting && !battle && m.core?.salvo?{pendingSalvo:true}:{}),
       ...(door.purchases?{purchases:door.purchases.map(({module,...item})=>module===undefined?item:{...item,module:moduleCatalog[module].name})}:{}),
       ...(door.purchasesPartial?{purchasesPartial:true}:{}),
       ...(door.freeRefit?{freeRefit:door.freeRefit}:{}),

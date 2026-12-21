@@ -50,6 +50,7 @@ function prepareInnerBattle(){
   const node=currentNode();
   m.core={plan:innerPlan(n,encounter),affix:encounter.affix,extra:node?.overload??null,
     casts:0,fired:0,cuts:0,sideFired:0,first:null,links:0,broken:0,specials:0};
+  if(m.core.plan==='双发齐射' && measureBattleDetails())m.core.salvo={hits:0,damage:0,fatal:false};
 }
 function overloadHint(primary,extra,rules=bossRulesVersion){
   if(rules<22 || !extra)return '';
@@ -122,8 +123,13 @@ function validInnerBattle(data,node){
       enemies.every(e=>e.extraAffix===undefined && e.sideWing===undefined && e.huntPoint===undefined);
   }
   const battery=openingBattery(data.room,data.encounter,data.bossRulesVersion);
-  if(!validCoreCounts(stats,data.time) || stats.plan!==innerPlan(data.room,data.encounter,data.bossRulesVersion) ||
+  if(!validCoreCounts(stats,data.time,metrics.hurt) || stats.plan!==innerPlan(data.room,data.encounter,data.bossRulesVersion) ||
     stats.affix!==data.encounter.affix || stats.extra!==(node.overload??null))return false;
+  if(battery){
+    const marked=data.battle.shots.filter(s=>s.salvo);
+    if(marked.length && (!stats.salvo || !stats.specials || marked.length+stats.salvo.hits>2 ||
+      marked.some(s=>s.sourceType!==battery)))return false;
+  }
   if(link!==undefined){
     if(!Array.isArray(link) || link.length!==2 || link[0]===link[1] || stats.links<=stats.broken ||
       !link.every(i=>Number.isInteger(i) && enemies[i]?.hp>0 && !enemies[i].relayPost))return false;
@@ -236,6 +242,7 @@ function innerAttack(e){
   const center=e.angle;
   for(const offset of offsets){
     e.angle=center+offset;volley(e,1,0,5);
+    if(stats.salvo)shots.at(-1).salvo=true;
   }
   e.angle=center;e.charge=false;
   stats.specials++;

@@ -916,6 +916,11 @@ function showPrep(){
     extra.push(serviceAction(stop,'forged'));
     if(bossRulesVersion>=23 && sector>=2){
       const final=sector===finaleSector,cost=final?10:4;
+      if(trialMode==='random' && measureBattleDetails() && !stop.forged && !stop.prepExtra){
+        const door=trialArrival();
+        if(door && !door.prepOffer && door.purchases && !door.purchasesPartial)
+          door.prepOffer={balance:crystals,missing:capacity()-health};
+      }
       const recovery=Math.min(capacity()-health,silenceLevel>=11?1:2);
       const name=final?'兑换残响':'修理包';
       const detail=final?'航次残响 +15':recovery?'回复 '+recovery+' 体力':'体力已满';

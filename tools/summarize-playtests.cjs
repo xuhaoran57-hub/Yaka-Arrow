@@ -1,7 +1,7 @@
 // Usage: node tools/summarize-playtests.cjs [--as-of now|ISO8601] <JSON files or directories>
 const fs=require('node:fs');
 const path=require('node:path');
-const {lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCoreCounts,validTactics}=require('./playtest-counts.js');
+const {lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validCoreCounts,validTactics}=require('./playtest-counts.js');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
 const finaleNames={twins:'双弦扫荡',fork:'星群分裂',relay:'星印连锁',trace:'回声复奏',counter:'截频震荡',rhythm:'重奏蓄能',silent:'静海贯星'};
 const refitNames=['连跳分裂','标记连爆','回程留痕','打断反击','双生交汇','连贯接箭'];
@@ -334,6 +334,66 @@ function finalPrepDoor(d){
   return (d.sector==='内核' && kind==='跃迁' && d.room==='终局整备') ||
     (d.sector==='终局' && kind==='整备');
 }
+function innerPrepDoor(d){
+  return d.sector==='内核' && d.options[d.chosen]?.kind==='整备';
+}
+function prepReport(orderedRuns){
+  const services=['修理包','兑换残响'].map((kind,i)=>({kind,cost:i?10:4,arrived:0,left:0,bought:0,
+    known:0,full:0,short:0,eligible:0,taken:0,opening:[],forged:[],forgeFirst:0,stillEligible:0,afterForge:0}));
+  for(const runs of orderedRuns)for(const run of runs){
+    if(!(run.bossRulesVersion>=23))continue;
+    for(const d of run.doors??[]){
+      const s=innerPrepDoor(d)?services[0]:finalPrepDoor(d)?services[1]:null;
+      if(!s)continue;
+      s.arrived++;
+      if(!d.after || !d.purchases || d.purchasesPartial)continue;
+      s.left++;
+      const paid=d.purchases.findIndex(p=>p.source==='整备' && p.kind===s.kind);
+      s.bought+=Number(paid>=0);
+      if(!d.prepOffer)continue;
+      s.known++;
+      const {balance,missing}=d.prepOffer,full=s===services[0] && !missing;
+      s.opening.push(balance);
+      // Full health and insufficient balance are mutually exclusive reasons here.
+      if(full)s.full++;
+      else if(balance<s.cost)s.short++;
+      else s.eligible++;
+      if(paid>=0)s.taken++;
+      const forge=d.purchases.findIndex(p=>p.source==='整备' && p.kind==='精炼');
+      if(forge<0)continue;
+      const remaining=d.purchases[forge].balance;
+      s.forged.push(remaining);
+      if(paid>=0 && paid<forge)continue;
+      s.forgeFirst++;
+      if(!full && remaining>=s.cost)s.stillEligible++;
+      if(paid>forge)s.afterForge++;
+    }
+  }
+  const [repair,trade]=services,total=repair.left+trade.left;
+  const lines=total?['后期整备 · 已离舱 '+total+' 次 · 内核修理包 '+repair.bought+' 次 · 终局兑换残响 '+trade.bought+' 次']:[];
+  for(const s of services)if(s.arrived){
+    lines.push('整备明细 · '+(s===repair?'内核':'终局')+s.kind+' · 到达 '+s.arrived+' · 已离舱且账本完整 '+s.left+
+      ' · 未离舱或账本不全 '+(s.arrived-s.left)+' · 缺首次展示 '+(s.left-s.known)+
+      ' · 已知 '+s.known+(s===repair?' · 满血 '+s.full:'')+' · 余额不足 '+s.short+
+      ' · 实买 / 首次可买 '+rate(s.taken,s.eligible)+' · 首次余额中位 '+median(s.opening)+
+      ' · 精炼后余额中位 '+median(s.forged)+'（'+s.forged.length+' 次） · 先精炼 '+s.forgeFirst+
+      ' · 其后实买 / 仍可买 '+rate(s.afterForge,s.stillEligible));
+  }
+  return lines;
+}
+function bossResponseGroup(name,d){
+  const b=d.battle;
+  if(name==='终曲指挥机'){
+    const roots=d.bossBuild && ['跃频','标频','截频'].filter(k=>d.bossBuild.includes(k));
+    const build=roots?roots.join('＋')||'无基础频段':'构筑未知';
+    const n=b.tactics.answers;
+    return build+' · 有效回送 '+(!n?'0 次':n<5?'1–4 次':'至少 5 次');
+  }
+  if(name==='引潮星仪' || name==='落锤吊机'){
+    if(b.bossMechanic?.name!==name)return '反制未知';
+    return b.bossMechanic.count?'已反制':'未反制';
+  }
+}
 function tacticsReport(orderedRuns){
   const progress={active:0,saved:0,settled:0,replaced:0};
   const forecast={spent:0,module:0,gift:0,merge:0,same:0,route:0,band:0,threat:0};
@@ -342,7 +402,8 @@ function tacticsReport(orderedRuns){
   const affix=name=>({静默:'断链',共鸣:'遗盾'}[name]??name);
   let people=0,inner=0,final=0,runs=0,leaves=0,resumes=0,doors=0,fights=0;
   let calls=0,shields=0,seals=0,cuts=0,sealed=0,open=0;
-  let close=0,active=0,normal=0,repairs=0,trades=0,preps=0;
+  let close=0,active=0,normal=0;
+  const bonus={known:0,triggers:0,hits:0,damage:0,kills:0},responses=new Map();
   for(const player of orderedRuns){
     const current=player.filter(r=>r.bossRulesVersion>=22);
     if(!current.length)continue;
@@ -362,14 +423,11 @@ function tacticsReport(orderedRuns){
           (d.chosen===null?pending:wait).push(d.wait);
         }
         const b=d.battle,c=b?.tactics,option=d.options[d.chosen];
-        if(run.bossRulesVersion>=23){
-          if(b && d.combat?.closeReturns!==undefined){
-            normal++;close+=d.combat.closeReturns;active+=d.combat.active;
-          }
-          if(((option?.kind==='整备' && d.sector==='内核') || finalPrepDoor(d)) && d.after && d.purchases && !d.purchasesPartial){
-            preps++;
-            repairs+=Number(d.purchases.some(p=>p.source==='整备' && p.kind==='修理包'));
-            trades+=Number(d.purchases.some(p=>p.kind==='兑换残响'));
+        if(run.bossRulesVersion>=23 && b && d.combat?.closeReturns!==undefined){
+          normal++;close+=d.combat.closeReturns;active+=d.combat.active;
+          if(d.combat.closeBonus){
+            bonus.known++;bonus.triggers+=d.combat.closeReturns;
+            for(const k of ['hits','damage','kills'])bonus[k]+=d.combat.closeBonus[k];
           }
         }
         const name=option?.kind==='首领'?(d.room || b?.bossMechanic?.name):null;
@@ -393,6 +451,18 @@ function tacticsReport(orderedRuns){
         }
         if(!name)continue;
         const key=name+' · '+(first?'首遇':'再战');
+        const response=bossResponseGroup(name,d);
+        if(response){
+          const label=key+' · '+response;
+          const group=responses.get(label)??{n:0,wins:[],slow:0,fast:0};
+          group.n++;
+          if(b.won){
+            group.wins.push(b.seconds);
+            if(b.seconds>=60)group.slow++;
+            if(b.seconds<10)group.fast++;
+          }
+          responses.set(label,group);
+        }
         const row=bosses.get(key)??{n:0,won:[],attacks:0,windows:0,replies:0,quiet:0,engines:0,wagons:0,couplers:0,
           breach:0,closed:0,answers:0,slow:0};
         row.n++;
@@ -412,7 +482,10 @@ function tacticsReport(orderedRuns){
   }
   const lines=[];
   if(normal)lines.push('近身收箭 · '+normal+' 场普通战 · 触发加伤 / 主动收箭 '+rate(close,active));
-  if(preps)lines.push('后期整备 · 已离舱 '+preps+' 次 · 内核修理包 '+repairs+' 次 · 终局兑换残响 '+trades+' 次');
+  if(normal)lines.push('近身收益 · 明细 '+bonus.known+' 战 · 缺明细 '+(normal-bonus.known)+' 战'+
+    (bonus.known?' · 有效 / 触发 '+rate(bonus.hits,bonus.triggers)+' · 实际多扣血 '+Number(bonus.damage.toFixed(2))+
+      ' · 因加伤当次击破 '+bonus.kills+' 次':''));
+  lines.push(...prepReport(orderedRuns));
   if(people)lines.push('抵达人数 · 内核 '+rate(inner,people)+' · 终局 '+rate(final,people)+' · 按同版出航玩家去重');
   if(runs)lines.push('航次去向 · '+runs+' 趟 · 已结算 '+progress.settled+' · 保存返回 '+progress.saved+
     ' · 被新航次替换 '+progress.replaced+' · 进行中 '+progress.active+'（其中门前 '+open+'） · 累计保存返回 '+leaves+' 次 · 读档 '+resumes+' 次');
@@ -431,21 +504,35 @@ function tacticsReport(orderedRuns){
     ' 次 · 成功操作 '+r.replies+' 次 · 破绽内 / 外伤害 '+Number(r.breach.toFixed(2))+' / '+Number(r.closed.toFixed(2))+
     (key.startsWith('断环列车')?' · 机车 / 供电车 / 接头 '+[r.engines,r.wagons,r.couplers].join('/'):'')+
     (key.startsWith('终曲指挥机')?' · 有效回送 '+r.answers+' 次':''));
+  for(const [key,r] of responses)lines.push('首领反制 · '+key+' · 胜场 '+rate(r.wins.length,r.n)+
+    ' · 胜局中位 '+median(r.wins)+' 秒 · '+(key.startsWith('终曲指挥机')?'至少 60 秒 '+rate(r.slow,r.wins.length):
+      '低于 10 秒 '+rate(r.fast,r.wins.length)));
   for(const [key,count] of [...deaths].sort((a,b)=>b[1]-a[1]).slice(0,8))lines.push('战败来源 · '+key+' · '+count+' 战');
   return lines;
 }
 
 function innerReport(orderedRuns){
-  const rows=new Map();
-  let offered=0,taken=0;
+  const rows=new Map(),salvos=new Map();
+  let offered=0,taken=0,pending=0;
   for(const runs of orderedRuns)for(const run of runs){
     if(!(run.bossRulesVersion>=21))continue;
     for(const door of run.doors??[]){
       if(door.chosen!==null && door.options.some(o=>o.overload)){
         offered++;if(door.options[door.chosen].overload)taken++;
       }
+      if(door.pendingSalvo)pending++;
       const c=door.battle?.core;
       if(!c)continue;
+      if(c.plan==='双发齐射'){
+        const outcome=c.broken?'提前解除':c.specials?'已齐射':'未解除且未开火';
+        const g=salvos.get(outcome)??{n:0,hurt:0,lost:0,known:0,hit:0,hits:0,damage:0,fatal:0};
+        g.n++;g.hurt+=Number(door.battle.hurt>0);g.lost+=Number(!door.battle.won);
+        if(c.salvo){
+          g.known++;g.hit+=Number(c.salvo.hits>0);g.hits+=c.salvo.hits;
+          g.damage+=c.salvo.damage;g.fatal+=Number(c.salvo.fatal);
+        }
+        salvos.set(outcome,g);
+      }
       const key=(c.extra?'超载精英':c.affix?'精英':'普通')+' · '+c.plan;
       const s=rows.get(key)??{n:0,clean:0,won:0,active:0,side:0,links:0,broken:0,casts:0,cuts:0,fired:0,first:0,specials:0,durations:[]};
       s.n++;s.clean+=Number(!door.battle.hurt);s.won+=Number(door.battle.won);
@@ -456,6 +543,10 @@ function innerReport(orderedRuns){
     }
   }
   const lines=offered?['内核超载精英 · 有选择时进入 '+rate(taken,offered)]:[];
+  if(pending || salvos.size)lines.push('双发齐射 · 未结算记录 '+pending+' 战');
+  for(const [label,g] of salvos)lines.push('双发齐射 · '+label+' · 整场受击 '+rate(g.hurt,g.n)+
+    ' · 战败 '+rate(g.lost,g.n)+(label==='已齐射'?' · 缺弹丸明细 '+(g.n-g.known)+' 战'+
+      (g.known?' · 齐射直接扣血战 '+rate(g.hit,g.known)+' · 命中 '+g.hits+' 次 · 实扣 '+g.damage+' · 致命 '+g.fatal+' 战':''):''));
   for(const [key,s] of rows)lines.push('内核 · '+key+' · '+s.n+' 战 · 获胜 '+rate(s.won,s.n)+
     ' · 无伤 '+rate(s.clean,s.n)+' · 敌方成功出招 '+rate(s.active,s.n)+' · 援军出招 '+rate(s.side,s.n)+
     ' · 蓄力 '+s.casts+' 次 · 出招 '+s.fired+' 次 · 特殊出招 '+s.specials+' 次 · 打断 '+s.cuts+' 次'+
@@ -845,7 +936,11 @@ function parseSample(s){
     d.options.every(o=>o.overload===undefined || (run.bossRulesVersion>=21 && d.sector==='内核' && o.kind==='精英' && o.overload===true)) &&
     (d.battle?.core===undefined || (run.bossRulesVersion>=21 && d.sector==='内核' &&
       (d.battle.core?.plan!=='双发齐射' || run.bossRulesVersion>=23) &&
-      validCoreCounts(d.battle.core,d.battle.seconds) && !!d.battle.core.extra===!!d.options[d.chosen]?.overload)) &&
+      validCoreCounts(d.battle.core,d.battle.seconds,d.battle.hurt,d.battle.won) &&
+      !!d.battle.core.extra===!!d.options[d.chosen]?.overload)) &&
+    (d.pendingSalvo===undefined || (d.pendingSalvo===true && run.bossRulesVersion>=23 && d.sector==='内核' &&
+      ['战斗','杂波'].includes(d.options[d.chosen]?.kind) && !d.battle && !d.after &&
+      d===run.doors.at(-1) && run.endedAt===null)) &&
     (d.battle?.refitStats===undefined || validRefitStats(d.battle,run)) &&
     (d.refitStages===undefined || (run.bossRulesVersion>=13 && d.chosen!==null && Array.isArray(d.refitStages) &&
       d.refitStages.length>0 && d.refitStages.length<=3 && d.refitStages.every(s=>['install','boost','awake'].includes(s)))) &&
@@ -858,6 +953,7 @@ function parseSample(s){
     (d.formed===undefined || (d.chosen!==null && Array.isArray(d.formed) && d.formed.length<=2 &&
       d.formed.every(style) && new Set(d.formed).size===d.formed.length)) &&
     (d.combat===undefined || (d.chosen!==null && validCombat(d.combat,d.recallWindows) &&
+      validCloseBonus(d.combat.closeBonus,d.combat.closeReturns,d.combat.damage,d.combat.kills) &&
       (d.combat.closeReturns===undefined || (run.bossRulesVersion>=23 && count(d.combat.closeReturns) && d.combat.closeReturns<=d.combat.effective)))) &&
     (d.chosen===null || (count(d.chosen) && d.chosen<d.options.length)) &&
     (d.entryCrystals===undefined || count(d.entryCrystals)) &&
@@ -866,9 +962,14 @@ function parseSample(s){
       d.bossBuild.every(name=>typeof name==='string' && name.length>0 && name.length<=64))) &&
     (d.shopAffordable===undefined || (d.chosen!==null && typeof d.shopAffordable==='boolean')) &&
     (d.purchases===undefined || (Array.isArray(d.purchases) && (!d.purchases.length || d.chosen!==null) && d.purchases.every(purchase) &&
+      d.purchases.filter(p=>p.kind==='修理包' && p.source==='整备').length<=1 &&
+      d.purchases.every(p=>p.kind!=='修理包' || p.source!=='整备' ||
+        (run.bossRulesVersion>=23 && innerPrepDoor(d) && p.amount===4 && p.module===undefined)) &&
       d.purchases.filter(p=>p.kind==='兑换残响').length<=1 && d.purchases.every(p=>p.kind!=='兑换残响' ||
         (run.bossRulesVersion>=23 && finalPrepDoor(d) && p.source==='整备' && p.amount===10 && p.module===undefined)))) &&
     (d.purchasesPartial===undefined || (d.purchasesPartial===true && Array.isArray(d.purchases))) &&
+    (d.prepOffer===undefined || (run.bossRulesVersion>=23 && !d.purchasesPartial &&
+      (innerPrepDoor(d) || finalPrepDoor(d)) && validPrepOffer(d.prepOffer,d.purchases,finalPrepDoor(d)))) &&
     (d.battle?.bossMechanic===undefined || (d.battle.bossMechanic && [d.battle.bossMechanic.name,d.battle.bossMechanic.action].every(s=>typeof s==='string' && s.length>0 && s.length<=32) && count(d.battle.bossMechanic.count))) &&
     (d.battle?.bossMechanic?.locks===undefined || (run.bossRulesVersion>=17 && d.options[d.chosen]?.kind==='首领' &&
       lockBossNames.includes(d.battle.bossMechanic.name) && validLockCounts(d.battle.bossMechanic.locks,d.battle.hurt))) &&

@@ -410,6 +410,7 @@ function validVoyage(data) {
     !list(b.shots,256,e=>point(e)&&Number.isFinite(e.angle)&&positive(e.speed) &&
       (e.graze===undefined || (data.bossRulesVersion>=8 && ['far','near','done'].includes(e.graze))) &&
       (e.sourceType===undefined || index(e.sourceType,labels.length)) &&
+      (e.salvo===undefined || (e.salvo===true && b.metrics.core?.plan==='双发齐射' && !!b.metrics.core.salvo)) &&
       (e.attack===undefined || ['点射','扇射','扫射','重炮','回声齐射','弹幕'].includes(e.attack)) &&
       (e.reflected===undefined || (e.reflected===true && (cover?.zone===2 ||
         (data.bossRulesVersion>=2 && data.room===firstRotationRoom+tideBoss-firstRotationType && e.speed===7))))) ||
