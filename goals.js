@@ -29,10 +29,10 @@ function atlasProgress(){
 // the settlement receipt, independent of the twelve recent journal entries.
 function recordCandidate(entry){
   if(!entry?.won || !entry.stats || entry.stats.partial || !['S','A','B'].includes(entry.grade) ||
-    entry.grade!==voyageGrade(entry.stats,true) || entry.trails.length!==4 || entry.dockLayout!==2 ||
-    entry.coreLayout!==2 || entry.roomVersion!==1 || entry.trails.flat().length!==25)return null;
+    entry.grade!==voyageGrade(entry.stats,true) || entry.trails.length!==voyageOrder(entry.bossRulesVersion).length || entry.dockLayout!==2 ||
+    entry.coreLayout!==2 || entry.roomVersion!==1)return null;
   if(!entry.trails.every((trail,i)=>{
-    const map=generateChart(entry.seed,i,2,2,1,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
+    const map=generateChart(entry.seed,voyageOrder(entry.bossRulesVersion)[i],2,2,1,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
     return validChartTrail(map,trail) && trail.at(-1)===map.boss;
   }))return null;
   return {id:entry.id,grade:entry.grade,seconds:entry.elapsed,arrow:entry.arrow,seed:entry.seed};
@@ -61,7 +61,7 @@ function updateBest(table,entry){
 function bestLabel(score){return score.grade+' · '+score.seconds+' 秒 · '+score.arrow+'箭';}
 function bestComparison(entry,table){
   const score=table?.[entry.silenceLevel??0];
-  if(!score || !entry.won || entry.trails.flat().length!==25 || entry.stats?.partial)return '';
+  if(!score || !recordCandidate(entry))return '';
   const delta=entry.elapsed-score.seconds;
   return (entry.id===score.id?'个人最佳':'同难度最佳')+' · '+bestLabel(score)+
     (entry.id===score.id?'':entry.grade!==score.grade?' · 本次 '+entry.grade:' · 本次'+(delta?'慢 '+delta+' 秒':'持平'));
@@ -69,7 +69,7 @@ function bestComparison(entry,table){
 function bestIndex(host,table){
   const box=document.createElement('details');box.id='best-voyages';
   box.append(reportNode('summary','','个人最佳 · 完整通关 '+Object.keys(table).length+' 个难度'));
-  box.append(reportNode('p','','完整 25 舱按难度分别记录，优先评级，同级取较短战斗时间。'));
+  box.append(reportNode('p','','两条终局路线通关后均按难度记录，优先评级，同级取较短战斗时间。'));
   for(const [level,score] of Object.entries(table)){
     archiveRow(box,level==='0'?'常规航次':'静默 '+level,bestLabel(score)+' · 种子 '+score.seed);
   }
@@ -171,9 +171,9 @@ function addDutyGoals(add){
     if(bossRulesVersion>=9)add(arrow+'箭术',arrowTasks[arrow][0]+'并清场',Number(archiveFacts.has('technique/'+arrow)),1,
       '五箭 '+arrowTaskCount()+'/5 · '+prize('technique'));
   }
-  for(const [zone,plan] of sectorPlans.entries()){
-    const steps=atlasSteps(zone),left=missingSteps(zone);
+  for(const zone of voyageOrder(bossRulesVersion)){
+    const plan=planFor(zone),steps=atlasSteps(zone),left=missingSteps(zone);
     add(plan.name+'探索',steps.map(s=>(left.includes(s)?'待清理 ':'✓ ')+pathLabels[pathSteps.indexOf(s)]).join(' · '),
-      steps.length-left.length,steps.length,prize('atlas')+' · 全四区');
+      steps.length-left.length,steps.length,zone===relaySector?'额外探索 · 击破环流调度官可获勋章':prize('atlas')+' · 原四区');
   }
 }

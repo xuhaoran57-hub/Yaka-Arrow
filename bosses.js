@@ -36,8 +36,9 @@ function validBossRoster(rooms,voyageSeed){
   const expected=drawBossRoster(voyageSeed);
   return Array.isArray(rooms) && rooms.length===expected.length && expected.every((room,i)=>rooms[i]===room);
 }
-function bossTitle(room){return rotationRoom(room)?.name??sectorPlans.find(plan=>plan.bossRoom===room)?.bossName;}
+function bossTitle(room){return room===relayBossRoom?relayPlan.bossName:rotationRoom(room)?.name??sectorPlans.find(plan=>plan.bossRoom===room)?.bossName;}
 function bossOpening(room){
+  if(room===relayBossRoom)return regionalUnit(dispatcher)[2];
   if(bossRulesVersion>=14 && interactionHint(room))return interactionHint(room);
   if(bossRulesVersion>=19 && room===firstRotationRoom+trainBoss-firstRotationType)
     return '开场踩亮踏板截停机车，推迟扇射，趁破绽连击。'+(bossRulesVersion>=22?'第 4 次截停机车起，每次再扣 5 血。':'');
@@ -50,12 +51,15 @@ function practiceFocus(room,phase,metrics){
   return '第 '+phase+' 阶段 · '+(metrics?.fatalHit??bossTitle(room))+'　'+avoid+tactic;
 }
 function bossHint(room,phase=1){
+  if(room===relayBossRoom)return phaseNotes[relaySector][phase-1]??bossOpening(room);
+  if(bossRulesVersion>=25 && (phase===4 || phase===3 && !medalRooms.slice(9).includes(room)))
+    return '击破青色电容，横移离开锁定圈，趁破绽收箭。';
   if(bossRulesVersion>=14 && interactionHint(room,phase))return interactionHint(room,phase);
   const hint=rotationRoom(room)?.notes[phase-1]??phaseNotes[sectorPlans.findIndex(plan=>plan.bossRoom===room)]?.[phase-1]??'';
   if(bossRulesVersion>=12 && room===firstRotationRoom+ramBoss-firstRotationType)
     return hint+' 撞墩扣 '+ramImpactDamage+' 血，飞轮外露 2 秒，趁机追击。';
   if(bossRulesVersion>=3 && room===firstRotationRoom+tideBoss-firstRotationType)return hint+
-    (bossRulesVersion>=23?' 反潮露核 1.6 秒，穿甲部分由 3 倍升到 6.5 倍。':' 反潮露核，同一发连续命中可穿甲。');
+    (bossRulesVersion>=25?' 反潮露核 1.6 秒，趁机连击提高穿甲伤害。':bossRulesVersion>=23?' 反潮露核 1.6 秒，穿甲部分由 3 倍升到 6.5 倍。':' 反潮露核，同一发连续命中可穿甲。');
   if(bossRulesVersion>=3 && room===firstRotationRoom+tugBoss-firstRotationType)return hint+' 拆掉任一舷会露出舰桥。';
   if(bossRulesVersion>=19 && room===firstRotationRoom+trainBoss-firstRotationType && phase===1)return bossOpening(room);
   if(bossRulesVersion>=3 && room===3)return hint+' 同一发折回再中守卫，可以击穿刚打出的裂口。';
@@ -171,7 +175,8 @@ function damageThroughHull(e,amount,kind,arrow,preview=false){
   const start=hullWearStart(e);
   const minimum=bossRulesVersion>=14 && ram && e.breach>t?.52:armor.chip;
   const chip=t>start?minimum+(1-minimum)*ramp(t,start,start+12):minimum;
-  return amount*chip+piercing*(multiplier-chip)+weakPoint;
+  const bonus=m.sortie && sector!==0?(sector===1 ? .8 : sector===2 ? .65 : .42):1;
+  return amount*chip+bonus*(piercing*(multiplier-chip)+weakPoint);
 }
 function crossesTime(age,dt,at){return age>=at && age-dt<at;}
 function aimedVolley(source,count,spread,speed){source.angle=Math.atan2(p.y-source.y,p.x-source.x);volley(source,count,spread,speed);}
@@ -527,11 +532,11 @@ function inertRigPart(e){return e.type===rigPartType && e.part!=='gun' && e.part
 function validRotationBattle(data,battle){
   const spec=rotationRoom(data.room),foes=battle.enemies;
   if(foes.some(e=>e.fireLock!==undefined && (!spec || !e.boss || !fireLockBosses.has(e.type))))return false;
-  if(!spec)return foes.every(e=>e.type<firstRotationType && e.part===undefined && e.rig===undefined);
+  if(!spec)return foes.every(e=>(e.type<firstRotationType || (data.bossRulesVersion>=24 && regionalUnit(e.type))) && e.part===undefined && e.rig===undefined);
   const type=firstRotationType+data.room-firstRotationRoom,leaders=foes.filter(e=>e.boss),e=leaders[0];
   const point=v=>v && Number.isFinite(v.x) && Number.isFinite(v.y) && v.x>=0 && v.x<=16 && v.y>=0 && v.y<=10;
   const time=value=>Number.isFinite(value) && value>=0;
-  if(leaders.length!==1 || e.type!==type || e.maxHp!==spec.hp || e.hp<=0 || e.hp>e.maxHp ||
+  if(leaders.length!==1 || e.type!==type || e.maxHp!==(data.bossRulesVersion>=25?sortieBossHP(data.room):spec.hp) || e.hp<=0 || e.hp>e.maxHp ||
     !point(e) || !e.rig || !time(e.rig.start) || e.rig.start>data.time+1.5+1e-8 ||
     !Number.isSafeInteger(e.rig.round) || e.rig.round<0 || battle.wave!==1 || battle.mirror!==roomMirrored(data.seed,data.room))return false;
   const finishingCharge=e.hp===e.maxHp/2 && ramChargeCommitted(e,data.time,data.bossRulesVersion);
@@ -540,7 +545,7 @@ function validRotationBattle(data,battle){
   const parts=foes.filter(f=>f.type===rigPartType);
   if(parts.length!==spec.parts.length || !spec.parts.every(([slot])=>parts.some(f=>f.part===slot && point(f) &&
     f.maxHp===(type===tugBoss?6:1) && f.hp<=f.maxHp)))return false;
-  if(foes.some(f=>f!==e && f.type!==rigPartType && (f.type!==0 || !(f.silenceWing || type===craneBoss || type===tugBoss))))return false;
+  if(foes.some(f=>f!==e && f.type!==rigPartType && f.type!==capacitor && (f.type!==0 || !(f.silenceWing || type===craneBoss || type===tugBoss))))return false;
   const s=e.rig;
   for(const k of ['plateOffered','phraseOffered','offered'])if(s[k]!==undefined &&
     (!(data.bossRulesVersion>=22) || s[k]!==true ||

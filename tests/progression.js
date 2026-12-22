@@ -1,4 +1,8 @@
 function runProgressionRegressions(){
+  // These fixtures construct pre-relay trails and compare earlier save versions.
+  function fixtureRun(key,comparison,level=0,rotate=true,rules=24){
+    newRun(key,comparison,level,rotate,rules);
+  }
   let checks=0;
   function check(value,message){if(!value)throw Error(message);checks++;}
   function equal(a,b,message){check(JSON.stringify(a)===JSON.stringify(b),message+'，实际 '+JSON.stringify(a));}
@@ -39,7 +43,7 @@ function runProgressionRegressions(){
     check(phase==='end' && pendingReward,'实装清场结算');showReward();
   }
   function coreAt(level){
-    newRun(5);selectLevel(level);enter(hallDoors[0]);
+    fixtureRun(5);selectLevel(level);enter(hallDoors[0]);
     equal([health,es.filter(e=>e.silenceWing).length],[level===20?4:6,Number(level>=3)],'出航体力与首波增援');
     visit(3,map=>map.boss);tickFor(.9);
     const checkpoint=save();
@@ -54,7 +58,7 @@ function runProgressionRegressions(){
     equal(readMeta().journal[0].silenceLevel,level,'战报保存实际难度');
     equal(unlockedSilence(),Math.min(20,level+1),'逐级解锁');
   }
-  newRun(22); // This seed draws all four original bosses.
+  fixtureRun(22); // This seed draws all four original bosses.
   if(!archiveEnabled){
     equal(silenceLevel,0,'固定试玩使用常规难度');
     check(!discover('ending') && !archiveFacts.size,'固定试玩和对照不收录档案');
@@ -76,7 +80,7 @@ function runProgressionRegressions(){
   openForms();check(byName('长翎').disabled && byName('回环').disabled,'新档的两种标准箭形态有明确门槛');
   byName('返回箭匠').click();byName('返回中转舱').click();
   document.getElementById('archive-open').click();
-  check(!document.getElementById('journal-archive').hidden && document.getElementById('archive-achievements').children.length===30,'未结算也能查看三十项成就');
+  check(!document.getElementById('journal-archive').hidden && document.getElementById('archive-achievements').children.length===31,'未结算也能查看三十一项成就');
   document.getElementById('journal-back').click();equal([phase,doorway.kind],['hub','base'],'航海日志返回出航前的中转舱');
   selectLevel(0);enter(hallDoors[0]);tickFor(.9);
   check(archiveFacts.has('arrow/标准') && archiveFacts.has('enemy/0') && !archiveFacts.has('enemy/'+regentType),'首次实际遭遇收录，未来首领保密');
@@ -110,12 +114,12 @@ function runProgressionRegressions(){
   equal(readMeta().journal[0].earned,credit,'成就残响独立于本次航次结算');
   const select=document.getElementById('codex-kind');select.value='phase';select.onchange();
   check(document.getElementById('archive-codex').textContent.includes('裂刃守卫') && !document.getElementById('archive-codex').textContent.includes('静默核心'),'图鉴只展示已出现的阶段');
-  newRun(22);enter(hallDoors[0]);visit(1,map=>map.boss);finishFight();
+  fixtureRun(22);enter(hallDoors[0]);visit(1,map=>map.boss);finishFight();
   byName('前往内核').click();enter(hallDoors[0]);
   equal([sector,styleProgress(voyageStyles[0])],[2,3],'穿过跃迁门即达成内核目标');
   save();setHealth(0);finish();
   check(instruments.panel.textContent.includes('航标青焰（90 残响）') && instruments.panel.textContent.includes('下一目标'),'战败结算展示开放兑换与下一项进度');
-  newRun(22);instruments['wardrobe-open'].click();
+  fixtureRun(22);instruments['wardrobe-open'].click();
   const wallet=readMeta(),locked={...wallet,echoes:89};delete locked.styles;
   localStorage.setItem(metaKey,JSON.stringify(locked));showWardrobe();
   check(!readMeta().styles.length && byName('航标青焰').disabled,'旧钱包兼容，达成后仍须足额支付');
@@ -138,14 +142,14 @@ function runProgressionRegressions(){
     if(level<20)check(byName('挑战静默 '+(level+1)),'结算可直达下一难度');
   }
   byName('相同种子重开').click();equal([seed,silenceLevel],[5,20],'同种子重开保留上趟难度');
-  newRun(5);
+  fixtureRun(5);
   for(let i=0;i<100;i++)registerPerfectCatch();
   for(const type of ['双生','重鸣','共振','静默']){
-    newRun(5);equipType(type);enter(hallDoors[0]);
+    fixtureRun(5);equipType(type);enter(hallDoors[0]);
     check(archiveFacts.has('arrow/'+type) && !archiveFacts.has('memory/'+type),'出航时先收录箭型 '+type);
     visit(0,map=>map.boss);finishFight();check(archiveFacts.has('memory/'+type),'首次用该箭型击破首领 '+type);
   }
-  newRun(5);instruments['wardrobe-open'].click();
+  fixtureRun(5);instruments['wardrobe-open'].click();
   const echoBalance=readMeta().echoes;
   byName('归航和声').click();byName('双星流金').click();
   for(let i=0;i<3;i++)byName('哨音').click();
@@ -154,7 +158,7 @@ function runProgressionRegressions(){
   check(nextStyleGoal().includes('星云玫瑰'),'剩余目标指向首领勋章');
   byName('返回中转舱').click();
   for(const type of Object.keys(arrowTypes))for(const i of [1,2]){
-    newRun(5);equipType(type);openForms();
+    fixtureRun(5);equipType(type);openForms();
     const form=arrowForms[type][i];
     if(i===1 && type!=='标准')check(byName(arrowForms[type][2].name).disabled,'星区胜利尚未开放核心形态 '+type);
     byName(form.name).click();save();equal([voyageArrow,voyageForm],[type,i],'中转舱保留装备 '+form.name);
@@ -179,7 +183,7 @@ function runProgressionRegressions(){
   const passenger=node=>node.type==='event' && node.event.kind==='story' && node.event.story===2;
   const passengerSeed=seedFor(passenger),heard=new Set();
   for(let i=0;i<loreLines.length;i++){
-    newRun(passengerSeed);enter(hallDoors[0]);visit(0,map=>map.nodes.find(passenger).id);
+    fixtureRun(passengerSeed);enter(hallDoors[0]);visit(0,map=>map.nodes.find(passenger).id);
     check(byName('支付 3 晶币').disabled,'晶币不足不能购买录音');
     crystals=3;showReward();
     const fragment=pendingReward.fragment;save();
@@ -194,7 +198,7 @@ function runProgressionRegressions(){
   check(document.getElementById('archive-stories').children.length===17 && document.getElementById('archive-stories').textContent.includes(trueEnding[1]) && readMeta().journal.length===12,'十二趟战报之外，十七段拾遗均可阅读');
   const oldFacts=[...archiveFacts].sort();archiveFacts.clear();loadArchive();
   equal([...archiveFacts].sort(),oldFacts,'永久档案可从浏览器存储完整重建');
-  newRun(22);selectLevel(20);enter(hallDoors[0]);
+  fixtureRun(22);selectLevel(20);enter(hallDoors[0]);
   check(centralSilence() && inSilenceField({x:8,y:5}),'普通战斗的中央断链场');
   save();check(navigationHint.textContent.includes('断链圈'),'重读普通舱后仍能看到断链圈的提示');
   const pilot=p.hp;hurt();equal([p.hp,inv],[pilot-1,t+.7],'受击保护时长');
@@ -229,18 +233,18 @@ function runProgressionRegressions(){
   localStorage.setItem(voyageKey,JSON.stringify(legacy));check(restoreVoyage(readVoyage()) && silenceLevel===0 && voyageForm===0,'老航次缺少新字段按常规原型恢复');
   for(const form of [-1,3,'1']){const bad=JSON.parse(slot.raw);bad.voyageForm=form;check(!validVoyage(bad),'无效形态被拒绝');}
   for(const value of [-1,21,1.5,'10']){const bad=JSON.parse(slot.raw);bad.silenceLevel=value;check(!validVoyage(bad),'无效难度被拒绝');}
-  newRun(5);enter(hallDoors[0]);visit(1,map=>map.start);
+  fixtureRun(5);enter(hallDoors[0]);visit(1,map=>map.start);
   const oldSector=JSON.parse(save().raw);delete oldSector.sectorClean;oldSector.voyageStats.hurt=2;
   localStorage.setItem(voyageKey,JSON.stringify(oldSector));check(restoreVoyage(readVoyage()) && sectorClean,'旧档已在下一区首舱，前一区受伤不取消本区无伤资格');
   const shop=node=>node.type==='shop' && node.layer===2,repair=node=>node.type==='repair';
-  newRun(seedFor(shop,20),undefined,20);enter(hallDoors[0]);crystals=12;setHealth(1);
+  fixtureRun(seedFor(shop,20),undefined,20);enter(hallDoors[0]);crystals=12;setHealth(1);
   visit(0,map=>map.nodes.find(shop).id);
   const checkpoint=rng,stock=rollStock();rng=checkpoint;
   const normal=drawStock(voyagePool(),owned,random,voyageArrow,true);
   equal(stock,normal.map(item=>({...item,price:item.price===2?2:item.price+1})),'高静默商店保留第二层特价');
   byName('修理包').click();equal([health,crystals],[2,8],'商店修理包回复 1 体力，花费 4 晶币');
   byName('重新进货').click();equal(crystals,5,'高静默进货花费 3 晶币');save();
-  newRun(seedFor(repair,20),undefined,20);enter(hallDoors[0]);setHealth(1);visit(0,map=>map.nodes.find(repair).id);
+  fixtureRun(seedFor(repair,20),undefined,20);enter(hallDoors[0]);setHealth(1);visit(0,map=>map.nodes.find(repair).id);
   byName('回复 2 体力').click();equal(health,3,'维修站回复 2 体力');
   grant(17);setHealth(1);visit(1,map=>map.nodes.find(node=>node.type==='prep').id);
   byName('回复 2 体力').click();equal(health,3,'8 点上限的整备按 20% 向上取整');
@@ -249,7 +253,7 @@ function runProgressionRegressions(){
   // Upgrade an existing two-perk wallet, then use the benefits on a real chart.
   const startBalance=3000;
   localStorage.setItem(metaKey,JSON.stringify({...readMeta(),echoes:startBalance,mirror:['hull','crystal'],unlocked:[28]}));
-  newRun(seedFor(shop));instruments['mirror-open'].click();
+  fixtureRun(seedFor(shop));instruments['mirror-open'].click();
   check(byName('加固舱服').textContent.includes('1/2') && byName('备用晶匣').textContent.includes('1/3'),'旧镜舱升级各保留一级');
   check(!validMirror(['crystal3','crystal']) && !validMirror(['discount','discount']),'拒绝缺级及重复升级');
   const redraw=byName('调频券');redraw.click();redraw.click();
@@ -287,7 +291,7 @@ function runProgressionRegressions(){
   visit(3,map=>map.start);
   check(!mirrorAvailable('redraw') && !mirrorAvailable('discount'),'终局没有额外赠送次数');
 
-  newRun(22);enter(hallDoors[0]);tickFor(.8);
+  fixtureRun(22);enter(hallDoors[0]);tickFor(.8);
   for(const id of [0,3,6,60,61,62])grant(id);
   const dummy=es[0];dummy.hp=dummy.maxHp=80;a=launchedArrow(dummy,false,false);
   const loss=()=>{const before=dummy.hp;strikeOutbound(dummy,true,p);return before-dummy.hp;};
@@ -305,7 +309,7 @@ function runProgressionRegressions(){
       throw Error('缺少商店样本');
     };
     const chooseShop=map=>map.nodes.find(x=>x.type==='shop' && x.layer>2).id;
-    newRun(findShop(1));enter(hallDoors[0]);crystals=60;
+    fixtureRun(findShop(1));enter(hallDoors[0]);crystals=60;
     for(const id of [0,3,6,12,20])grant(id);
     visit(1,chooseShop);
     const showcase=pendingReward.showcase;
@@ -344,7 +348,7 @@ function runProgressionRegressions(){
     }finally{window.setTimeout=nativeTimeout;}
     preview.button.onpointerdown({pointerType:'touch'});preview.button.onpointerup();
     preview.button.onclick({detail:1});check(hall.target===preview,'长按后的下一次轻触正常自动前往');
-    newRun(findShop(1),undefined,0,true,5);enter(hallDoors[0]);visit(1,chooseShop);save();
+    fixtureRun(findShop(1),undefined,0,true,5);enter(hallDoors[0]);visit(1,chooseShop);save();
     check(!byName('精炼') && pendingReward.showcase===undefined && marketPrice(6)===6,'上一版本航次不改变货架和定价');
     const oldReport='甲板 · 3.0 秒 · 受伤 1 · 回程命中 2 · 主动收箭 1 · 前 5 秒伤害 9 · 首次触发 借势 1.25 秒 / 换位 未触发 · 致命一击：扇射';
     equal(readableReport([oldReport]),'甲板 · 3.0 秒 · 受击 1 · 回程命中 2 · 触发 借势\n  致命一击 · 扇射','玩家版战报保留触发与致命原因');
@@ -355,11 +359,11 @@ function runProgressionRegressions(){
       additions+=next.nodes.filter(node=>node.exits.length>old.nodes[node.id].exits.length).length;
     }
     check(additions>0,'存在实际新增的选门机会');
-    newRun(22);enter(hallDoors[0]);
+    fixtureRun(22);enter(hallDoors[0]);
     const checkpoint=save(),beforeCount=commissionCount('leap');
     recordCommission('leap');recordCommission('leap');restoreVoyage(checkpoint);recordCommission('leap');
     equal(commissionCount('leap'),beforeCount+1,'同舱回档重试不刷委托');
-    newRun(22);instruments['mirror-open'].click();byName('领航委托').click();
+    fixtureRun(22);instruments['mirror-open'].click();byName('领航委托').click();
     const wallet=readMeta(),ready=pendingCommissions(wallet),payout=commissionValue(ready);
     check(ready.filter(item=>item.id.startsWith('silence/')).length===20 && payout>0,'旧档 20 级首通均可补领');
     const claimBoard=byName('领取');claimBoard.click();claimBoard.click();
@@ -377,7 +381,7 @@ function runProgressionRegressions(){
     byName('返回中转舱').click();
   }
   verifyStation();
-  newRun(22,undefined,0,true,4);enter(hallDoors[0]);
+  fixtureRun(22,undefined,0,true,4);enter(hallDoors[0]);
   equal([health,crystals,voyageMirror,voyageTunings],[7,1,['hull','crystal'],[28]],'历史航次不混入新增局外成长');
   return checks+' 项检查通过 · 商店与选门、领航委托、镜舱与调音台、20 级静默、10 种箭型形态、真结局、图鉴与成就、跨档恢复和首领齐射';
 }

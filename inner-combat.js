@@ -10,6 +10,7 @@ function openingBattery(room,spec,rules){
   if(!(rules>=23) || room!==templateRoomStart+2 || spec.type!=='battle' || spec.formation===undefined || spec.formation===0 ||
     spec.layer<=1 || spec.threat)return null;
   const slots=roomWaves(room,spec.formation)[0].opening;
+  if(spec.formation>=12 && !slots.some(([type])=>type===catcherType))return null;
   return slots.some(([type])=>type===2)?2:slots.some(([type])=>type===5)?5:null;
 }
 function innerPlan(room,spec,rules=bossRulesVersion){
@@ -161,7 +162,7 @@ function prepareInnerWave(arrivals){
   const stats=m.core;
   if(!stats)return;
   delete m.coreLink;delete m.coverFire;
-  if(wave>1 && n!==beaconRoom)return;
+  if(wave>1 && (n!==beaconRoom || wave>2))return;
   const leader=arrivals.find(e=>e.elite);
   if(n===lockdownRoom && leader?.type===2){
     // Bring forward just the opening shot. Keep the next cast on the old cadence.

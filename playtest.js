@@ -2,7 +2,7 @@
 let trialDraft=null;
 const trialSources=['舱室奖励','商店','隐藏商人','失真回波'];
 const trialNote=document.getElementById('trial-note');
-const trialPurchaseKinds=['购买模块','传说专柜','修理包','重新进货','精炼','拆卸','神秘商人预付','预购航标','截获航标','乘客日志','兑换残响','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'];
+const trialPurchaseKinds=['模块融合','购买模块','传说专柜','修理包','重新进货','精炼','拆卸','神秘商人预付','预购航标','截获航标','乘客日志','兑换残响','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'];
 const purchaseSources=['商店','隐藏商人','整备','事件','舱室奖励'];
 
 function validFreeRefit(offer){
@@ -35,10 +35,12 @@ function validTrialDoor(row){
   const count=n=>Number.isSafeInteger(n) && n>=0;
   const build=ids=>Array.isArray(ids) && ids.length<=60 && ids.every(id=>playableModuleIds.has(id));
   const key=id=>count(id) || id==='launch' || id==='warp';
-  return row && count(row.sector) && !!sectorPlans[row.sector] && (row.from===null || count(row.from)) &&
+  return row && count(row.sector) && voyageOrder(bossRulesVersion).includes(row.sector) && (row.from===null || count(row.from)) &&
     count(row.layer) && count(row.hp) && count(row.crystals) && count(row.echoes) && build(row.build) && Array.isArray(row.options) &&
     row.options.length>=1 && row.options.length<=3 && row.options.every(o=>o && key(o.key) && Object.hasOwn(nodeKinds,o.kind) &&
-      (o.band===null || (count(o.band) && o.band<bands.length)) && (o.affix===null || eliteAffixes.includes(o.affix)) &&
+      (o.band===null || (count(o.band) && o.band<bands.length)) && (o.affix===null || eliteAffixes.includes(o.affix) || (bossRulesVersion>=24 && o.kind==='elite' && !o.overload && regionalAffixes[row.sector]?.includes(o.affix))) &&
+      (o.formation===undefined || (bossRulesVersion>=24 && ['battle','elite'].includes(o.kind) && regionalNames[row.sector]?.includes(o.formation))) &&
+      (o.special!=='终局守卫' || (bossRulesVersion>=24 && row.sector===finaleSector && o.kind==='elite')) &&
       (o.overload===undefined || (o.kind==='elite' && o.affix!==o.overload && eliteAffixes.includes(o.overload))) &&
       (o.rule===null || challengeRules.includes(o.rule)) && (o.special===undefined || (typeof o.special==='string' && o.special.length<=32)) &&
       typeof o.label==='string' && (o.threat===null || Object.hasOwn(doorThreats,o.threat))) &&
@@ -47,11 +49,12 @@ function validTrialDoor(row){
     (row.forecast===undefined || ['merge','same','spent','module','gift'].includes(row.forecast)) &&
     (row.detail===undefined || (row.forecast && ['route','band','threat'].includes(row.detail))) &&
     (row.wait===undefined || (Number.isFinite(row.wait) && row.wait>=0 && row.options.length>1)) &&
+    (row.battle?.sortie===undefined || bossRulesVersion>=25 && validSortieReport(row.battle.sortie)) &&
     (row.battle?.tactics===undefined || validTactics(row.battle.tactics)) &&
     (row.shopAffordable===undefined || typeof row.shopAffordable==='boolean') &&
     (row.hold===undefined || ['兑现','失效'].includes(row.hold)) &&
     (row.reserved===undefined || row.reserved===true) &&
-    (row.battle?.phase===undefined || [1,2,3].includes(row.battle.phase)) &&
+    (row.battle?.phase===undefined || [1,2,3].includes(row.battle.phase) || (bossRulesVersion>=25 && row.sector===finaleSector && row.battle.phase===4)) &&
     (row.battle?.fatal===undefined || (typeof row.battle.fatal==='string' && row.battle.fatal.length<=80)) &&
     (row.battle?.refitUses===undefined || count(row.battle.refitUses)) &&
     (row.battle?.refitStats===undefined || validRefitStats(row.battle)) &&
@@ -91,7 +94,7 @@ function validTrialDoor(row){
 function loadTrialDraft(saved,partial=false){
   if(!trialMode)return null;
   const cardList=ids=>Array.isArray(ids) && ids.length<=4 && ids.every(id=>playableModuleIds.has(id));
-  const validOffer=row=>row && trialSources.includes(row.source) && Number.isInteger(row.sector) && sectorPlans[row.sector] &&
+  const validOffer=row=>row && trialSources.includes(row.source) && Number.isInteger(row.sector) && voyageOrder(bossRulesVersion).includes(row.sector) &&
     Number.isInteger(row.layer) && row.layer>0 && typeof row.closed==='boolean' &&
     cardList(row.offered) && (row.offered.length<=3 || (['商店','隐藏商人'].includes(row.source) && moduleCatalog[row.offered[3]].quality==='legendary')) &&
     cardList(row.available) && row.available.every(id=>row.offered.includes(id)) &&
@@ -99,7 +102,7 @@ function loadTrialDraft(saved,partial=false){
     (row.edit===undefined || (row.closed && ['reroll','banish'].includes(row.edit) && !row.picked.length &&
       (row.edit!=='banish' || row.offered.includes(row.banished))));
   const hasOffers=typeof saved?.partial==='boolean' && Array.isArray(saved.offers) && saved.offers.every(validOffer);
-  const hasDoors=Array.isArray(saved?.doors) && saved.doors.length<=25 && saved.doors.every(validTrialDoor);
+  const hasDoors=Array.isArray(saved?.doors) && saved.doors.length<=(bossRulesVersion>=25?35:bossRulesVersion>=24?26:25) && saved.doors.every(validTrialDoor);
   const counter=x=>Number.isSafeInteger(x) && x>=0?x:0;
   return {...(trialMode==='random' && bossRulesVersion>=22?{resumes:counter(saved?.resumes),leaves:counter(saved?.leaves)}:{}),
     partial:hasOffers?saved.partial:partial,offers:hasOffers?saved.offers:[],
@@ -116,7 +119,9 @@ function recordTrialDoors(specs){
   if(last && last.sector===sector && last.from===nodeId)return;
   const options=specs.map(s=>{
     const target=Number.isInteger(s.key) && s.kind!=='noise'?chart.nodes[s.key]:null;
+    const group=regionalGroupAt(sector,target?.formation);
     return {key:s.key,kind:s.kind,band:s.band??null,affix:target?.affix??null,rule:target?.rule??null,
+      ...(group?{formation:group.name}:{}),
       ...(target?.overload?{overload:target.overload}:{}),
       ...(target?.title?{special:target.title}:{}),
       threat:s.threat??null,label:[s.badge,s.title,s.status].filter(Boolean).join(' · ')};
@@ -136,7 +141,7 @@ function chooseTrialDoor(key){
 }
 function trialArrival(){
   const row=trialDraft?.doors.at(-1);
-  if(!row || row.chosen===null || row.sector+Number(row.chosen==='warp')!==sector)return null;
+  if(!row || row.chosen===null || (row.chosen==='warp'?nextSector(row.sector):row.sector)!==sector)return null;
   const target=Number.isInteger(row.chosen)?row.chosen:chart.start;
   return target===nodeId?row:null;
 }
@@ -217,10 +222,11 @@ function recordTrialBattle(won,reward){
   const row=trialArrival();
   if(!row)return;
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
+  if(m.sortie)row.battle.sortie={mission:m.sortie.mission,waves:wave,blocks:m.sortie.blocks,bonus:m.sortie.bonus};
   if(m.core)row.battle.core={...m.core};
   if(m.tactics)row.battle.tactics={...m.tactics,blocked:[...m.tactics.blocked],continued:[...m.tactics.continued]};
   if(!won && m.fatalHit)row.battle.fatal=m.fatalHit;
-  if(boss?.phase)row.battle.phase=boss.phase;
+  if(boss?.phase)row.battle.phase=m.sortie?.stage??boss.phase;
   if(rewardHistory.refit){
     row.battle.refitUses=refitCount(m);
     if(measureTrialActions() && trialBuildAtLeast(trialDraft.build,trialRefitBuild) && (!m.refitUsed || m.refitAt!==undefined))
@@ -261,7 +267,7 @@ function trialDoorText(){
   const lines=['选门明细','已选择分岔 '+forks+' 次，其中威胁可避开 '+optional+' 次，主动进入威胁 '+taken+' 次。'];
   if(doorsPartial)lines.push('选门记录从本次续玩开始。');
   for(const d of doors){
-    const place=d.from===null?'中转舱':sectorPlans[d.sector].name+' L'+d.layer;
+    const place=d.from===null?'中转舱':planFor(d.sector).name+' L'+d.layer;
     const sides=d.options.length===3?['左','中','右']:['左','右'];
     const list=d.options.map((o,i)=>(d.options.length>=2?sides[i]+'门 · ':'')+o.label);
     const picked=d.options.findIndex(o=>o.key===d.chosen);
@@ -330,7 +336,7 @@ function trialDraftText(){
   const inactive=owned.filter(id=>moduleCatalog[id].quality==='legendary' && !rewardHistory.activated.includes(id));
   const lines=[
     (trialMode==='recall'?'固定种子试玩':'随机种子试玩 · '+(trialDraft.build??'未标版本'))+' · 种子 '+seed+' · '+voyageArrow+'箭',
-    '航次 '+voyageId+' · '+(revealed?(health>0?'返航':'战败'):'进行中')+' · '+(node?sectorPlans[sector].name+' L'+node.layer:'中转舱'),
+    '航次 '+voyageId+' · '+(revealed?(health>0?'返航':'战败'):'进行中')+' · '+(node?planFor(sector).name+' L'+node.layer:'中转舱'),
     currentReportSummary(),
     '已抵达外环首领　'+(outerLayer>=outerBoss?'是':'否'),
     '外环整备前见传说　'+goldBefore(outerBoss-1)+'　　外环首领前见传说　'+goldBefore(outerBoss),
@@ -342,7 +348,7 @@ function trialDraftText(){
   for(const row of offers){
     const names=row.offered.map(id=>label(id)+'（'+qualityNames[moduleCatalog[id].quality]+(row.available.includes(id)?'':'，当时不可选')+'）');
     const picked=row.picked.map(label).join('、') || (row.edit==='reroll'?(row.free?'重抽（免费）':'重抽（2 晶币）'):row.edit==='banish'?'放逐 '+label(row.banished)+'（4 晶币）':row.closed?'未选取':'待选');
-    lines.push(sectorPlans[row.sector].name+' L'+row.layer+' · '+row.source+'　'+(names.join('、')||'无可展示模块')+' → '+picked);
+    lines.push(planFor(row.sector).name+' L'+row.layer+' · '+row.source+'　'+(names.join('、')||'无可展示模块')+' → '+picked);
   }
   if(!offers.length)lines.push('尚无牌面。');
   return lines.join('\n');

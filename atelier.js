@@ -2,7 +2,7 @@ const enemySpriteSizes=[1.40,1.48,1.47,1.30,1.60,1.43,4.37,3.50,3.86,1.33,4.6,2.
 const shadowOffsets=[.30,.41,.34,.19,.40,.27,.18,.32,.31,.43];
 const pilotStride=[0,13,14,13];
 let pilotFacingLeft=false;
-const enemySize=e=>(e.type===rigPartType?.95:rotationActor(e)?2.55:enemySpriteSizes[e.type])*(e.elite?1.3:1);
+const enemySize=e=>(e.type===rigPartType?.95:rotationActor(e)?2.55:e.type>=28?(e.type===dispatcher?2.7:e.type===sentinel?2:1.48):enemySpriteSizes[e.type])*(e.elite?1.3:1);
 
 function groundShadow(x,y,radius,height) {
   // Three stepped spans form a hard pixel shadow directly under the feet.
@@ -45,6 +45,7 @@ function drawGripMeter(e,held,now){
 function drawEnemy(e,now=t,piece=null,original=false) {
   const pose=enemyPose(e,now),{x,y}=e,flash=e.flashUntil>now,sheet=flash?spriteFlash:actors;
   if(e.type===rigPartType || rotationActor(e)){drawRigActor(e,pose,now,piece);return;}
+  if(e.type>=28){drawRegionalUnit(e,now,flash);return;}
   ctx.save();screenAxes();
   if(piece)positionHullPiece(e,piece);
   const size=enemySize(e),hover=e.type===0 || e.type===5;
@@ -316,7 +317,7 @@ function drawEnemyStatus(e,elite,r) {
     ctx.fillStyle='#141126';ctx.fillRect(x-1/pixelsPerUnit,y-1/pixelsPerUnit,.7,4/pixelsPerUnit);
     ctx.fillStyle='#fe6979';ctx.fillRect(x,y,snap(.64*e.hp/e.maxHp),2/pixelsPerUnit);ctx.restore();
   }
-  if(e.charge){
+  if(e.charge && !e.region?.cast){
     const carrier=e.type===carrierType;
     const cut=showInterruptCue(e);
     const tip=cut?' · ⚡可断':n===0 && !training && preferences.hints && e.action==='点射'?' · 横移':'';
@@ -511,7 +512,8 @@ function paintCombat(effectTime) {
     }
   }
   drawChainFields();
-  if(n===freightRoom)for(const e of es)if(activeJammer(e)){
+  if(bossRulesVersion>=24)drawRegionalWarnings();
+  for(const e of es)if(activeJammer(e)){
     ctx.save();ctx.fillStyle='#e19a4216';ctx.strokeStyle='#ffc16eaa';
     ctx.lineWidth=1/pixelsPerUnit;ctx.setLineDash([.32,.09,.06,.09]);
     ctx.beginPath();ctx.arc(e.x,e.y,jammerRadius,0,2*Math.PI);ctx.fill();ctx.stroke();
@@ -523,8 +525,8 @@ function paintCombat(effectTime) {
   if(!training)drawTacticalGuides(target,twinTarget);
   drawChainGuides(target);
   if(twinArrow)drawChainGuides(twinTarget,twinArrow);
-  if(n===escortRoom)drawTetherLink();
-  if(n===galleryRoom)for(const e of es)if(e.hp>0 && e.replay)drawMirrorReplay(e.replay);
+  if(n===escortRoom || bossRulesVersion>=24)drawTetherLink();
+  if(n===galleryRoom || bossRulesVersion>=24)for(const e of es)if(e.hp>0 && e.replay && echoCarrier(e))drawMirrorReplay(e.replay);
   if(boss?.type===carrierType && boss.charge && boss.action==='装配'){
     const color=canInterrupt(boss)?'#eabc72':'#789699';
     for(const bee of live().filter(e=>e.bay)){
@@ -566,7 +568,7 @@ function paintCombat(effectTime) {
         pixelLine(x,e.y-size,x-sign*.16,e.y-size,'#fff2c3',2);
       }
     }
-    if(e.charge)drawWarnings(e,r);
+    if(e.charge && !e.region?.cast)drawWarnings(e,r);
     drawEnemy(e);
     if(warnHull)drawHullWarning(e);
     if(warnBodyContact(e))drawBodyContact(e);

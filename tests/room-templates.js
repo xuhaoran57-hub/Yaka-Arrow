@@ -1,3 +1,4 @@
+// Compare rule 24 with 23 on the same 25-room topology. Rule 25 has its own chart suite.
 function runRoomTemplateRegressions(){
   function check(value,message){if(!value)throw Error(message);}
   function near(actual,expected,message){check(Math.abs(actual-expected)<1e-6,message+' ('+actual+' / '+expected+')');}
@@ -7,15 +8,16 @@ function runRoomTemplateRegressions(){
   for(let i=0;i<400;i++){
     const sampleSeed=Math.imul(i,0x9e3779b1)>>>0;
     for(let s=0;s<3;s++){
-      const map=generateChart(sampleSeed,s,2,2,1),original=generateChart(sampleSeed,s);
-      check(!chartProblems(map).length,'航图约束');
+      const map=generateChart(sampleSeed,s,2,2,1,0,drawBossRoster(sampleSeed),24),original=generateChart(sampleSeed,s);
+      const baseline=generateChart(sampleSeed,s,2,2,1,0,drawBossRoster(sampleSeed),23);
+      check(!chartProblems(map).length && original.boss===map.boss,'航图约束');
       for(const node of map.nodes){
-        const old=original.nodes[node.id],sample={seed:sampleSeed,sector:s,id:node.id};
+        const old=baseline.nodes[node.id],sample={seed:sampleSeed,sector:s,id:node.id};
         check(node.type===old.type && String(node.exits)===String(old.exits) && node.band===old.band,'房型改动改变了门或频段');
         if(node.event?.formation!==undefined)events.set(node.event.kind,sample);
         if(s===2 && node.layer>1 && coreWings[node.room] && ['battle','elite'].includes(node.type) &&
           !threatFor(node,sampleSeed,s,1))coreRooms.set(node.room,sample);
-        if(node.formation===undefined)continue;
+        if(node.title || node.formation===undefined || regionalGroupAt(s,node.formation) || regionalAffixTips[node.affix])continue;
         samples[s].set(node.formation+','+node.terrain,sample);
         if(node.type==='battle' && !threatFor(node,sampleSeed,s,1) &&
           ((s===1 && node.formation===9) || (s===2 && node.formation===0))){
@@ -25,7 +27,7 @@ function runRoomTemplateRegressions(){
         const opening=outerOpeningWave(node.room,{...node,threat:threatFor(node,sampleSeed,s,1)},0,trialBuild);
         if(opening===outerFlankWave)flanks.set(roomMirrored(sampleSeed,node.room),sample);
         if(opening===crossfireWave)crossfires.set(roomMirrored(sampleSeed,node.room)+','+node.terrain,sample);
-        if(node.type==='elite')elites.set(node.affix,sample);
+        if(node.type==='elite' && !regionalAffixTips[node.affix])elites.set(node.affix,sample);
         if(s===0 && node.terrain===1 && node.type==='battle' && !threatFor(node,sampleSeed,s,1)){
           const mirrored=roomMirrored(sampleSeed,node.room);
           plates.set(mirrored,sample);
@@ -33,7 +35,7 @@ function runRoomTemplateRegressions(){
       }
     }
   }
-  function board(sample,build,rules=currentBossRules){
+  function board(sample,build,rules=24){
     newRun(sample.seed,undefined,0,true,rules);
     if(build && trialMode==='random')trialDraft.build=build;
     completedRoutes=Array.from({length:sample.sector},(_,s)=>chartRoutes(voyageChart(s))[0]);
@@ -89,7 +91,7 @@ function runRoomTemplateRegressions(){
       const node=board(sample),title=nodeTitle(node);
       const [terrainName,tacticalTip]=sectorTerrains[s][node.terrain];
       check(n===templateRoomStart+s && title===activeRoomTitle() && encounterHint().includes(tacticalTip) &&
-        !encounterHint().startsWith(terrainName+' · ') && doorHint(node).includes(terrainName),'编队名在抬头，地形名在门牌，实战显示战术提示');
+        !encounterHint().startsWith(terrainName+' · ') && doorHint(node).includes(terrainName),'编队名在抬头，地形名在门牌，实战显示战术提示 '+[sample.seed,s,node.id]);
       const spawnPlan=planWave(n,0,encounter.density,mirror,false,node.formation,openingWaveFor(n,encounter,silenceLevel));
       const fighters=es.filter(e=>!e.relayPost),posts=es.filter(e=>e.relayPost);
       check(spawnPlan.opening.every(([type,x,y],i)=>fighters[i].type===type && fighters[i].x===(mirror?16-x:x) && fighters[i].y===y),'首波站位与门后编队一致');
@@ -309,7 +311,7 @@ function runRoomTemplateRegressions(){
   encounter={type:'challenge',rule:'无伤'};m.hurt=1;
   check(battleObjective()==='无伤挑战失败','无伤受击反馈');
   // Replay real doors so predictions, battle data, saves and rewards use the same versioned chart.
-  const inner=(seed,id,rules=currentBossRules)=>board({seed,sector:2,id},undefined,rules);
+  const inner=(seed,id,rules=24)=>board({seed,sector:2,id},undefined,rules);
   for(const [id,type] of [[3,2],[6,5]]){
     const key=2696513289;
     inner(key,id,22);

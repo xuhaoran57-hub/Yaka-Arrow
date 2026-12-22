@@ -88,10 +88,10 @@ function recoverJournalArchive(entries){
   recoverArchive(null,[],knowsSilentArrow()?4:knowsHeavyArrow()?2:knowsTwinArrow()?1:0);
   for(const entry of entries){
     if(entry.comparison || !entry.trails.length)continue;
-    const s=entry.trails.length-1,map=generateChart(entry.seed,s,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
-    if(entry.trails[2]?.length)discover('arrival/core');
+    const s=entry.trails.length-1,map=generateChart(entry.seed,voyageOrder(entry.bossRulesVersion)[s],entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
+    if(entry.trails[voyageOrder(entry.bossRulesVersion).indexOf(2)]?.length)discover('arrival/core');
     const cleared=s+Number(entry.won && map.boss!=null && entry.trails[s].at(-1)===map.boss);
-    recoverArchive(entry.arrow,entry.owned,cleared,entry.logs,entry.silenceLevel??0,entry.bossRoster);
+    recoverArchive(entry.arrow,entry.owned,cleared,entry.logs,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
     if(entry.won && entry.stats?.finals)recordStyleBadges(entry.stats.finals);
     if(entry.stats?.longest>=12)discover('achievement/chain');
     if(cleared && entry.stats?.partial===false && entry.stats.hurt===0)discover('achievement/clean');
@@ -140,7 +140,7 @@ function renderArchive(entries){
   collection.id='zone-collection';
   collection.textContent=atlasProgress()+' · 五箭技巧 '+arrowTaskCount()+'/5'+(arrowTaskCount()===5?' · 五色弧已入衣柜':'');
   host.prepend(collection);
-  const stories=[...sectorStories.map((row,i)=>['sector/'+i,...row]),
+  const stories=[['sector/4',...relayStory],...sectorStories.map((row,i)=>['sector/'+i,...row]),
     ...Object.entries(arrowStories).map(([arrow,row])=>['memory/'+arrow,...row]),
     ...loreLines.map((line,i)=>['passenger/'+i,'乘客的录音 · '+(i+1),line.replace(/^日志：/,'')]),['ending',...trueEnding],
     ...Object.entries(silenceLetters).map(([level,row])=>['letter/'+level,...row])];
@@ -149,13 +149,13 @@ function renderArchive(entries){
   document.getElementById('story-count').textContent='航站拾遗 · '+known.length+' / '+stories.length;
   for(const [,name,copy] of known)archiveRow(storyHost,name,copy);
   const codex={
-    enemy:labels.slice(0,rigPartType).map((name,i)=>['enemy/'+i,name,enemyNotes[i]??interactionNotes[i]?.[0]??rotationBosses[i-firstRotationType]?.notes[0]]),
+    enemy:labels.flatMap((name,i)=>i===rigPartType?[]:[['enemy/'+i,name,regionalUnit(i)?.[2]??enemyNotes[i]??interactionNotes[i]?.[0]??rotationBosses[i-firstRotationType]?.notes[0]]]),
     module:moduleCatalog.map(c=>['module/'+c.id,c.name,qualityNames[c.quality]+' · '+moduleDescription(c,!journalAtBase)]),
     arrow:Object.entries(arrowTypes).map(([name,a])=>{
       const forms=arrowForms[name].filter((f,i)=>i && knowsArrowForm(name,i)).map(f=>f.name);
       return ['arrow/'+name,name+'箭',a.description+(forms.length?' 已开放形态为'+forms.join('、')+'。':'')+' '+masteryLabel(name,true)];
     }),
-    phase:phaseNotes.flatMap((notes,s)=>notes.map((note,i)=>['phase/'+s+'/'+(i+1),sectorPlans[s].bossName+' · 第 '+(i+1)+' 阶段',note])).concat(rotationBosses.flatMap((spec,j)=>(interactionNotes[firstRotationType+j]??spec.notes).map((note,i)=>['boss-phase/'+(firstRotationType+j)+'/'+(i+1),spec.name+' · 第 '+(i+1)+' 阶段',note])))
+    phase:phaseNotes.flatMap((notes,s)=>notes.map((note,i)=>['phase/'+s+'/'+(i+1),planFor(s).bossName+' · 第 '+(i+1)+' 阶段',note])).concat(rotationBosses.flatMap((spec,j)=>(interactionNotes[firstRotationType+j]??spec.notes).map((note,i)=>['boss-phase/'+(firstRotationType+j)+'/'+(i+1),spec.name+' · 第 '+(i+1)+' 阶段',note])))
   };
   const select=document.getElementById('codex-kind'),list=document.getElementById('archive-codex');
   const filters=createModuleFilters(list,()=>select.onchange());

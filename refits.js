@@ -304,8 +304,8 @@ function anotherShop(){
       if(node.type==='shop')return true;
       queue.push(...node.exits);
     }
-    if(map.sector>=2 || !warpFrom(map,map.nodes[map.boss]))return false;
-    map=voyageChart(map.sector+1);from=map.start;
+    if(map.sector===2 || !warpFrom(map,map.nodes[map.boss]))return false;
+    map=voyageChart(nextSector(map.sector));from=map.start;
   }
   return false;
 }

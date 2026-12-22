@@ -8,11 +8,12 @@ function runDeckChecks(){
   }
   function visit(key,zone,id){
     where='种子 '+key+' 星区 '+zone+' 舱室 '+id;
-    newRun(key);passDoor(hallDoors[0]);
+    newRun(key,undefined,0,true,24);passDoor(hallDoors[0]);
     completedRoutes=Array.from({length:zone},(_,i)=>chartRoutes(voyageChart(i))[0]);
     sector=zone;chart=voyageChart(zone);
     const node=chart.nodes[id];
-    route=chartRoutes(chart).find(row=>row.includes(id)).slice(0,node.layer-1);
+    const path=chartRoutes(chart).find(row=>row.includes(id));
+    route=path.slice(0,path.indexOf(id));
     nodeId=route.at(-1);n=currentNode().room??-1;encounter=null;openExits();
     const door=findDoor(id);
     const plan=deckForNode(key,zone,node,7);
@@ -27,7 +28,7 @@ function runDeckChecks(){
   for(let zone=0;zone<3;zone++){
     const seen=new Set();
     for(let key=0;key<512 && seen.size<8;key++){
-      const map=generateChart(key,zone,2,2,1,0,drawBossRoster(key),7);
+      const map=generateChart(key,zone,2,2,1,0,drawBossRoster(key),24);
       for(const node of map.nodes){
         if(node.formation===undefined)continue;
         const plan=deckForNode(key,zone,node,7);

@@ -4,8 +4,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>哨箭战斗回归</title>
 <h1>哨箭战斗回归</h1>
-<p><a href="../index.html?trial=recall">试玩宽轨与群星归线（种子 29）</a> · <a href="../index.html?trial=random">随机种子试玩</a> · <a href="arrow-comparison.html">箭型对照试玩</a> · <a href="?trial=compare">箭型试玩回归</a> · <a href="?voyage">25 舱实跑</a> · <a href="?balance">船坞、内核与终局战斗对照</a> · <a href="?rooms">精英、地形与编队</a> · <a href="?rewards">奖励与构筑</a> · <a href="regression.html">全部回归</a></p>
-<p><a href="?pacing">十二位首领构筑与时长</a> · <a href="?timing">收箭、首领与侧翼增援对照</a> · <a href="?economy">商店与精英路线对照</a> · <a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a> · <a href="?motion">敌人动作</a></p>
+<p><a href="../index.html?trial=recall">试玩宽轨与群星归线（种子 29）</a> · <a href="../index.html?trial=random">随机种子试玩</a> · <a href="arrow-comparison.html">箭型对照试玩</a> · <a href="?trial=compare">箭型试玩回归</a> · <a href="?voyage">34 舱实跑</a> · <a href="?voyage&amp;guard">35 舱守卫路线</a> · <a href="?trial=random&amp;long">三十分钟航程</a> · <a href="?trial=random&amp;duration">时长对照</a> · <a href="?balance">船坞、内核与终局战斗对照</a> · <a href="?regions">区域敌人与终局守卫</a> · <a href="?trial=random&amp;regional-balance">内核编队无伤率对照</a> · <a href="?rooms">精英、地形与编队</a> · <a href="?rewards">奖励与构筑</a> · <a href="regression.html">全部回归</a></p>
+<p><a href="?pacing">规则 24 首领构筑与时长</a> · <a href="?timing">规则 24 收箭、首领与侧翼增援对照</a> · <a href="?economy">商店与精英路线对照</a> · <a href="?progression">局外成长与叙事</a> · <a href="?voyage&amp;silence=20">静默 20 级整航</a> · <a href="?daily">离线每日挑战</a> · <a href="?motion">敌人动作</a></p>
 <p><a href="boss-gallery.html">八位轮换首领 · 动作预览</a> · <a href="?trial=random&amp;metrics">航标、消费明细和跨版本重开</a> · <a href="?experience">战斗反馈与构筑体验</a> · <a href="?controls">摇杆与门牌布局</a> · <a href="?trial=random&amp;refits">改装、留货与特卖</a> · <a href="?trial=random&amp;decks">甲板与机关</a> · <a href="?trial=random&amp;beta">Beta 体验</a></p>
 <p><a href="?music">原声解码、分层与循环接缝</a> · <a href="?third">Beta 第三阶段</a> · <a href="?fifth">连战与长期成长</a> · <a href="?rush">四区连战实跑</a></p>
 <p><a href="?opening">起始频段、单门与余音续档</a> · <a href="?steady">十二首领低频发箭对照</a> · <a href="enemy-gallery.html">特殊敌人、装置与四区首领 · 新旧对照</a></p>
@@ -134,6 +134,10 @@
 <script src="../encounters.js"></script>
 <script src="../enemy-sprites.js"></script>
 <script src="../voyage-map.js"></script>
+<script src="../region-roster.js"></script>
+<script src="../long-voyage.js"></script>
+<script src="../region-combat.js"></script>
+<script src="../region-art.js"></script>
 <script src="../reward-actions.js"></script>
 <script src="../progression.js"></script>
 <script src="../daily.js"></script>
@@ -174,6 +178,9 @@
 <script src="recall-timing.js"></script>
 <script src="boss-pacing.js"></script>
 <script src="full-voyage.js"></script>
+<script src="regions.js"></script>
+<script src="long-voyage.js"></script>
+<script src="voyage-duration.js"></script>
 <script src="room-templates.js"></script>
 <script src="reward-actions.js"></script>
 <script src="progression.js"></script>
@@ -253,6 +260,18 @@
     }else if(new URLSearchParams(location.search).has('rewards')){
       document.querySelector('#results').textContent=runRewardActionRegressions();
       document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('regional-balance')){
+      document.querySelector('#results').textContent=runRegionalBalanceChecks();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('duration')){
+      document.querySelector('#results').textContent=voyageDurationReport(new URLSearchParams(location.search));
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('long')){
+      document.querySelector('#results').textContent=runLongVoyageChecks();
+      document.documentElement.dataset.status='passed';
+    }else if(new URLSearchParams(location.search).has('regions')){
+      document.querySelector('#results').textContent=runRegionalChecks();
+      document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('rooms')){
       document.querySelector('#results').textContent=runRoomTemplateRegressions();
       document.documentElement.dataset.status='passed';
@@ -263,7 +282,9 @@
       document.querySelector('#results').textContent=runShopComparison();
       document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('voyage')){
-      document.querySelector('#results').textContent=runFullVoyage(Number(new URLSearchParams(location.search).get('silence')));
+      const args=new URLSearchParams(location.search);
+      const report=runFullVoyage(Number(args.get('silence')));
+      document.querySelector('#results').textContent=args.has('export-check')?JSON.stringify(randomTrialSample()):report;
       document.documentElement.dataset.status='passed';
     }else if(new URLSearchParams(location.search).has('balance')){
       const report=runDockBalance();

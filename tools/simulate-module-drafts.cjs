@@ -1,4 +1,4 @@
-// Full-voyage draft model. Run with Node; both rule files are also loaded directly by index.html.
+// Historical 25-room draft model. Use the same sector plans as the game.
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');

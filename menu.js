@@ -17,15 +17,16 @@ function placeName(data){
   const {node,title}=savedPlace(data);
   if(data.stage==='hub')return node?title+(node.type==='boss'?' · 跃迁门已开':' · 出口已开'):'中转舱 · 待出航';
   if(data.stage==='reward')return title+' · 待选择';
+  if(data.battle.metrics.sortie && data.encounter?.type==='boss')return title+' · 第 '+data.battle.metrics.sortie.stage+' 阶段';
   if(data.room===carrierRoom)return title+' · 母舰第 '+data.battle.enemies.find(e=>e.type===carrierType).phase+' 阶段';
   if(data.room===regentRoom)return title+' · 执政官第 '+data.battle.enemies.find(e=>e.type===regentType).phase+' 阶段';
-  if(rotationRoom(data.room) || data.sector===finaleSector)return title+' · 第 '+data.battle.enemies.find(e=>e.boss).phase+' 阶段';
+  if(rotationRoom(data.room) || data.room===9)return title+' · 第 '+data.battle.enemies.find(e=>e.boss).phase+' 阶段';
   return title+' · 第 '+data.battle.wave+' 波';
 }
 function voyageProgress(data){
   const {chart,node}=savedPlace(data);
-  const {step,total}=chartProgress(chart,node);
-  return sectorPlans[data.sector].name+' · 航程 '+step+'/'+total;
+  const {step,total}=chartProgress(chart,node,data.route);
+  return planFor(data.sector).name+' · 航程 '+step+'/'+total;
 }
 const slotMessages={
   empty:'本机暂无存档，开始航次后会自动保存。',
@@ -63,7 +64,7 @@ function showJournal(){
   $('#journal-back').textContent=journalAtBase?'返回中转舱':'返回主菜单';
   $('#archive-status').textContent='';
   const selected=journalSelect.value,entries=((readMeta()??meta).journal??[]).filter(entry=>entry.trails.every((trail,i)=>{
-    const map=generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
+    const map=generateChart(entry.seed,voyageOrder(entry.bossRulesVersion)[i],entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
     return validChartTrail(map,trail);
   }));
   journalSelect.replaceChildren(...entries.map(entry=>{
@@ -85,12 +86,14 @@ function showJournal(){
     if(!entry){host.replaceChildren();$('#journal-summary').textContent='完成或战败结算后，这里会保留最近 12 趟航次的战报。';return;}
     const rooms=entry.trails.reduce((n,trail)=>n+trail.length,0);
     const stats=entry.stats?voyageStatsText(entry.stats,entry.grade):'早期战报未记录整趟战斗统计';
-    $('#journal-summary').textContent='第 '+rooms+' 舱 · '+entry.elapsed+' 秒 · 残响 +'+entry.earned+' · 种子 '+entry.seed+'\n'+stats;
+    const total=Math.round(entry.stats?.activeSeconds??0);
+    const duration=total?'用时 '+Math.floor(total/60)+' 分 '+total%60+' 秒 · 战斗 ':'';
+    $('#journal-summary').textContent='第 '+rooms+' 舱 · '+duration+entry.elapsed+' 秒 · 残响 +'+entry.earned+' · 种子 '+entry.seed+'\n'+stats;
     const room=entry.stats?.moment;
     if(room)$('#journal-summary').textContent+='\n'+momentTitle(room)+'　'+momentFacts(room);
     const best=bestComparison(entry,(readMeta()??meta).bestRuns);
     if(best)$('#journal-summary').textContent+='\n'+best;
-    host.innerHTML=entry.trails.map((trail,i)=>sectorDiagram(generateChart(entry.seed,i,entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion),trail,true,trail.at(-1))).join('');
+    host.innerHTML=entry.trails.map((trail,i)=>sectorDiagram(generateChart(entry.seed,voyageOrder(entry.bossRulesVersion)[i],entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion),trail,true,trail.at(-1))).join('');
   };
   journalSelect.onchange();renderArchive(entries);
   focusButton(entries.length?journalSelect:$('#journal-back'));

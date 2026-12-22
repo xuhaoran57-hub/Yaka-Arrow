@@ -15,11 +15,11 @@ const coverSystems=[
 const coverRecharge=4,coverRadius=1.1;
 let deckPlan=null;
 function deckForNode(key,zone,node,rules){
-  if(!(rules>=7) || !node)return null;
+  if(!(rules>=7) || !node || zone===relaySector)return null;
   const [system,hint,color]=coverSystems[zone];
   if(zone===finaleSector)return node.type==='boss'?{zone,name:system,hint,color}:null;
   const room=node.type==='event'?node.event:node;
-  if(room?.formation===undefined || room.room!==templateRoomStart+zone)return null;
+  if(room?.formation===undefined || room.room!==templateRoomStart+zone || room.formation>=12)return null;
   // Independent draw. Changing cover must not advance the shop or map stream.
   const roll=chartRandom(Math.imul(key^0x7a82d3,0x9e3779b1),zone,node.id);
   if(roll()>=.45)return null;

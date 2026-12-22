@@ -231,11 +231,13 @@ function updateRoomHud() {
   updateControlLabel();
   if(arenaElement)arenaElement.setAttribute('aria-label',inHall?(doorway.kind==='base'?'中转舱':'舱室出口'):'战场');
   const title=activeRoomTitle();
-  pixelLabel('room',training?'训练舱':sector===2?'内核·'+title:sector===1?'船坞·'+title:sector===finaleSector && n>=0?'终局·'+title:title);
+  pixelLabel('room',training?'训练舱':sector===relaySector?'中继站·'+title:sector===2?'内核·'+title:sector===1?'船坞·'+title:sector===finaleSector && n>=0?'终局·'+title:title);
   const progress=node && chartProgress(chart,node);
   pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:sparring?.rush?(sparring.zone+1)+'/4':sparring?'练习':comparisonMode?'对照':progress?progress.step+'/'+progress.total:'');
   pixelLabel('life-caption','体力');
   const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
+  for(const id of rewardHistory.evolutions??[])modules.push('进化·'+evolutions[id][0]);
+  if(rewardHistory.fusion)modules.push('融合·'+fusionNames[rewardHistory.fusion]);
   hudText('build',equippedArrowName()+' · 调音模块　'+(modules.join(' / ')||'无'));
 }
 const arrowCues={hand:'按住发箭',out:'松开召回',wait:'悬停收箭',held:'松手硬拽',back:'哨箭返航'};
@@ -253,6 +255,7 @@ function bossPortraitReady(room){
   return !!guardianArt.naturalWidth || (guardianArt.complete && !!actors.naturalWidth);
 }
 function paintBossPortrait(g,room,s){
+  if(room===relayBossRoom)return paintRegionalUnit(g,dispatcher,40,22,42,0,false);
   if(rotationRoom(room))return paintBossGlyph(g,room-firstRotationRoom,40,22,3);
   if(paintGuardianPortrait(g,s))return;
   if(!guardianArt.complete){
@@ -271,10 +274,10 @@ function updateSectorIntel(){
   sectorIntel.hidden=!visible;
   if(!visible)return;
   const room=chart.nodes[chart.boss].room;
-  const name=sectorPlans[sector].name+'首领 · '+bossTitle(room)+'　'+bossHint(room);
+  const name=planFor(sector).name+'首领 · '+bossTitle(room)+'　'+bossHint(room);
   if(sectorIntel.lastElementChild.textContent!==name)sectorIntel.lastElementChild.textContent=name;
   if(sectorIntel.dataset.room===String(room))return;
-  sectorIntel.dataset.zone='0'+(sector+1);
+  sectorIntel.dataset.zone='0'+(voyageOrder(bossRulesVersion).indexOf(sector)+1);
   sectorIntel.style.setProperty('--zone-ink',sectorInks[sector]);
   if(!bossPortraitReady(room))return;
   const canvas=sectorIntel.firstElementChild,g=canvas.getContext('2d');
@@ -331,12 +334,14 @@ function updateBattleHud() {
   threatChip.hidden=!(threat || challenge || sparring?.rush) || phase!=='play';
   if(!threatChip.hidden){
     const label=sparring?.rush?rushHud():battleObjective();
-    const seconds=challenge && encounter.rule==='限时'?challengeTime-t:threat==='限时'?threatTime-t:Infinity;
+    const seconds=challenge && encounter.rule==='限时'?fightLimit()-t:threat==='限时'?fightLimit(false)-t:Infinity;
     const urgency=seconds<0 || (challenge && encounter.rule==='无伤' && m.hurt)?'lost':seconds<=5?'last':seconds<=10?'soon':'';
     if(threatChip.dataset.urgency!==urgency)threatChip.dataset.urgency=urgency;
     if(threatChip.textContent!==label)threatChip.textContent=label;
   }
   const max=capacity(), hp=Math.max(0,p.hp), pips=instruments['life-pips'];
+  const sortie=phase==='play' && m.sortie;
+  if(!sortie || !boss)delete instruments.encounter.dataset.cuts;
   const waiting=waveReserve.length;
   instruments['wave-reserve'].hidden=waiting===0;
   if(waiting)hudText('wave-reserve','待援 '+waiting);
@@ -348,7 +353,7 @@ function updateBattleHud() {
     }));
   }
   const atBase=doorway?.kind==='base';
-  hudText('crystals',atBase?'残响 '+meta.echoes:'晶币 '+crystals);
+  hudText('crystals',sortie?(sortie.plate?'护盾 ×'+sortie.plate:'充能 '+sortie.charge+'/'+plateHits(sector)):atBase?'残响 '+meta.echoes:'晶币 '+crystals);
   const showBase=atBase && phase==='hub' && !dailyMode;
   facilityToggle.hidden=!showBase || facilityToggle.getAttribute('aria-expanded')==='true';
   for(const facility of Object.keys(baseFacilities)){
@@ -379,6 +384,12 @@ function updateBattleHud() {
   hudText('frequency',(voyageArrow==='标准'?'':voyageArrow+' · ')+'频能 '+energyText+(resonanceUntil>t?' · 三连共鸣':'')+touchCue);
   pixelLabel('cast-tip',cue);
   if(training){updateTrainingHud();return;}
+  if(m.sortie && boss){
+    const stages=stageCuts[sector].length+1;
+    instruments.encounter.dataset.phases=String(stages);
+    instruments.encounter.dataset.cuts=stageCuts[sector].map(v=>Math.round(v*100)).join('-');
+    updateTargetMeter(bossTitle(n)+' '+m.sortie.stage+'/'+stages,Math.max(0,boss.hp),boss.maxHp,true,bossTitle(n)+'体力');return;
+  }
   if(rotationRoom(n) && encounter?.type==='boss'){
     const phases=rotationRoom(n).notes.length,stage=boss?.phase??(phase==='end'?phases:1);
     instruments.encounter.dataset.phases=String(phases);
@@ -394,7 +405,7 @@ function updateBattleHud() {
   const chargingFurnace=n===18 && es.find(e=>e.type===7 && e.hp>0 && e.charge);
   // The two timed furnaces announce a live cast here. The escort keeps its own chip.
   const lead=chargingFurnace || es.find(e=>e.hp>0 && (e.boss || e.elite)) || es.find(e=>e.hp>0 && e.type>=6 && e.type<=8) ||
-    es.find(e=>e.hp>0 && e.spawn<=t && (e.type===beaconType || e.type===hiveType || e.type===catcherType || e.type===jammerType || e.type===tetherType || e.type===reflectorType || e.type===mirrorMachineType));
+    es.find(e=>e.hp>0 && e.spawn<=t && (e.type===beaconType || e.type===hiveType || e.type===catcherType || e.type===jammerType || e.type===tetherType || e.type===reflectorType || e.type===mirrorMachineType || regionalUnit(e.type)));
   let label=lead?(lead.elite?affixTitle(lead.elite,lead.extraAffix)+labels[lead.type]:labels[lead.type]):'波次 '+wave+'/'+battleWaveCount(n,encounter?.formation,currentNode());
   if(lead?.elite==='静默'){
     const state=chainFieldState(lead);
@@ -403,6 +414,10 @@ function updateBattleHud() {
   }
   if(n===18 && lead?.type===7 && !lead.elite)label=(lead.x<8?'左炉':'右炉')+(lead.charge?' · '+lead.action:'装配台');
   if(lead?.type===mirrorMachineType && lead.replay)label+=t<lead.replay.start?' · 即将重放':' · 重放中';
+  if(sortie){
+    const progress=wave+'/'+sortieWaves(n,encounter.formation,currentNode());
+    label=lead?progress+' '+label:progress+' '+sortie.mission;
+  }
   const value=lead?Math.max(0,lead.hp):es.reduce((count,e)=>count+Number(e.hp>0 && !e.relayPost),waiting);
   const total=lead?lead.maxHp:es.reduce((count,e)=>count+Number(!e.relayPost),waiting);
   instruments.encounter.dataset.phases=lead?.boss?'2':'';

@@ -2,7 +2,7 @@
 function runBossRotationRegressions(){
   let checks=0;
   const check=(ok,label)=>{if(!ok)throw Error(label);checks++;};
-  function boardBoss(room,arrow='标准',modules=[],sample,rules=currentBossRules){
+  function boardBoss(room,arrow='标准',modules=[],sample,rules=24){
     const s=Math.floor((room-firstRotationRoom)/2);
     let runSeed=sample??0;
     while(drawBossRoster(runSeed)[s]!==room)runSeed++;

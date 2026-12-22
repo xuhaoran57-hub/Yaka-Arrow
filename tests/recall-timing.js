@@ -6,7 +6,8 @@ function boardTimingTrial(runSeed,door,modules,rules=currentBossRules,region=0,a
   newRun(runSeed,undefined,0,true,rules);
   voyageArrow=arrow;
   if(refit)rewardHistory.refit=refit;
-  completedRoutes=Array.from({length:region},(_,i)=>chartRoutes(voyageChart(i))[0]);
+  completedRoutes=voyageOrder(rules).slice(0,voyageOrder(rules).indexOf(region)).map(i=>chartRoutes(voyageChart(i))[0]);
+  if(rules>=25)rewardHistory.evolutions=['armor','tempo','cut'].slice(0,Math.max(0,completedRoutes.length-1));
   sector=region;chart=voyageChart(region);
   const id=door??chart.boss,trail=chartRoutes(chart).find(path=>path.includes(id));
   if(!trail)throw Error('种子 '+runSeed+' 缺少对照舱门');
@@ -43,7 +44,7 @@ function compareBeaconColumn(){
   let oldHits=0,newHits=0,benefited=0;
   for(const runSeed of [0,147926525,2802362286,2175734977,2084311110,3872769170]){
     const door=generateChart(runSeed,2,2,2,1).nodes.find(q=>q.type==='battle' && q.formation===0 && !threatFor(q,runSeed,2,1));
-    for(const rules of [3,currentBossRules]){
+    for(const rules of [3,24]){
       let passive;
       for(const early of [false,true]){
         boardTimingTrial(runSeed,door.id,mixedTimingBuild,rules,2);
@@ -68,7 +69,7 @@ function compareBeaconColumn(){
           newHits+=Number(stats.hit.multi>0);
           if(m.hurt<passive.hurt || t<passive.time-.1)benefited++;
         }
-        rows.push([runSeed,rules===3?'.4':'当前',early?'双圈时收':'等悬停',t.toFixed(2),m.hurt,stats.hit.multi].join(' / '));
+        rows.push([runSeed,rules===3?'.4':'规则24',early?'双圈时收':'等悬停',t.toFixed(2),m.hurt,stats.hit.multi].join(' / '));
       }
     }
   }
@@ -86,7 +87,7 @@ function runTimingComparisons(){
   let actualSweeps=0;
   for(const [runSeed,door] of doors){
     for(const strategy of strategies){
-      board(runSeed,door,[0]);
+      board(runSeed,door,[0],24);
       if(pendingOuterOpening()!==crossfireWave)throw Error('对照门应进入交叉火力 '+runSeed);
       const windows=m.recallWindows=newRecallWindows(activeRoomTitle(),encounter.layer);
       const goalX=mirror?2.45:13.55;
@@ -110,7 +111,7 @@ function runTimingComparisons(){
 
   rows.push('','撞轨哨车 · 种子 3975435671 · 只在悬停时松手',
     '规则 / 构筑 / 再发延迟 / 首锁 / 首冲 / 首冲收尾 / 半血 / 换相 / 击破（秒） / 撞墩');
-  for(const [rules,build,delay] of [[0,[0,25],0],[2,[0],0],[2,[0,25],0],[2,[0,25],.35],[currentBossRules,[0,25],0]]){
+  for(const [rules,build,delay] of [[0,[0,25],0],[2,[0],0],[2,[0,25],0],[2,[0,25],.35],[24,[0,25],0]]){
     board(3975435671,null,build,rules);
     if(boss.type!==ramBoss)throw Error('固定种子应遇见撞轨哨车');
     const first=boss.rig;
@@ -135,7 +136,7 @@ function runTimingComparisons(){
     if(!won || dashAt===undefined || phaseAt===undefined)throw Error('哨车对照未完成首冲、换相或击破');
     if(rules && (stopAt===undefined || phaseAt<stopAt))throw Error('换相截断了首冲');
     const times=[lockAt,dashAt,stopAt,halfAt,phaseAt,t].map(value=>value?.toFixed(3)??'—');
-    rows.push([rules===0?'原规则':rules===2?'2026-12-11.3':'当前',build.length===1?'跃频':'跃频＋超频',(delay*1000)+' ms',...times,m.bossMoves??0].join(' / '));
+    rows.push([rules===0?'原规则':rules===2?'2026-12-11.3':'规则24',build.length===1?'跃频':'跃频＋超频',(delay*1000)+' ms',...times,m.bossMoves??0].join(' / '));
   }
   const reportBuild=strongTimingBuild;
   rows.push('','引潮星仪 · 原金线与 2026-12-11.3 金线 · 35 ms 同路线 · 秒数 / 受击 / 反潮');
@@ -161,7 +162,7 @@ function runTimingComparisons(){
   rows.push('','普通舱侧翼 · 原规则与提前一名守卫出场 · 首批增援秒数 / 清场秒数 / 受击');
   for(const [runSeed,region,door] of [[2027808452,1,8],[1401181143,1,10],[0,2,15],[1013904226,2,10]]){
     const results=[];
-    for(const rules of [1,currentBossRules]){
+    for(const rules of [1,24]){
       board(runSeed,door,reportBuild,rules,region);
       let arrival=null;
       const won=replay((clock,step)=>{

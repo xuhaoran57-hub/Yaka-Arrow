@@ -19,13 +19,14 @@ function runTourChecks(){
 function runBetaChecks(){
   let checks=0;
   const check=(ok,label)=>{if(!ok)throw Error(label);checks++;};
-  const start=(key=0,rules=currentBossRules)=>{newRun(key,undefined,0,true,rules);passDoor(hallDoors[0]);};
+  const start=(key=0,rules=24)=>{newRun(key,undefined,0,true,rules);passDoor(hallDoors[0]);};
   const reload=()=>check(writeVoyage() && restoreVoyage(readVoyage()),'航次读档');
   const byName=name=>[...instruments.panel.querySelectorAll('button')].find(b=>b.textContent.startsWith(name));
   const sample=()=>randomTrialSample().runs.find(r=>r.id===voyageId);
   function visit(s,id){
     completedRoutes=Array.from({length:s},(_,i)=>chartRoutes(voyageChart(i))[0]);
-    sector=s;chart=voyageChart(s);route=chartRoutes(chart).find(row=>row.includes(id)).slice(0,chart.nodes[id].layer-1);
+    sector=s;chart=voyageChart(s);
+    const path=chartRoutes(chart).find(row=>row.includes(id));route=path.slice(0,path.indexOf(id));
     nodeId=route.at(-1);n=currentNode().room??-1;encounter=null;openExits();passDoor(findDoor(id));
   }
   start(1);
@@ -222,11 +223,11 @@ function runBetaChecks(){
   const misses=Array.from({length:2},()=>({bossRulesVersion:9,stats:{fights:2}}));
   check(rareDue(misses) && !rareDue([{bossRulesVersion:9,stats:{fights:2,rareSeen:true}},...misses]),'连续两趟未遇门才保底');
   for(let level=0;level<=silenceRules.length;level++){
-    check([0,1].some(key=>outerSpecial(key,level,rareStops)),'保底回退航图可达 '+level);
+    check([0,1].some(key=>outerSpecial(key,level,rareStops,24)),'保底回退航图可达 '+level);
   }
   for(const [key,id,ok] of [[1,'flawless',false],[0,'express',true]]){
     guidedSeed=key;start(key);crystals=10;setHealth(5);
-    const deal=fieldDeals[id],special=outerSpecial(key,0,[deal.room]);
+    const deal=fieldDeals[id],special=outerSpecial(key,0,[deal.room],24);
     check(voyageStats.guided && onRarePath(chart.nodes[chart.threeWay]),'保底入口 '+id);
     visit(0,special.node.id);
     check(voyageStats.rareSeen && archiveFacts.has('event/'+deal.room+'/entered'),'遇见并进入 '+id);

@@ -90,8 +90,14 @@ function validSeries(row,time){
   return ['fast','clean','best','longest'].every(k=>Number.isSafeInteger(row?.[k]) && row[k]>=0) &&
     row.fast<=row.best && row.clean<=row.longest && Number.isFinite(row.last) && row.last>=0 && row.last<=time;
 }
-// Five silhouettes remain distinct with the colour channel removed.
+// Different silhouettes remain distinct with the colour channel removed.
 const eliteCrests={
+  蜂拥:['#61ffce','10101','10101','01010','01010','00100'],
+  分裂:['#ff9172','00100','00100','01010','10001','11011'],
+  修复:['#75f4a2','00100','00100','11111','00100','00100'],
+  供能:['#71c7ff','01110','11011','10001','11011','01110'],
+  相位:['#cf9aff','11100','10100','11111','00101','00111'],
+  回声:['#ff90ea','01000','10100','00101','00101','00010'],
   加固:['#ffce7b','11111','10101','10101','01110','00100'],
   迅捷:['#8ff6da','10100','01010','00101','01010','10100'],
   召集:['#fba9d7','10101','11111','00100','01110','10101'],

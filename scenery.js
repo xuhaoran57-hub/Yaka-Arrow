@@ -1,6 +1,6 @@
 // Decorations stay inside the outer rails. No combat data or random draws
 // are used here, so frozen frames and replays retain the same silhouettes.
-const sectorInks=['#93ddff','#ffd28e','#a3ffe6','#eac0ff'];
+const sectorInks=['#93ddff','#ffd28e','#a3ffe6','#eac0ff','#75ffc4'];
 // Draw these two small strips once per sector. The silhouettes occupy at most
 // 0.4 cells of the upper and lower rails, below every hazard and actor.
 const railStrips=new Map();
@@ -9,7 +9,7 @@ function sectorRail(zone,front){
   if(railStrips.has(key))return railStrips.get(key);
   const sheet=document.createElement('canvas');sheet.width=320;sheet.height=8;
   const g=sheet.getContext('2d'),edge=sectorInks[zone];
-  const metal=['#496887','#875668','#427280','#594276'][zone];
+  const metal=['#496887','#875668','#427280','#594276','#367271'][zone];
   const shade=front?'#18172e':'#3d3857';
   const rect=(x,y,w,h,color)=>{g.fillStyle=color;g.fillRect(x,y,w,h);};
   for(let x=0;x<320;x+=40){

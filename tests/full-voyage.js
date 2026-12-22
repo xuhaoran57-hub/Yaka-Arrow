@@ -2,6 +2,7 @@
 function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossRules,refitPolicy='free',prepFirst=false){
   const trail=[],rank=[17,15,26,27,12,24,22,5,3,6,0,33,39,51,47,38,35,41,45,37,14,16];
   const shops=[],preps=[];
+  const viaGuard=!doorPolicy && new URLSearchParams(location.search).has('guard');
   let stop;
   function checkPrep(ok,message){
     if(!ok)throw Error('整备 · '+message+' · 种子 '+runSeed+' / '+doorPolicy+' / '+refitPolicy+' / '+(prepFirst?'加购优先':'原策略'));
@@ -117,7 +118,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
   function fight(){
     const side=x=>mirror?16-x:x;
     let nextStop=0;
-    for(let step=0;step<240*120 && phase==='play';step++){
+    for(let step=0;step<240*(rules>=25?480:120) && phase==='play';step++){
       let x=side(Math.floor(step/650)%2?3.3:12.7),y=8.1;
       const state=volleyState();
       let release=state==='held' || state==='wait' || (state==='out' && (a.hops??0)>=3);
@@ -163,6 +164,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
   for(let turn=0;turn<200 && !revealed;turn++){
     if(phase==='hub'){
       const priority={launch:10,warp:10,repair:health<capacity()?12:5,shop:crystals>=5?11:4,prep:9,event:6,battle:5,elite:3,challenge:4,boss:8,noise:4};
+      if(viaGuard && sector===finaleSector)priority.elite=14;
       if(doorPolicy==='shop')priority.shop=14;
       if(doorPolicy==='elite'){priority.elite=14;priority.shop=5;}
       const doorScore=door=>{
@@ -176,7 +178,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
       hallDoors.slice().sort((a,b)=>doorScore(b)-doorScore(a))[0].button.click();
       for(let i=0;i<1200 && phase==='hub';i++)tickHall(simulationStep);
       if(doorway)throw Error('无法穿门');
-      trail.push(sectorPlans[sector].name+' L'+currentNode().layer+' · '+nodeTitle(currentNode()));
+      trail.push(planFor(sector).name+' L'+currentNode().layer+' · '+nodeTitle(currentNode()));
       if(sector===2 && coreCrystals===null)coreCrystals=crystals;
     }else if(phase==='play')fight();
     else if(phase==='end' && pendingReward){
@@ -208,13 +210,14 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
       installed,skipped,refitSpent,preps,bonus:voyageStats.closeBonus,close:voyageStats.closeReturns,
       sinceShop:last?crystals-(last.entry-last.spent):null};
   }
-  if(!entry?.won || trail.length!==25 || resumes<4)throw Error('未完成全航次 · '+trail.at(-1));
+  const order=voyageOrder(rules);
+  if(!entry?.won || trail.length!==((rules>=25?34:25)+Number(viaGuard)) || resumes<4)throw Error('未完成全航次 · '+trail.at(-1)+' · '+[trail.length,resumes,entry?.won,health,m.hurt,m.fatalHit,Math.round(t),boss?.hp,phase,validVoyageStats(voyageStats),saveIssue].join('/'));
   if(entry.silenceLevel!==difficulty || (difficulty>=10 && !archiveFacts.has('ending')))throw Error('战报难度或结局有误');
   if(!entry.logs.some(log=>log.startsWith(names[galleryRoom]) && /主动拽出 [1-9]/.test(log)))throw Error('镜轨回廊缺少主动拽箭的清舱记录');
   if(entry.stats?.partial || !entry.stats?.longest || !entry.stats.fights || !['S','A','B'].includes(entry.grade))throw Error('完整航次缺少连锁统计或评级');
   if(trialDraft){
     const doors=trialDraft.doors;
-    if(doors.length!==trail.length || doors.filter(d=>d.chosen==='warp').length!==3 ||
+    if(doors.length!==trail.length || doors.filter(d=>d.chosen==='warp').length!==order.length-1 ||
        doors.some(d=>d.chosen===null || !d.after) || trialDraft.doorsPartial)throw Error('选门记录缺少已通过的舱室或跃迁');
     if(doors.reduce((sum,d)=>sum+d.after.echoes-d.echoes,0)!==entry.earned)throw Error('逐舱残响和整趟结算不符');
     if(!entry.trialText.includes(trialDoorText()))throw Error('归档缺少实际选门与结算结果');
@@ -225,28 +228,38 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
       if(!sample?.won || sample.build!==trialBuild || sample.doorsPartial || sample.doors.length!==doors.length ||
         sample.doors.some((d,i)=>d.options[d.chosen]?.kind!==nodeKinds[doors[i].options.find(o=>o.key===doors[i].chosen).kind].label) ||
         sample.doors.reduce((sum,d)=>sum+d.after.echoes,0)!==entry.earned)throw Error('试玩 JSON 的实选门与整趟结算不符');
+      if(rules>=25 && (!(sample.activeSeconds>0) || sample.evolutions?.length!==3 || new Set(sample.evolutions).size!==3 ||
+        sample.doors.some(d=>d.battle && !validSortieReport(d.battle.sortie)) ||
+        !sample.doors.some(d=>d.sector==='中继站' && d.battle?.phase===3) || sample.doors.at(-1).battle?.phase!==4))
+        throw Error('长航程的前台用时、进化或阶段采集不完整');
+      if(rules>=24){
+        const fork=sample.doors.find(d=>d.options.some(o=>o.special==='终局守卫'));
+        if(!fork || (fork.options[fork.chosen].special==='终局守卫')!==viaGuard ||
+           viaGuard && (!fork.battle?.won || fork.after.echoes!==15 || fork.after.gained.length))
+          throw Error('守卫门及收益记录不符');
+      }
       const leaders=sample.doors.filter(d=>d.options[d.chosen].kind==='首领');
-      if(leaders.length!==4 || leaders.some((d,i)=>d.room!==bossTitle(bossRoster[i])) ||
+      if(leaders.length!==order.length || leaders.some((d,i)=>d.room!==bossTitle(bossRoster[order[i]]??relayBossRoom)) ||
         sample.doors.some((d,i)=>!d.room || d.entryCrystals!==doors[i].crystals ||
           (d.options[d.chosen].kind==='首领'?JSON.stringify(d.bossBuild)!==JSON.stringify(doors[i].build.map(id=>moduleCatalog[id].name)):d.bossBuild!==undefined) ||
           (d.options[d.chosen].kind==='商店' && typeof d.shopAffordable!=='boolean')))
         throw Error('试玩 JSON 缺少实际舱室、首领进场构筑或选门余额');
       if(sample.doors.some((d,i)=>d.battle && (!validRecallWindows(d.recallWindows) ||
-        d.recallWindows.sector!==sectorPlans[doors[i].sector+Number(doors[i].chosen==='warp')].name))){
+        d.recallWindows.sector!==planFor(doors[i].chosen==='warp'?nextSector(doors[i].sector):doors[i].sector).name))){
         throw Error('逐舱收箭机会或跃迁后的实际战斗星区不符');
       }
     }
   }
   showMainMenu();document.getElementById('menu-journal').click();
-  if(document.querySelectorAll('#journal-map svg').length!==4)throw Error('结算战报缺少星区航图');
+  if(document.querySelectorAll('#journal-map svg').length!==order.length)throw Error('结算战报缺少星区航图');
   const totals=voyageStatsText(entry.stats,entry.grade);
   if(archiveEnabled){
     const table=readMeta().bestRuns;
     if(rules>=10){
       const ledger=readMeta().career;
-      if(entry.stats.bossResults?.length!==4 || !entry.bossRoster.every(room=>ledger.byBoss[room]?.wins===1) ||
+      if(entry.stats.bossResults?.length!==order.length || !entry.bossRoster.every(room=>ledger.byBoss[room]?.wins===1) ||
         ledger.byArrow[entry.arrow]?.best!==entry.elapsed || ledger.longest!==entry.stats.longest)
-        throw Error('整航四区首领、最快通关或最长连跳与战报不一致');
+        throw Error('整航各区首领、最快通关或最长连跳与战报不一致');
       if(!entry.stats.kills || ledger.kills!==entry.stats.kills || ledger.precise!==(entry.stats.precise??0))
         throw Error('整航击破或精准收箭统计丢失');
       const clear={...entry,stats:{...entry.stats,finals:{trace:{count:1,damage:3},rhythm:{count:1,damage:0}}}};
@@ -263,7 +276,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
       throw Error('最佳记录的对照、迁移或战报滚动保留失败');
   }
   if(!document.getElementById('journal-summary').textContent.includes(totals))throw Error('结算统计与主菜单回看不同');
-  return ['25 舱全部通关 · 种子 3'+(difficulty?' · 静默 '+difficulty:'')+' · 中途读档 '+resumes+' 次 · 战斗 '+entry.elapsed+' 秒 · 航迹 4 张',totals,...trail].join('\n');
+  return [trail.length+' 舱全部通关 · 种子 3'+(difficulty?' · 静默 '+difficulty:'')+' · 中途读档 '+resumes+' 次 · 战斗 '+entry.elapsed+' 秒 · 航迹 '+order.length+' 张',totals,...trail].join('\n');
 }
 
 function runShopComparison(){

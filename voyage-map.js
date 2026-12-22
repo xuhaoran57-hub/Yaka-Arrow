@@ -43,6 +43,20 @@ const sectorPlans=[{
   weights:[['battle',40],['elite',18],['event',15],['shop',10],['repair',9],['challenge',8]],
   openingRoom:19,openingBand:1,battleRooms:[21,22,19],eliteRooms:[23],bossRoom:20,bossName:'镜面执政官'
 },{name:'终局',width:1,bossRoom:9,bossName:'静默核心'}];
+// Rule 25. Sector IDs are stable save keys. Trails use visit order.
+const relaySector=4,relayRoom=36,relayBossRoom=42;
+const shortRoute=[0,1,2,3],longRoute=[0,1,relaySector,2,3];
+const voyageOrder=rules=>rules>=25?longRoute:shortRoute;
+function nextSector(area=sector){
+  const order=voyageOrder(bossRulesVersion);
+  return order[order.indexOf(area)+1];
+}
+const relayPlan={
+  name:'中继站',randomLayers:5,width:4,doubleChance:.64,minChoices:3,eliteFrom:2,
+  weights:[['battle',49],['elite',14],['event',12],['shop',9],['repair',8],['challenge',8]],
+  openingRoom:36,openingBand:2,battleRooms:[37,38,39,40,41],eliteRooms:[38,40,41],bossRoom:42,bossName:'环流调度官'
+};
+const planFor=zone=>zone===relaySector?relayPlan:sectorPlans[zone];
 const originalAffixes=['加固','迅捷','召集'];
 const eliteAffixes=[...originalAffixes,'共鸣','静默'];
 // Stored encounter IDs also appear in old runs and exported samples.
@@ -73,11 +87,11 @@ const eliteTactics={
   静默:'精英周围 1.5 格内停止续跳，仍能发箭和收箭。'
 };
 function eliteAdvice(id,rules){
-  return (eliteTactics[id]??'')+(id==='静默' && rules>=20?'每 5 秒暂停 1.4 秒，虚线闭合前可续跳。':'');
+  return (eliteTactics[id]??regionalAffixTips[id]??'')+(id==='静默' && rules>=20?'每 5 秒暂停 1.4 秒，虚线闭合前可续跳。':'');
 }
 // The door and the fight select from the same ordered list without consuming voyage RNG.
 function formationEliteIndex(types,key,area,node,affix,rules){
-  const all=types.map((_,i)=>i);
+  const all=types.map((_,i)=>i).filter(i=>types[i]!==reflectorType);
   const valid=affix==='迅捷'?all.filter(i=>[0,1,3,4].includes(types[i])):all;
   const pool=valid.length?valid:all;
   const roll=chartRandom(key^0xcab7d103,area,node);
@@ -92,18 +106,21 @@ function elitePreview(node,key,area,rules){
   if(!node.affix)return '';
   const cleared=completedRoutes.reduce((sum,trail)=>sum+trail.length,node.layer-1);
   const slots=planWave(node.room,0,cleared,roomMirrored(key,node.room),false,node.formation).opening;
-  const i=node.formation===undefined?slots.findIndex(s=>s[3]==='elite'):
+  const i=area===relaySector?2:node.formation===undefined?slots.findIndex(s=>s[3]==='elite'):
     formationEliteIndex(slots.map(s=>s[0]),key,area,node.id,node.affix,rules);
   return i<0?'':affixTitle(node.affix,node.overload)+labels[slots[i][0]];
 }
 function threatAdvice(id){
+  if(id==='限时' && bossRulesVersion>=25)return fightLimit(false)+' 秒内清场可升档，超时按普通舱结算。';
   return id==='静默场' && bossRulesVersion>=20 && silenceLevel<16?
     '中央 3 格断链，每 5 秒暂停 1.4 秒。虚线闭合前可续跳。':doorThreats[id].hint;
 }
 const eventStories=['失真回波','求救信号','沉默的乘客','截获航标'];
 const challengeRules=['限时','无伤'];
-const challengeTime=45;
-const threatTime=60;
+const challengeTime=45,threatTime=60;
+function fightLimit(challenge=true){
+  return bossRulesVersion>=25?(challenge?90:100):(challenge?challengeTime:threatTime);
+}
 const doorThreats={
   '增援加倍':{icon:'＋',hint:'每波后援成对进场。'},
   '精英随行':{icon:'◆',hint:'首波多一名加固的精英铁卫。'},
@@ -142,14 +159,18 @@ function shuffledBy(rand,items){
   return items;
 }
 function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence=0,roster=null,rules=0){
-  const map=baseChart(seed,sector,dockLayout,coreLayout,silence);
-  if(roster && version){map.rotationRoom=roster[sector];map.nodes[map.boss].room=roster[sector];}
+  const long=version && rules>=25;
+  const map=baseChart(seed,sector,dockLayout,coreLayout,silence,long);
+  if(long)map.offset=longRoute.indexOf(sector)*8;
+  if(roster && version && sector!==relaySector){map.rotationRoom=roster[sector];map.nodes[map.boss].room=roster[sector];}
+  if(version && sector===finaleSector && rules>=24)optionalFinale(map);
   if(!version || sector===finaleSector || (sector===1 && dockLayout===1) || (sector===2 && coreLayout===1))return map;
   if(silence>=10){
     const candidates=map.nodes.filter(node=>node.layer>1 && node.layer<map.steps-1);
     const shuffled=shuffledBy(chartRandom(seed^0xabd3147,sector,0),candidates);
     for(const node of shuffled.slice(0,2))node.scrambled=true;
   }
+  if(sector===relaySector)return dressRelayChart(map,seed);
   const authored=new Set();
   for(const node of map.nodes){
     const roll=chartRandom(seed^0x713ac40b,sector,node.id);
@@ -173,6 +194,7 @@ function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence
   if(rules>=8 && map.threeWay==null)addThreeWayFork(map,seed^0xb0719);
   if(rules>=11 && sector===0 && !silence)addOpeningBattle(map,seed);
   if(rules>=21 && sector===2)offerOverload(map,seed);
+  if(rules>=24)regionalChart(map,seed,silence);
   return map;
 }
 // Append only after every seeded fork. Old node IDs and all existing paths stay intact.
@@ -246,17 +268,31 @@ function expandJunctions(map){
     }
   }
 }
-function baseChart(seed,sector,dockLayout,coreLayout,silence){
-  const plan=silence>=14?{...sectorPlans[sector],singleElite:true}:sectorPlans[sector];
+function baseChart(seed,sector,dockLayout,coreLayout,silence,long=false){
+  const plan={...planFor(sector)};
+  if(long && sector===0)plan.randomLayers=5;
+  if(silence>=14)plan.singleElite=true;
   if(sector===finaleSector)return finaleChart();
   if(sector===2 && coreLayout===1)return coreTrialChart(sector);
   const berths=plan.fixedBerths?shipyardBerths(seed,sector):null;
   if(berths && dockLayout===1)return legacyDock(berths,sector);
   for(let attempt=0;attempt<200;attempt++){
     const chart=buildChart(plan,chartRandom(seed,sector,attempt),sector,berths);
+    if(chart && long)chart.offset=longRoute.indexOf(sector)*8;
     if(chart && !chartProblems(chart).length){chart.attempt=attempt;return chart}
   }
-  const fallback=exampleChart(sector,seed);fallback.attempt=-1;return fallback;
+  const fallback=exampleChart(sector,seed);
+  if(long && sector===0){
+    const prep=fallback.nodes[fallback.prep],parents=prep.parents;
+    prep.parents=[];
+    for(const parent of parents){
+      const from=fallback.nodes[parent],id=fallback.nodes.length;
+      from.exits=[id];prep.parents.push(id);
+      fallback.nodes.push({id,layer:6,col:from.col,parents:[parent],type:'battle',room:8,band:1,exits:[prep.id]});
+    }
+    prep.layer++;fallback.nodes[fallback.boss].layer++;fallback.steps++;
+  }
+  fallback.attempt=-1;return fallback;
 }
 function shipyardBerths(seed,sector){
   const rand=chartRandom(seed,sector,0),eliteId=rand()<.5?1:2;
@@ -274,14 +310,14 @@ function legacyDock(berths,sector){
   return {sector,nodes,start:0,prep:null,boss:3,steps:3};
 }
 function coreTrialChart(sector){
-  const plan=sectorPlans[sector];
+  const plan=planFor(sector);
   return {sector,start:0,prep:null,boss:1,steps:2,nodes:[
     {id:0,layer:1,col:1,type:'battle',room:plan.openingRoom,band:1,parents:[],exits:[1]},
     {id:1,layer:2,col:1,type:'boss',room:plan.bossRoom,parents:[0],exits:[]}
   ]};
 }
 function warpFrom(map,node){
-  return node?.type==='boss' && map.sector+1<sectorPlans.length && (map.sector===0 || map.prep!==null);
+  return node?.type==='boss' && map.sector!==finaleSector && (map.sector===0 || map.prep!==null);
 }
 function finaleChart(){
   return {sector:finaleSector,start:0,prep:0,boss:1,steps:2,nodes:[
@@ -289,7 +325,13 @@ function finaleChart(){
     {id:1,layer:2,col:0,type:'boss',room:sectorPlans[finaleSector].bossRoom,parents:[0],exits:[]}
   ]};
 }
-function chartProgress(map,node){
+function chartProgress(map,node,trail=route){
+  if(map.guardian!==undefined){
+    const extra=trail.includes(map.guardian);
+    const base=(map.offset??23)+2;
+    return {step:node?.type==='boss'?base+Number(extra):node?.id===map.guardian?base:base-1,total:base+Number(extra)};
+  }
+  if(map.offset!==undefined)return {step:map.offset+(node?.layer??0),total:34};
   const offset=map.sector===finaleSector?23:0;
   return {step:offset+(node?.layer??0),total:offset+map.steps};
 }
@@ -421,10 +463,18 @@ function chartRoutes(chart){
   return routes;
 }
 function chartProblems(chart){
-  const plan=sectorPlans[chart.sector],nodes=chart.nodes,byId=id=>nodes[id],problems=[];
+  const plan=chart.sector===0 && chart.offset===0?{...sectorPlans[0],randomLayers:5}:planFor(chart.sector),nodes=chart.nodes,byId=id=>nodes[id],problems=[];
   const start=byId(chart.start),bossRoom=chart.rotationRoom??plan.bossRoom;
   if(chart.sector===finaleSector){
     const last=byId(chart.boss);
+    if(chart.guardian!==undefined){
+      const guard=byId(chart.guardian);
+      return nodes.length===3 && chart.steps===3 && chart.prep===chart.start && start?.type==='prep' && start.layer===1 &&
+        !start.parents.length && start.exits.join()===last?.id+','+guard?.id && guard?.type==='elite' &&
+        guard.room===sentinelRoom && guard.layer===2 && guard.parents.join()===String(start.id) &&
+        guard.exits.join()===String(last?.id) && last?.type==='boss' && last.layer===3 && last.room===bossRoom &&
+        last.parents.join()===start.id+','+guard.id && !last.exits.length?[]:['终局分岔无效'];
+    }
     return nodes.length===2 && chart.steps===2 && chart.prep===chart.start && start?.type==='prep' && start.layer===1 &&
       !start.parents.length && start.exits.length===1 && start.exits[0]===last?.id && last?.type==='boss' &&
       last.layer===2 && last.room===bossRoom && last.parents.length===1 && last.parents[0]===start.id && !last.exits.length?[]:['终局航线无效'];
@@ -491,11 +541,11 @@ function chartProblems(chart){
 }
 // The sector 1 example from the design document; also the fallback if generation fails.
 function exampleChart(sector=0,seed=0){
-  const plan=sectorPlans[sector];
+  const plan=planFor(sector);
   if(sector===finaleSector)return finaleChart();
-  if(sector===2){
+  if(sector===2 || sector===relaySector){
     // The eight-layer fallback shares the dock's tested door topology.
-    const map=exampleChart(1,seed),rooms={13:19,14:21,15:23,16:20,17:21,18:22};
+    const map=exampleChart(1,seed),rooms=sector===relaySector?{13:36,14:37,15:38,16:42,17:40,18:41}:{13:19,14:21,15:23,16:20,17:21,18:22};
     map.sector=sector;
     for(const node of map.nodes){
       if(node.room!==undefined)node.room=rooms[node.room];
@@ -529,7 +579,7 @@ function exampleChart(sector=0,seed=0){
 function nodeTitle(node){
   if(node.resupply)return '补给前哨';
   if(node.title)return node.title;
-  if(node.formation!==undefined)return sectorFormations[node.room-templateRoomStart][node.formation].name;
+  if(node.formation!==undefined)return formationAt(node.room,node.formation).name;
   switch(node.type){
     case 'event':return '信号异常';
     case 'shop':return '流动商人';
@@ -541,10 +591,11 @@ function nodeTitle(node){
 function roomTitle(room,node){
   if(node?.resupply)return nodeTitle(node);
   const fight=node?.type==='event'?node.event:node;
-  if(fight?.formation!==undefined && fight.room===room)return sectorFormations[room-templateRoomStart][fight.formation].name;
+  if(fight?.formation!==undefined && fight.room===room)return formationAt(room,fight.formation).name;
   return room>=0?names[room]:node?nodeTitle(node):'中转舱';
 }
 function doorDetails(node){
+  if(node.room===sentinelRoom)return '可选 · 残响 +15 · 回复 1';
   if(node.title==='藏宝舱')return '3 晶币 / 回复 2 体力';
   if(node.title==='失真交易')return '付 2 体力换失真模块';
   if(node.title==='隐藏航线')return '隐藏商人 · 免费探路';
@@ -555,12 +606,13 @@ function doorDetails(node){
     case 'event':return '结果未知';
     case 'shop':return '用晶币购买';
     case 'repair':return '回复或强化';
-    case 'challenge':return (node.rule==='限时'?'限时挑战 '+challengeTime+' 秒':'无伤通过')+(rewardHistory.version===1?' · 传说优先':' · 稀有奖励');
+    case 'challenge':return (node.rule==='限时'?'限时挑战 '+fightLimit()+' 秒':'无伤通过')+(rewardHistory.version===1?' · 传说优先':' · 稀有奖励');
     case 'prep':return '首领前最后一站';
   }
   return '';
 }
 function doorHint(node){
+  if(node.room===sentinelRoom)return regionalAdvice(node,finaleSector);
   if(node.title==='藏宝舱')return '可取 3 晶币或回复 2 体力，只能取一样。';
   if(node.title==='失真交易')return '可放弃交易。消耗 2 体力，取得一件同时带有效果与代价的模块。';
   if(node.title==='隐藏航线')return '会见隐藏商人，离店时免费显示门后出口，不扣航标。';
@@ -578,7 +630,7 @@ function doorHint(node){
     case 'event':return '信号来源不明，可能是机会，也可能是伏击。';
     case 'shop':return '可以用晶币购买模块或回复体力。';
     case 'repair':return '回复 3 体力，或强化一个基础属性。';
-    case 'challenge':return node.rule==='限时'?challengeTime+' 秒内清场才有奖励。':'不受伤清场才有奖励。';
+    case 'challenge':return node.rule==='限时'?fightLimit()+' 秒内清场才有奖励。':'不受伤清场才有奖励。';
     case 'prep':return '首领战前的整备：回复、重调或强化。';
   }
   return '';

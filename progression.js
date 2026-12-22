@@ -33,6 +33,7 @@ const achievements={
   summit:['静默尽头','在静默 20 级击破终局首领。',100],
   sweep:['一线双穿','普通战斗舱中，在连跳途中松手，回程伤到两名不同的敌人。',20]
 };
+const relayStory=['轮值表','中继站的控制台仍在给空无一人的船坞送电。最后一班调度员把自己的名字留在断开的线路上。'];
 const sectorStories=[
   ['第一声回哨','外环的灯从近到远亮了七盏。最后一扇气闸送回一声短哨。领航员认得它，那是值夜人交班的暗号。'],
   ['空泊位','船坞的吊臂还守着一处空泊位。旧班表上，最后一班撤离船已经离港，送它走的人却一直没有签退。'],
@@ -47,6 +48,7 @@ const arrowStories={
   静默:['熄灯巡线','最后一次巡线时，通讯已经中断。她凭掌心里箭杆的震动找到回家的门，那条直线她一直记得。']
 };
 // Stable achievement keys use the room ID rather than the randomized roster slot.
+achievements.boss42=['中继站勋章','击破环流调度官。',25];
 const medalRooms=sectorPlans.flatMap(({bossRoom},s)=>[bossRoom,firstRotationRoom+2*s,firstRotationRoom+2*s+1]);
 for(const [i,room] of medalRooms.entries()){
   const s=Math.floor(i/3);
@@ -67,7 +69,8 @@ const phaseNotes=[
   ['守卫会呼援、冲刺和横扫，可用截频打断呼援。','半血后短暂护盾清除弹幕，打断可制造两秒破绽。'],
   ['先借装配蜂接近母舰。装配蓄力可以打断。','半血展开护盾，装配节奏加快，扇射扩为七发。'],
   ['绕到镜墙背面，沿发光背核方向命中。','半血移动镜墙。等墙到位，再为回程留出转角。'],
-  ['两座中继器守着本体。打断金色重炮可争取空当。','核心换位，三格内的断链场会切断续跳。','全场断链。借充能柱把箭导回核心。']
+  ['两座中继器守着本体。打断金色重炮可争取空当。','核心换位，三格内的断链场会切断续跳。','全场断链。借充能柱把箭导回核心。'],
+  ['沿轨道避开锁线，先拆青色电容。','击破供电电容可以切断红色电弧。','轨道炮提速，离开牵引圈后再收箭。']
 ];
 const enemyNotes=[
   '靠近后会追击。密集的蜂群可以接成长链。','缓步逼近，适合借它续跳到后排。','先瞄准再点射，金色蓄力可以打断。',
@@ -81,7 +84,7 @@ const enemyNotes=[
 const silenceRules=[
   '精英体力增加 20%。','敌方弹速增加 10%。','每波增派一架侦察蜂。','商店模块涨价 1 晶币，保留第二层特价。',
   '维修与改装回复量由 3 降到 2。','侦察蜂、铁卫和盾甲机追击加快 10%。','击破首领的回复量由 2 降到 1。','首领每第四次蓄力改用可打断的五发回声齐射。',
-  '受击保护由 0.85 秒缩至 0.70 秒。','三大星区各有两处门牌受干扰，进门后才揭晓。','商店修理包回复量由 2 降到 1。','悬停满 2 秒自动召回。',
+  '受击保护由 0.85 秒缩至 0.70 秒。','终局前每区各有两处门牌受干扰，进门后才揭晓。','商店修理包回复量由 2 降到 1。','悬停满 2 秒自动召回。',
   '敌方弹速加成提高到 20%。','单门也可能通往精英舱。','商店进货由 2 晶币涨到 3。','普通战斗舱中央出现半径 3 格的断链场。',
   '完美接箭窗口由 150 毫秒缩至 120 毫秒。','整备回复量由体力上限的 30% 降到 20%。','精英体力加成提高到 40%。','出航基础体力降到 4，镜舱加固仍生效。'
 ];
@@ -143,9 +146,9 @@ function markMastery(arrow,room){
   return earned?arrow+'箭 · '+earned:'';
 }
 function validRival(value){
-  if(!value || !medalRooms.includes(value.room))return false;
-  const notes=rotationRoom(value.room)?.notes??phaseNotes[sectorPlans.findIndex(s=>s.bossRoom===value.room)];
-  return Number.isInteger(value.phase) && value.phase>=1 && value.phase<=notes.length;
+  if(!value || !careerRooms.includes(value.room))return false;
+  const zone=value.room===relayBossRoom?relaySector:Math.floor(medalRooms.indexOf(value.room)/3);
+  return Number.isInteger(value.phase) && value.phase>=1 && value.phase<=stageCuts[zone].length+1;
 }
 function rivalAt(room){
   return archiveEnabled && !training && !sparring && bossRulesVersion>=7 && meta.rival?.room===room &&
@@ -171,7 +174,7 @@ function recordBossClear(){
   const award=markMastery(voyageArrow,n);
   if(award)medals.push(award);
   if(discover('sector/'+sector)){
-    titles.push(sectorStories[sector][0]);
+    titles.push((sector===relaySector?relayStory:sectorStories[sector])[0]);
     const tuning=Object.keys(advancedTunings).find(id=>advancedTunings[id].sector===sector);
     if(tuning && expandedGrowth())medals.push('调音台开放「'+moduleCatalog[tuning].name+'」');
   }
@@ -229,19 +232,20 @@ function passengerFragment(){
   }
   return first;
 }
-function recoverArchive(arrow,modules,cleared,lines=[],level=0,roster=null){
+function recoverArchive(arrow,modules,cleared,lines=[],level=0,roster=null,rules=0){
   if(!archiveEnabled)return;
   if(arrow)discover('arrow/'+arrow);
   for(const id of modules)discover('module/'+id);
-  for(let s=0;s<cleared;s++)discover('sector/'+s);
+  const passed=voyageOrder(rules).slice(0,cleared);
+  for(const s of passed)discover('sector/'+s);
   if(arrow && cleared){
     discover('memory/'+arrow);discover('achievement/pilot'+arrow);
-    for(let s=0;s<cleared;s++){
-      const room=roster?.[s]??sectorPlans[s].bossRoom;
+    for(const s of passed){
+      const room=roster?.[s]??planFor(s).bossRoom;
       discover('achievement/boss'+room);markMastery(arrow,room);
     }
   }
-  if(cleared===sectorStories.length){
+  if(passed.includes(finaleSector)){
     recordCoreClear(level);if(arrow)discover('core-arrow/'+arrow);
   }
   for(const line of lines){

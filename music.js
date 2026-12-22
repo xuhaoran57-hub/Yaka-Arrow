@@ -1,7 +1,7 @@
 // Load only the selected cue. A classic script works from the unzipped file:// build too.
 const gameMusic=(()=>{
   const base=new URL('art/music/',document.currentScript.src);
-  const zones=['outer','dock','inner','final'];
+  const zones=['outer','dock','inner','final','inner'];
   const titles={menu:'星港微光',outer:'回声入轨',dock:'双炉脉冲',inner:'镜轨潮汐',final:'静默临界',boss:'越过红线',victory:'归航信号',loss:'余音未尽'};
   const ending=id=>id==='victory' || id==='loss';
   const rate=32000;

@@ -1,11 +1,11 @@
 const $=s=>document.querySelector(s),ctx=playCanvas.getContext('2d');
-const names=['登舰舱','气闸廊','天线井','警戒中枢','双轨货道','引力机房','失压栈桥','蜂群船坞','能源汇流舱','静默核心','装甲哨站','突袭机库','巡逻枢纽','蜂群卸载桥','护航装配线','重装泊位','母舰锚地','折线货栈','双炉装配间','镜轨回廊','镜面议厅','裂巢孵化舱','断链阵列','封锁枢纽','外环编队舱','船坞编队舱','内核编队舱',...rotationBosses.map(spec=>spec.name)];
+const names=['登舰舱','气闸廊','天线井','警戒中枢','双轨货道','引力机房','失压栈桥','蜂群船坞','能源汇流舱','静默核心','装甲哨站','突袭机库','巡逻枢纽','蜂群卸载桥','护航装配线','重装泊位','母舰锚地','折线货栈','双炉装配间','镜轨回廊','镜面议厅','裂巢孵化舱','断链阵列','封锁枢纽','外环编队舱','船坞编队舱','内核编队舱',...rotationBosses.map(spec=>spec.name),'终局守卫',...relayRooms];
 // Escort bees in these rooms hold their post for a moment before they start chasing.
 const holdRooms=new Set([3,7,9,10,11,12,13,14,15,17,18]);
 const hints=['先击破近处的侦察蜂，再收箭换攻远端炮台。','金环标出离你最近的首击目标。','让哨箭借蜂跃向后排，侧翼追兵靠拢时收箭穿回。','裂刃守卫先呼叫增援；侧移可让箭从后排穿回本体。','从中央缺口切换两条运输轨。','金环蓄力可被截频；引力碟会吸拢附近敌人。','远端射手与近侧蜂群之间隔着断层。','船坞后的侦察蜂成对出现；打断金环装配能阻止下一批。','连续三波，优先处理逼近的射手。','本体前置，双中继在后。半血换位召援；重炮蓄力可打断。','精英盾甲机正面减伤；绕到侧后，让回程从背后穿过它。','精英突袭机冲刺更频繁；侧移躲开冲刺再收箭。','精英铁卫压在中央；先借护卫蜂连锁，再收箭打本体。'];
-const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8,10,4,5,6,6,...rotationBosses.map(spec=>spec.hp),1];
+const hpTable=[2,6,6,4,8,4,24,32,60,6,carrierHealth,regentHealth,6,8,10,4,5,6,6,...rotationBosses.map(spec=>spec.hp),1,...regionalUnits.map(row=>row[1]),...relayUnits.map(row=>row[1])];
 const sectorRoomHints=['借卸货线上的工蜂跳到后排炮台。','先拆装配台侧后的护卫，再沿装配线收箭。','把回程拉过盾卫正面，再切入装配台。','借甲板边沿的装配蜂跃上母舰。','借铁卫靠近干扰器，拆掉它再跳到远炮。','观察两座炉的金环，优先打断先启动的一座。','从墙端换侧，给镜后的炮位留一条回程。','让箭停在执政官背后，回切发光的背核。','先击碎前排蜂巢，用新生蜂接向后排。','站在断链圈外续跳，或直接击破信标。','从蜂巢一翼切入，用回程穿过断链圈。'];
-const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','断链信标','抓箭者','干扰器','系链双子','反射盾卫','镜像机',...rotationBosses.map(spec=>spec.name),'首领部件'];
+const labels=['侦察蜂','巡逻铁卫','脉冲炮台','突袭机','盾甲机','引力碟','裂刃守卫','蜂群装配台','静默核心','中继器','蜂群母舰','镜面执政官','分裂蜂巢','断链信标','抓箭者','干扰器','系链双子','反射盾卫','镜像机',...rotationBosses.map(spec=>spec.name),'首领部件',...regionalUnits.map(row=>row[0]),...relayUnits.map(row=>row[0])];
 let n=0,owned=[],keys=new Set(),phase,p,a,twinArrow=null,es,shots,t,m,logs=[],prev=0,inv,fast,fx,endEffectTime;
 const controlHolds=new Map();
 const simulationStep = 1 / 240;
@@ -47,7 +47,7 @@ function spawn(type,x,y,delay=.8,atSource=false){
  if(!atSource)({x,y}=safeArrival(x,y));
  const maxHp=innerHealth(type,Math.max(1,Math.round(hpTable[type]*(encounter?.hpScale??1))));
  let e={type,x,y,hp:maxHp,maxHp,spawn:t+delay,next:t+delay+1.5,charge:false,knot:0,immune:0,angle:0,turn:0,adds:0};
- if(encounter?.type==='boss' && (type===6 || type===carrierType || type===regentType || (sector===finaleSector && type===8))){
+ if(encounter?.type==='boss' && (type===dispatcher || type===6 || type===carrierType || type===regentType || (sector===finaleSector && type===8))){
   e.boss=true;e.phase=1;e.hp=e.maxHp=type===8?finalCoreHealth:type===6?60:hpTable[type];
  }
  es.push(e);if(type===8||e.boss)boss=e;return e
@@ -81,10 +81,11 @@ function makeElite(enemy){
  if(hasAffix(enemy,'加固'))enemy.ward=1;
  if(hasAffix(enemy,'召集'))enemy.summonAt=enemy.spawn+(flankCaller(enemy)?1.5:roomVersion?8:4);
 }
-function canSummon(e){return roomVersion || e.adds<6;}
+function canSummon(e){return m.sortie?es.filter(o=>o.type===0 && o.hp>0).length<5:roomVersion || e.adds<6;}
 function sendWave() {
  const berth=encounter.type==='battle' && encounter.layer===2 && isEscortBerth(sector,n,currentNode());
- const formation=planWave(n,wave,encounter.density,mirror,berth,encounter.formation,openingWaveFor(n,encounter,silenceLevel));
+ const group=m.sortie?sortieGroup(seed,sector,currentNode(),n,encounter.formation,wave+1):undefined;
+ const formation=planWave(n,wave,encounter.density,mirror,berth,encounter.formation,openingWaveFor(n,encounter,silenceLevel),group);
  wave++;
  waveReserve=coreReserve(bossRulesVersion,sector,n,encounter,wave,formation.reserve);
  if(encounter.threat==='增援加倍'){
@@ -102,6 +103,9 @@ function sendWave() {
   makeElite(arrivals[index]);
  }
  if(wave===1 && encounter.threat==='精英随行')spawnRoomEnemy([1,3,2.4,'elite']);
+ if(m.sortie && sector===relaySector && wave===1 && encounter.type==='elite')makeElite(arrivals[2]);
+ if(bossRulesVersion>=24)prepareRegionalWave(arrivals);
+ if(m.sortie)deploySortie(arrivals);
  prepareInnerWave(arrivals);
 }
 function pendingOuterOpening(){
@@ -134,6 +138,7 @@ function deployWaveReserve(){
   else bee.flanking=true;
   return bee;
  });
+ if(m.sortie)arrivals.forEach(scaleWaveEnemy);
  if(m.core)for(const e of arrivals){
   e.sideWing=true;
   if(n===lockdownRoom && e.type===3)e.next=e.spawn+.5;
@@ -185,6 +190,7 @@ function startEncounter(room,spec){
  }
  if(bossRulesVersion>=22)m.tactics=newTactics();
  prepareInnerBattle();
+ if(bossRulesVersion>=25 && !training && !sparring && currentNode())startSortie();
  if(measureBattleDetails() && sweepBonusEnabled()){
   m.closeReturns=0;
   m.closeBonus={hits:0,damage:0,kills:0};
@@ -217,6 +223,15 @@ function startEncounter(room,spec){
  draw();writeVoyage();
 }
 function encounterHint(){
+ if(m.sortie)return missionTip(m.sortie.mission,sector)+(sector===relaySector?'亮轨顺箭头推移。':'')+roomAdvice();
+ return roomAdvice();
+}
+function roomAdvice(){
+ if(bossRulesVersion>=24){
+  const advice=regionalAdvice({room:n,formation:encounter?.formation},sector);
+  const affix=regionalAffixTips[encounter?.affix];
+  if(advice || affix)return (affix??'')+(advice??'')+(deckPlan?.hint??'');
+ }
  if(m.core && m.core.plan!=='常规'){
   const cue=overloadHint(m.core.affix,m.core.extra) || innerCue(n,m.core.plan);
   if(usingTouchInput())return cue;
@@ -249,7 +264,7 @@ function roomTactics(){
   if(opening===oldBeaconColumn)tactic='正面的信标会截断连跳。先拆信标，或从远离炮位的一侧绕进后排。';
   if(opening===beaconColumnWave)tactic='沿炮台一侧出箭。铁卫和炮台同时亮圈时松手，回程能穿过两者。';
   if(opening===dockCrossGuns)tactic='两侧炮位依次锁线。横移避开第一发，可借前排切到第二门炮。';
-  const rule=encounter.rule==='限时'?challengeTime+' 秒内清场':encounter.rule==='无伤'?'无伤清场':threatLabel(encounter.threat);
+  const rule=encounter.rule==='限时'?fightLimit()+' 秒内清场':encounter.rule==='无伤'?'无伤清场':threatLabel(encounter.threat);
   return tactic+hint+eliteAdvice(encounter.affix,bossRulesVersion)+(rule?'　'+rule:'')+fieldHint;
  }
  if(sector===finaleSector)return bossRulesVersion>=3?'击毁中继或换位后的护航蜂，下一轮扫射中央会留出缺口。末段用回程穿过充能柱打穿核心。':roomVersion?'借后方中继回切核心，第三阶段让回程穿过充能柱。':'';
@@ -259,7 +274,7 @@ function roomTactics(){
  let hint=n===galleryRoom && es.some(e=>e.type===catcherType && e.hp>0)
   ?'抓箭者会扣箭 1.5 秒。合钳时松手可立即拽出'+(has(18)?'。':'，造成 4 点基础伤害。'):hints[n]??(roomVersion?sectorRoomHints[n-13]:'')??'';
  if(encounter.type==='boss' && n===3)return hint+'首领半血后进入第二阶段；打断后有 2 秒破绽。';
- if(encounter.type==='challenge')hint+='挑战：'+(encounter.rule==='限时'?challengeTime+' 秒内清场。':'不受伤清场。');
+ if(encounter.type==='challenge')hint+='挑战：'+(encounter.rule==='限时'?fightLimit()+' 秒内清场。':'不受伤清场。');
  else if(encounter.threat)hint=threatLabel(encounter.threat)+' · '+threatAdvice(encounter.threat);
  if(n===freightRoom && es.some(e=>e.type===jammerType && e.hp>0))hint+=' 干扰器周围 3 格内起跳，续跳距离减 2 格。击破它，当次续跳就恢复。';
  if(n===galleryRoom)hint+=' 次波的镜像机会沿刚才的回程反击，看到粉紫虚线就换位。';
@@ -283,7 +298,7 @@ function grant(i){
  const pairs=combosWith(i,owned),node=currentNode();
  if(pairs.length && node && !has(i)){
   announceLinks(pairs,i);
-  for(const [rare,legend] of pairs)logs.push(sectorPlans[sector].name+' L'+node.layer+' · 构筑成形 · '+moduleCatalog[rare].name+'＋'+moduleCatalog[legend].name);
+  for(const [rare,legend] of pairs)logs.push(planFor(sector).name+' L'+node.layer+' · 构筑成形 · '+moduleCatalog[rare].name+'＋'+moduleCatalog[legend].name);
   $('#records').textContent=logs.join('\n');
  }
  if(!pairs.length && node && !has(i) && moduleCatalog[i].quality==='legendary')announceLinks([],i);
@@ -355,7 +370,7 @@ function finish(){
  if(m.finals)report+=' · '+finaleReport(m.finals);
  if(m.fireLocks?.total)report+=' · 定点锁定 '+m.fireLocks.total+' 次 · 反击扣血 '+m.fireLocks.damage;
  if(m.core)report+=' · '+(m.core.extra?'超载 · ':'')+m.core.plan+' · 出招 '+m.core.fired+' 次 · 援军出招 '+m.core.sideFired+' 次 · 解除连线 '+m.core.broken+' 次';
- if(encounter.threat)report+=' · '+threatLabel(encounter.threat)+(encounter.threat==='限时' && t>threatTime+1e-8?'（超时）':'');
+ if(encounter.threat)report+=' · '+threatLabel(encounter.threat)+(encounter.threat==='限时' && t>fightLimit(false)+1e-8?'（超时）':'');
  if(has(moduleEffects.momentum))report+=' · 借势跨距 '+(m.momentumLinks??0);
  if(has(moduleEffects.swap))report+=' · 换位 '+(m.swaps??0);
  if(twinArrow)report+=' · 分头首发 '+(m.dividedCasts??0)+'/'+(m.twinCasts??0);
@@ -364,7 +379,8 @@ function finish(){
  if(n===regentRoom)report+=' · 背核去程 '+(m.coreShots??0)+' · 背核回程 '+(m.coreReturns??0);
  if(rotationRoom(n))report+=' · '+rotationRoom(n).metric+' '+(m.bossMoves??0)+' 次';
  if(m.grabs)report+=' · 扣箭 '+m.grabs+' 次 · 主动拽出 '+(m.pullouts??0)+' 次';
- if(isFinalCore(boss))report+=' · 阶段 '+boss.phase+'/3 · 充能柱 '+(m.pillarCrossings??0)+' 次';
+ if(m.sortie)report+=' · '+m.sortie.mission+' · 护盾抵挡 '+m.sortie.blocks+' 次';
+ if(isFinalCore(boss))report+=' · 阶段 '+(m.sortie?.stage??boss.phase)+(m.sortie?'/4':'/3')+' · 充能柱 '+(m.pillarCrossings??0)+' 次';
  if(has(moduleEffects.rest))report+=' · 休止符打断兑现 '+(m.restBreaks??0)+' 枚 / 自然到期 '+(m.restExpired??0)+' 枚';
  if(m.starBursts)report+=' · 群星归线（1 / 2 / 3 / 4 标）各 '+m.starBursts.join(' / ')+' 次';
  if(m.firstUse && Object.values(moduleEffects).some(has)){
@@ -378,7 +394,7 @@ function finish(){
  if(sparring){finishPractice(won);return;}
  if(tourMode && !won){tourResult('战败，未获得奖励');return;}
  if(comparisonMode){finishComparison(won);return;}
- if(!won){recordTrialBattle(false,null);bossPhase=boss?.boss?boss.phase:0;endVoyage(false);return;}
+ if(!won){recordTrialBattle(false,null);bossPhase=boss?.boss?(m.sortie?.stage??boss.phase):0;endVoyage(false);return;}
  recordDutyClear();
  pendingReward=encounterReward();
  if(cleanSweep && pendingReward.kind==='module')pendingReward.note=pendingReward.note.replace('舱室已清','一箭清舱');
@@ -443,6 +459,7 @@ function launch(){
    }
   }
  }
+ if(bossRulesVersion>=24)regionalLaunch();
  if(boss && bossRulesVersion>=17)updateFireLock(boss,true);
  sound.play('launch');
 }
@@ -458,7 +475,7 @@ function catchArrow(arrow=a){
    // One echo per volley. On the same tick the secondary arrow lands last.
    const other=arrow===a?twinArrow:a;
    const path=arrow.mirrorTrace?.length>1?arrow.mirrorTrace:other?.mirrorTrace;
-   const machine=boss?.type===scribeBoss?boss:es.find(e=>e.type===mirrorMachineType && e.hp>0);
+   const machine=boss?.type===scribeBoss?boss:es.find(e=>echoCarrier(e) && e.hp>0);
    if(machine && path?.length>1)machine.nextPath=path;
    delete a.mirrorTrace;if(twinArrow)delete twinArrow.mirrorTrace;
  }
@@ -479,6 +496,7 @@ function pressCast(){
  if(inCatchWindow()){
   a.resonant=true;catchStreak++;
   registerPerfectCatch();
+  if(m.sortie)chargePlate();
   const third=catchStreak===3;
   if(third){catchStreak=0;resonanceUntil=t+3;}
   if(bossRulesVersion>=13)rhythmBeat(third);
@@ -538,7 +556,7 @@ function jumpReach(powered,from=a,bonus=0){
  const leap=powered && bossRulesVersion>=11 && !boss && has(0)?1:0;
  if(bossRulesVersion>=18 && from.hops===7 && activeRefit('fork'))bonus+=3;
  const reach=(powered&&has(1)?8:arrowProfile().jumpRadius+leap)+(has(18)?2:0)+(resonanceUntil>t?1:0)+bonus;
- const jammed=n===freightRoom && es.some(e=>activeJammer(e) && dist(from,e)<=jammerRadius);
+ const jammed=(n===freightRoom || bossRulesVersion>=24) && es.some(e=>activeJammer(e) && dist(from,e)<=jammerRadius);
  return Math.max(0,reach-(jammed?jammerPenalty:0));
 }
 function outboundPowered(arrow=a){
@@ -644,9 +662,10 @@ function recall(manual=true,only=null){
   delete arrow.waitSince;
   delete arrow.chasing;
   arrow.deliberate=manual && !!(holder||arrow.goal||next(arrow)||((arrow.silentEnd || arrow.plateEnd || arrow.deflectTo) && arrow.state==='out'));
+  if(bossRulesVersion>=24 && firstRecall && arrow===flights[0] && arrow.deliberate)ventAbsorber();
   delete arrow.plateEnd;
   delete arrow.deflectTo;delete arrow.momentum;arrow.state='back';arrow.bend=null;arrow.quick=has(8)&&fast>t;arrow.hit=new Set();
-  if((n===galleryRoom && es.some(e=>e.type===mirrorMachineType && e.hp>0)) || boss?.type===scribeBoss)arrow.mirrorTrace=[{x:arrow.x,y:arrow.y}];
+  if(((n===galleryRoom || bossRulesVersion>=24) && es.some(e=>echoCarrier(e) && e.hp>0)) || boss?.type===scribeBoss)arrow.mirrorTrace=[{x:arrow.x,y:arrow.y}];
   if(manual && has(moduleEffects.ballast)){arrow.ballast=true;recordModuleUse(moduleEffects.ballast);}
   arrow.returnRadius=recallRadius();
   arrow.block=new Set(live().filter(enemy=>dist(enemy.type===regentType?regentCore(enemy):enemy,arrow)<arrow.returnRadius));
@@ -727,7 +746,7 @@ function hitReturningEnemies(fromX, fromY, arrow=a) {
  if(arrow.mirrorTrace)appendMirrorPoint(arrow.mirrorTrace,arrow);
  const longLine=has(18);
  const cutReady=has(moduleEffects.returnCut) && !a.returnCutUsed;
- if(longLine && !cutReady && n!==reflectorRoom && !rotationRoom(n))return;
+ if(longLine && !cutReady && n!==reflectorRoom && !rotationRoom(n) && !es.some(reflectsArrow))return;
  const from={x:fromX,y:fromY},radius = arrow.returnRadius;
  const contacts = [];
  for (const enemy of live()) {
@@ -767,6 +786,7 @@ function hitReturningEnemies(fromX, fromY, arrow=a) {
    if(enemy.hp<before){
     if(arrow.deliberate){
      recordReturnStrike(before,enemy.hp,second);
+     if(m.sortie)chargePlate();
      if(m.effectiveRecalls!==undefined)recordTrialReturn(second);
     }
     if(sweeping && !a.sweepFirst)a.sweepFirst=enemy;
@@ -809,7 +829,7 @@ function playLegend(id,enemy,detail=''){
   rewardHistory.activated.push(id);
   const node=currentNode();
   if(node){
-   logs.push(sectorPlans[sector].name+' L'+node.layer+' · 首次触发 '+moduleCatalog[id].name+' · 本舱 '+t.toFixed(2)+' 秒'+detail);
+   logs.push(planFor(sector).name+' L'+node.layer+' · 首次触发 '+moduleCatalog[id].name+' · 本舱 '+t.toFixed(2)+' 秒'+detail);
    $('#records').textContent=logs.join('\n');
   }
   sound.play('legend');
@@ -840,19 +860,20 @@ function pullEnemy(enemy,target,distance){
  slideAlongWall(enemy,to.x-enemy.x,to.y-enemy.y,wall);
 }
 function clearNearbyShots(origin,radius,limit,hostileOnly=false){
- const machine=n===galleryRoom && es.find(e=>e.hp>0 && e.replay && t>e.replay.start);
+ const machine=(n===galleryRoom || bossRulesVersion>=24) && es.find(e=>e.hp>0 && e.replay && echoCarrier(e) && t>e.replay.start);
  const projectiles=machine?[...shots,machine.replay]:shots;
  let cleared=projectiles.filter(shot=>(!hostileOnly || !shot.reflected) && dist(origin,shot)<=radius);
  if(limit!==undefined)cleared=cleared.sort((l,r)=>dist(origin,l)-dist(origin,r)).slice(0,limit);
  if(!cleared.length)return cleared;
  shots=shots.filter(shot=>!cleared.includes(shot));
- if(machine && cleared.includes(machine.replay)){delete machine.replay;machine.next=t+1.2;}
+ if(machine && cleared.includes(machine.replay))finishMirrorReplay(machine);
  return cleared;
 }
 function interruptCharge(enemy,fromMark,fromReturn=false,arrow=a){
  const perfect=perfectReturnCut(enemy,arrow,fromReturn || fromMark);
  enemy.cutWind=chargeProgress(enemy,t);
  innerCut(enemy);
+ if(enemy.region?.cast)stopRegionalCast(enemy,true);
  if(fromMark)recordModuleUse(moduleEffects.markCut);
  if(has(moduleEffects.cutJump))recordModuleUse(moduleEffects.cutJump);
  enemy.charge=false;enemy.immune=t+3;fast=t+1;m.breaks++;
@@ -1100,7 +1121,7 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
  if(reflectsArrow(enemy) && kind!=='return')return;
  if(roomVersion && hasAffix(enemy,'加固') && enemy.ward){breakWard(enemy);return;}
  const bossTarget=enemy.boss || enemy.type===8;
- const scale=enemy.tunedUntil>t?(bossTarget?3:1.5):1;
+ const scale=(enemy.tunedUntil>t?(bossTarget?3:1.5):1)*(m.sortie?sortieScale(enemy,kind,arrow):1);
  // Price just the added points against the same pre-hit hull and shield. Never
  // apply a second hit, consume an opening twice or add the credit to total HP loss.
  const close=kind==='return';
@@ -1109,10 +1130,16 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
  if(meter){
   base=(amount-bonus)*scale;
   if(enemy.boss)base=damageThroughHull(enemy,base,kind,arrow,true);
-  base=Math.max(0,base-(enemy.resonanceShield??0));
+  base=Math.max(0,base-(enemy.resonanceShield??0)-(enemy.supply?.hp??0));
  }
- let adjusted=amount*scale;
+ // The flat close-return point keeps its original 1 / 1.5 contribution, independent of phase multipliers.
+ let adjusted=m.sortie && close && bonus?(amount-bonus)*scale+bonus*Math.min(scale,enemy.tunedUntil>t?1.5:1):amount*scale;
  if(enemy.boss)adjusted=damageThroughHull(enemy,adjusted,kind,arrow);
+ if(enemy.supply){
+  const blocked=Math.min(adjusted,enemy.supply.hp);
+  enemy.supply.hp=roundDamage(enemy.supply.hp-blocked);adjusted-=blocked;
+  if(!enemy.supply.hp){delete enemy.supply;shieldBreak(enemy);}
+ }
  if(enemy.resonanceShield>0){
   const absorbed=Math.min(enemy.resonanceShield,adjusted);
   enemy.resonanceShield=roundDamage(enemy.resonanceShield-absorbed);adjusted-=absorbed;
@@ -1141,8 +1168,11 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
  if(m.impact)m.impact.total=roundDamage(m.impact.total+enemy.hp-Math.max(0,remaining));
  if(m.damage5!==undefined && t<=5)m.damage5=roundDamage(m.damage5+Math.min(Math.max(0,enemy.hp),dealt));
  enemy.hp=remaining;
+ if(bossRulesVersion>=24 && dealt>0)regionalDamage(enemy);
+ if(m.sortie && dealt>0)sortieHit(enemy);
  enemy.flashUntil=t+2/60;
  if(threshold && enemy.hp<=threshold && !ramChargeCommitted(enemy,t,bossRulesVersion))enterBossPhase(enemy);
+ if(m.sortie && enemy.boss && enemy.hp>0 && dealt>0)advanceBossStage();
  if(enemy.hp<=0){
   enemy.defeatedAt=t;
   breakCoreLink(enemy);
@@ -1205,6 +1235,10 @@ function damage(e,d,x,y,kind='hit',arrow=null,bonus=0){
  const joined=merge && other.returnDamaged?.has(e) && !arrow.returnDamaged?.has(e);
  const before=e.hp;
  arrowImpact(e,kind,arrow??a);
+ if(m.sortie && rewardHistory.fusion){
+   if(rewardHistory.fusion==='boost' && (kind==='boost' || kind==='hit' && arrow?.first))d+=3;
+   if(rewardHistory.fusion==='flux' && kind==='return' && arrow?.deliberate)d+=3;
+ }
  const hit=Math.max(1,d);
  loseEnemyHealth(e,hit+(paired?1:0)+(joined?3:0),kind,arrow??a,bonus?hit-Math.max(1,d-bonus):0);
  if(other && e.hp<before){
@@ -1330,6 +1364,7 @@ function hit(impactFrom=a,arrow=a){
 function hurt(attacker,attack='接触',sourceType=attacker?.type,salvo=false){
  if(training || t<inv)return;
  if(attack==='接触' && attacker && [0,1,4].includes(attacker.type))attacker.contactAt=t;
+ if(m.sortie && !(attack==='定点反击' && attacker?.fireLock?.at) && blockSortieHit())return;
  m.hurt++;voyageStats.hurt++;sectorClean=false;
  breakDefeatRun();
  const loss=has(19)?2:1;
@@ -1338,14 +1373,17 @@ function hurt(attacker,attack='接触',sourceType=attacker?.type,salvo=false){
   m.core.salvo.damage+=Math.min(loss,p.hp);
   m.core.salvo.fatal=p.hp<=loss;
  }
- sound.play('hurt');p.hp-=loss;p.hurtAt=t;inv=t+(silenceLevel>=9?.7:.85);
+ sound.play('hurt');p.hp-=loss;p.hurtAt=t;
+ if(m.sortie && m.hurt===1 && rewardHistory.evolutions?.includes('armor'))reinforcePlate();
+ inv=t+(silenceLevel>=9?.7:.85);
  if(p.hp<=0){
    m.fatalType=sourceType===rigPartType?boss?.type:sourceType;
    const source=labels[m.fatalType];
    m.fatalHit=source?source+' · '+attack:attack;
    m.dodgeTip=({接触:'横移与追兵拉开距离。',机身碰撞:'退到首领红圈外，沿侧面移动再发箭。',冲刺:'方向锁定后，横移离开冲刺路线。',冲锋:'哨车锁线后横移，让它撞向缓冲墩。',
       横扫:'首领蓄力时先退出近身范围。',合钳:'在钳臂闭合前移出钳口。',落钳:'黄圈变红后移出落点，留意下一钳。',配重落点:'锁定后离开落点，或提前回切吊扣。',重弹:'炮线变实后横移，引带缆蜂挡炮。',
-     定点反击:'原地连发三次会被锁定，移出预警圈再连发。',回程重放:'看到紫色预告线时横移出线。',车组撞击:'先离开机车和供电车的轨道。'})[attack]??'横向移动，离开弹道。';
+     锁定轰击:'红圈锁定后横移，反击结束时收箭。',定点反击:'原地连发三次会被锁定，移出预警圈再连发。',回程重放:'看到紫色预告线时横移出线。',车组撞击:'先离开机车和供电车的轨道。'})[attack]??'横向移动，离开弹道。';
+   if(bossRulesVersion>=24 && regionalUnit(sourceType))m.dodgeTip=regionalUnit(sourceType)[2];
    if(m.tactics && attack==='接触'){
      if(sourceType===6)m.dodgeTip='冲刺停下后机身仍会撞伤你。绕开落点红圈，再用回程追击。';
      if(n===reflectorRoom && sourceType===4)m.dodgeTip='先退到盾甲机红圈外，绕到橙色背弧再收箭。';
@@ -1456,7 +1494,9 @@ function enemyStep(e,dt){
  if(e.type===rigPartType)return;
  if(rotationActor(e)){stepRotationBoss(e,dt);return;}
  if(t<e.spawn+(e.crossfireLane!==undefined?1.25:.5))return;
+ if(m.sortie && guardGate(e,dt))return;
  if(e.type===mirrorMachineType){stepMirrorMachine(e,dt);return;}
+ if((e.region || e.guide) && stepRegional(e,dt))return;
  if(e.boss && e.phase===1 && e.hp<=e.maxHp/2)enterBossPhase(e);
  if(e.shieldUntil>t)return;
  if(bossRulesVersion>=11 && e.boss && e.type===6 && e.dash && t>=e.dash){
@@ -1481,7 +1521,8 @@ function enemyStep(e,dt){
  if(e.type===9 || e.bay || e.type===hiveType || e.type===beaconType || e.type===catcherType || e.type===jammerType || e.type===tetherType || e.type===reflectorType)return;
  if(e.type===0&&holdRooms.has(n)&&t<e.spawn+2.2)return;
  const rushing=escortRush(e);
- const haste=hasAffix(e,'迅捷')?1.4:rushing && e.type!==2?1.3:1;
+ const swarm=e.type===0 && bossRulesVersion>=24 && es.some(o=>o.hp>0 && o.elite==='蜂拥' && t>=o.spawn && t<o.spawn+4);
+ const haste=hasAffix(e,'迅捷')?1.4:swarm?1.35:rushing && e.type!==2?1.3:1;
  const rooted=e.tunedUntil>t && !e.boss && e.type!==8;
  if(e.flanking || e.crossfireLane!==undefined){
   const exit=e.flanking?outerFlankExit(mirror):crossfireExit(e.crossfireLane,mirror);
@@ -1493,7 +1534,7 @@ function enemyStep(e,dt){
  }
  else if(e.snared>t)return;
  else if(e.type===0||e.type===1||e.type===4){
-  const chase=silenceLevel>=6?1.1:1;
+  const chase=(silenceLevel>=6?1.1:1)*(sector===relaySector && e.type!==0 ? .88 : 1);
   if(!rooted){
    if(n===2&&e.type===1&&e.x>8&&wave===1&&t<3.8){if(t>1.2)move(e,{x:7,y:6.5},2*chase*dt)}
    else move(e,p,[1.45,1.15,0,0,.8][e.type]*haste*chase*dt);
@@ -1704,6 +1745,7 @@ function tick(dt){
   }
  }
  movePilot(dt,4*(1+.12*level(16)));
+ if(m.sortie && sector===relaySector)driftRelay(dt);
  if(training?.step===3)p.y=Math.max(5.5,p.y);
  if(roomTerrain.length){driftOnDeck(p,dt);constrainPilot(p);}
  if(m.rearReachedAt===null && behindRegent(boss,p))m.rearReachedAt=t;
@@ -1723,9 +1765,14 @@ const enemyWall=wall && mirrorWallAt(t,wallEnemyMargin);
   e.stride=((e.stride??0)+Math.hypot(e.x-footX,e.y-footY)/.92)%1;e.steppedAt=t;
  }
 }
+ if(bossRulesVersion>=24)stepRegionalHazards();
+ if(m.sortie && p.hp>0 && !(boss && boss.hp<=0))stepSortie();
  if(boss?.fireLock)updateFireLock(boss);
  let reflectedHits=0;
  shots=shots.filter(b=>{
+ if(b.prismTurn && dist(b,b.prismTurn)<=b.speed*dt+.001){
+  b.x=b.prismTurn.x;b.y=b.prismTurn.y;b.angle=b.prismTurn.angle;delete b.prismTurn;
+ }
  const speed=deckPlan?.zone===2 && !b.reflected && insideCover(b)?b.speed*.65:b.speed;
  const next={x:b.x+(Math.cos(b.angle)*speed+ventVelocity())*dt,y:b.y+Math.sin(b.angle)*speed*dt};
  if(wall && wallEntry(b,next,wall)!==null)return false;
@@ -1760,8 +1807,10 @@ if(m.residue && p.hp>0)tickResidue();
 if(m.finals?.trace?.echo && p.hp>0)tickTraceFinale();
 let remaining=es.filter(e=>e.hp>0 && !e.relayPost).length;
 if(p.hp<=0 || (boss && boss.hp<=0) || (sparring?.rush && rushFailure()))finish();
+else if(!remaining && bossRulesVersion>=24 && es.some(e=>e.region?.blast!==undefined))return;
+else if(m.sortie && sortieObjectiveDone())finish();
 else if(reserveReady(remaining))deployWaveReserve();
-else if(wave<battleWaveCount(n,encounter.formation,currentNode()) && remaining<=(n===1?1:0))sendWave();
+else if(wave<battleWaveCount(n,encounter.formation,currentNode()) && remaining<=(n===1 && !m.sortie?1:0))sendWave();
 else if(!remaining)finish()
 }
 function line(x,y,X,Y,color,w=.035){ctx.strokeStyle=color;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.stroke()}
@@ -1883,6 +1932,9 @@ function updateSceneMusic(){
 }
 function frame(now){
  const scene=phase,dt=advanceScene(now);
+ if(bossRulesVersion>=25 && !training && !sparring && !document.hidden && !revealed &&
+    (scene==='play' || scene==='hub' && doorway?.kind!=='base' || scene==='end' && pendingReward))
+   voyageStats.activeSeconds=(voyageStats.activeSeconds??0)+dt;
  updateSceneMusic();
  if(scene==='play' || scene==='hub'){
   draw();

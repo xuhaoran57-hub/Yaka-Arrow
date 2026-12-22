@@ -15,7 +15,7 @@ function client({hints=true,twins=false,type='battle',build,url,rules=10}={}){
   const e=vm.createContext({trialMode:'random',progressPrefix:'test.',document,window:{addEventListener:(name,fn)=>events[name]=fn},
     location:{protocol:'http:'},events,fetch,Blob,AbortController,setTimeout,clearTimeout,
     localStorage:{get length(){return db.size;},key:i=>[...db.keys()][i],getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v)},
-    newLocalId:()=>'12-34-56-78',voyageId:'first',seed:0,sector:0,finaleSector:3,sectorPlans:[{name:'外环'}],nodeId:1,
+    newLocalId:()=>'12-34-56-78',voyageId:'first',seed:0,sector:0,finaleSector:3,sectorPlans:[{name:'外环'}],planFor:()=>({name:'外环'}),voyageOrder:()=>[0,1,2,3],nodeId:1,
     chart:{start:1,steps:7},currentNode:()=>({layer:1}),nodeKinds:{battle:{label:'战斗'}},moduleRoots:[],
     voyageStats:{uses:{}},voyageForm:0,voyageArrow:twins?'双生':'标准',owned:[],rewardHistory:{},moduleEffects:{},
     bossRulesVersion:rules,phase:'play',training:null,sparring:null,twinArrow:null,keys:new Set([' ']),preferences:{hints},

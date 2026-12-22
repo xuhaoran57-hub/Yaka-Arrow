@@ -89,7 +89,7 @@ function beginPractice(room,arrow,focus='',rush=null){
   owned=rush?rushLoadout(zone,arrow):[3,5,6,12,15];
   sparring.focus=focus;
   if(!rush)recordDrill(sparring);
-  $('#records').textContent='';startVoyage();
+  $('#records').textContent='';startVoyage(undefined,0,true,24);
 }
 function enterPracticeRoom(){
   sector=sparring.zone;voyageArrow=sparring.arrow;

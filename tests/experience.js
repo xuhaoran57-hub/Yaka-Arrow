@@ -17,7 +17,7 @@ async function runControlLayoutChecks(){
     }));
     body.append(fragment);await Promise.all(sheets);
     Object.assign(body.dataset,{input:'touch',phase:'hub',scene:'hub'});
-    newRun(0);passDoor(hallDoors[0]);nodeId=chart.threeWay;openExits();
+    newRun(guidedFallback(0));passDoor(hallDoors[0]);nodeId=chart.threeWay;openExits();
     const stick=instruments.stick.cloneNode(true),doors=doorLayer.cloneNode(true);
     doc.querySelector('.console').append(stick);doc.querySelector('.arena').append(doors);
     const pause=doc.querySelector('#pause'),hint=doc.querySelector('#navigation-hint');
@@ -279,7 +279,7 @@ function runExperienceChecks(){
     choose('kind','phase');check($('#codex-filters').hidden,'离开模块时隐藏筛选');
     for(const [key,title,kind,hp] of [[0,'隐藏航线','shop'],[1,'藏宝舱','crate'],[6,'传说试炼','challenge'],
       [18,'失真交易','story'],[18,'失真交易','crate',2]]){
-      newRun(key);passDoor(hallDoors[0]);
+      newRun(key,undefined,0,true,24);passDoor(hallDoors[0]);
       nodeId=chart.threeWay;
       const from=currentNode(),trail=chartRoutes(chart).find(path=>path.includes(nodeId));
       route=trail.slice(0,from.layer);n=from.room??-1;encounter=null;
@@ -322,7 +322,7 @@ function runExperienceChecks(){
       }
     }
     const rematch=()=>{
-      newRun(22);passDoor(hallDoors[0]);
+      newRun(22,undefined,0,true,24);passDoor(hallDoors[0]);
       completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
       route=chartRoutes(chart)[0].slice(0,-1);nodeId=route.at(-1);n=-1;encounter=null;
       openExits();
@@ -360,7 +360,7 @@ function runExperienceChecks(){
     for(const s of [1,2]){
       const value=Array.from({length:128},(_,i)=>i).find(i=>
         generateChart(i,s,2,2,1,0,null,7).nodes.some(node=>node.title==='失真交易'));
-      newRun(value);passDoor(hallDoors[0]);sector=s;
+      newRun(value,undefined,0,true,24);passDoor(hallDoors[0]);sector=s;
       completedRoutes=Array.from({length:s},(_,i)=>chartRoutes(voyageChart(i))[0]);chart=voyageChart(s);
       const target=chart.nodes.find(node=>node.title==='失真交易');
       route=chartRoutes(chart).find(path=>path.includes(target.id)).slice(0,target.layer-1);

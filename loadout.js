@@ -78,6 +78,9 @@ function showLoadout(){
     row.append(reportNode('small','',key),reportNode('strong','',String(value)));stats.append(row);
   }
   area.append(stats,reportNode('p','loadout-note','单箭 · 零频能 · 主动回程。距离按格，速度按格/秒，未计临时增益和敌方防御。'));
+  for(const id of rewardHistory.evolutions??[])area.append(reportNode('p','loadout-note','进化 · '+evolutions[id].join('　')));
+  const fusion=rewardHistory.fusion;
+  if(fusion)area.append(reportNode('p','loadout-note','融合 · '+fusionNames[fusion]+'　'+fusionEffects[fusion]));
   if(rewardHistory.refit){
     const id=rewardHistory.refit,extra=bossRulesVersion>=8 && bossRulesVersion<13 && advancedRefits[id] && !!encounter;
     const until=m?.counterUntil??m?.rhythmUntil;

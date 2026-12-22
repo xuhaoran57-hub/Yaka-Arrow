@@ -197,7 +197,7 @@ function paintDoorway() {
   beginArcadeFrame();
   drawSectorLights(sector,t);
   if(hall.entering && ['launch','warp'].includes(hall.entering.kind))
-    drawSectorTransit(hall.entering.kind==='warp'?sector+1:sector,hall.entering,hall.entryTime/entryDuration,true);
+    drawSectorTransit(hall.entering.kind==='warp'?nextSector():sector,hall.entering,hall.entryTime/entryDuration,true);
   if(hall.target){
     ctx.save();ctx.strokeStyle='#82e2c5';ctx.lineWidth=1/pixelsPerUnit;
     ctx.setLineDash([.14,.18]);ctx.lineDashOffset=-t*1.4;ctx.beginPath();

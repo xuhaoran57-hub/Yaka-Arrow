@@ -242,6 +242,49 @@ test('指挥机按进场频段及有效回送分组，星仪与吊机首遇、�
   assert.match(report,/落锤吊机 · 再战 · 未反制 .*胜场 0\/1.*低于 10 秒 0\/0/);
   assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/首领反制 · 引潮星仪/);
 });
+test('规则 25 分开统计直达、守卫和战败，拒绝越界阶段、旧规则和伪造加购',t=>{
+  const build='2026-12-22.2';
+  const prep={sector:'中继站',layer:7,hp:4,chosen:0,options:[{kind:'整备',threat:null}],battle:null,after:null,
+    prepOffer:{balance:12,missing:2},purchases:[{kind:'模块融合',source:'整备',amount:6,balance:6},
+      {kind:'修理包',source:'整备',amount:4,balance:2}]};
+  const battle={won:true,hurt:0,seconds:40,reward:'',sortie:{mission:'追猎战',waves:4,blocks:5,bonus:0}};
+  const door={sector:'中继站',layer:2,hp:4,chosen:0,options:[{kind:'战斗',threat:null}],battle,after:null};
+  const last={...door,sector:'终局',options:[{kind:'首领',threat:null}],battle:{...battle,phase:4,
+    sortie:{mission:'首领战',waves:1,blocks:0,bonus:0}}};
+  const runs=[34,35,18].map((n,i)=>({...example.runs[0],id:'test-'+i,build,bossRulesVersion:25,activeSeconds:[1812,1900,905][i],
+    launchedAt:instant-500+i,doorsPartial:false,completed:n>=34,won:n>=34,finalBuild:[],fusion:'熔芯',
+    evolutions:['穿云回响','精准回路'],doors:[prep,...Array(n-2).fill(door),n>=34?last:door]}));
+  const sample={...example,build,runs};
+  const report=sampleReport(t,[sample,sample])();
+  assert.match(report,/航次用时 · 直达 1 趟 · 前台中位 1812 秒/);
+  assert.match(report,/航次用时 · 守卫 1 趟 · 前台中位 1900 秒/);
+  assert.match(report,/航次用时 · 战败 1 趟 · 前台中位 905 秒/);
+  assert.match(report,/任务用时 · 直达 · 追猎战 32 战 · 中位 40 秒/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/航程时长/);
+  for(const patch of [r=>r.bossRulesVersion=24,r=>r.activeSeconds=-1,r=>r.doors[0].purchases[0].amount=3,
+    r=>r.doors[1].battle.sortie.waves=5,r=>r.doors[1].battle.sortie.bonus=2,r=>r.doors.at(-1).battle.phase=5,
+    r=>r.evolutions.push('精准回路'),r=>r.doors.push(door,door)]){
+    const bad=structuredClone(sample);patch(bad.runs[0]);assert.throws(()=>parseSample(bad),/格式/);
+  }
+});
+test('规则 24 区分区域编队、词缀、守卫跳过和未结算，旧版及跨区组合拒收',t=>{
+  const build='2026-12-22.1',guard={sector:'终局',layer:1,hp:4,chosen:0,after:null,battle:null,
+    options:[{kind:'首领',threat:null},{kind:'精英',threat:null,special:'终局守卫'}]};
+  const battle={won:true,hurt:0,seconds:12,reward:''};
+  const room={sector:'船坞',layer:3,hp:6,chosen:0,options:[{kind:'精英',affix:'供能',formation:'反射防线',threat:null}],battle,after:null};
+  const sample={...example,build,visits:[{build,day:example.exportDay}],runs:[null,0,1,1].map((chosen,i)=>({
+    ...example.runs[0],id:'r'+i,build,bossRulesVersion:24,launchedAt:instant-500+i,doorsPartial:false,
+    doors:[room,{...guard,chosen,battle:i===3?battle:null}]}))};
+  const report=sampleReport(t,[sample,sample])();
+  assert.match(report,/区域编队 · 船坞 · 反射防线 .*无伤通关 4\/4/);
+  assert.match(report,/区域词缀 · 船坞 · 供能 .*进入 4\/4/);
+  assert.match(report,/终局守卫 · 可选战斗 .*待选 1 · 跳过 1 · 进入 2\/3.*未结算 1 战 · 胜场 1\/1/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/区域编队 · 船坞/);
+  for(const patch of [r=>r.bossRulesVersion=23,r=>r.doors[0].options[0].affix='蜂拥',
+    r=>r.doors[0].options[0].formation='回声炮阵',r=>r.doors[1].sector='内核']){
+    const bad=structuredClone(sample);patch(bad.runs[0]);assert.throws(()=>parseSample(bad),/格式/);
+  }
+});
 test('规则 23 普通舱、近身收箭和两种整备加购可汇总及校验',t=>{
   const build='2026-12-21.2';
   const prep=(sector,kind,amount)=>({sector,layer:1,hp:4,chosen:0,options:[{kind:'整备',threat:null}],battle:null,

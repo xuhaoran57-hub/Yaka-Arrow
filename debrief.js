@@ -46,9 +46,9 @@ function drawBossBanner(){
   if(age<0 || age>=duration || (!cleared && !change && boss.phase>1))return;
   const progress=age/duration;
   const ink=cleared?'#87ffdb':change?'#ffce83':'#ff9ba2';
-  const title=cleared?'击 破':change?(boss.phase===3?(isFinalCore(boss)?'第三阶段 · 全场断链':'第三阶段'):'第二阶段'):bossTitle(n);
-  const tag=cleared?bossTitle(n):change?bossTitle(n)+'   /   0'+boss.phase:
-    sectorPlans[sector].name+'   /   '+(rotationRoom(n)?.metric??['冲刺横扫','蜂群装配','背核重炮','中继扫射'][sector]);
+  const title=cleared?'击 破':change && m.sortie?'第 '+m.sortie.stage+' 阶段':change?(boss.phase===3?(isFinalCore(boss)?'第三阶段 · 全场断链':'第三阶段'):'第二阶段'):bossTitle(n);
+  const tag=cleared?bossTitle(n):change?bossTitle(n)+'   /   0'+(m.sortie?.stage??boss.phase):
+    planFor(sector).name+'   /   '+(rotationRoom(n)?.metric??['冲刺横扫','蜂群装配','背核重炮','中继扫射','环流供电'][sector]);
   const y=cleared?(Math.abs(boss.y-5.2)<1.7?7.9:5.2):1.32;
   ctx.save();
   const motion=!reducedMotion.matches && preferences.effects>0;
@@ -105,7 +105,7 @@ function showBossPrize(text,warning){
   host.classList.add('boss-prize');
   const ribbon=reportNode('div','prize-banner');
   ribbon.append(encounterPortrait());
-  ribbon.append(reportNode('small','report-label',sectorPlans[sector].name+'  /  首领击破'),
+  ribbon.append(reportNode('small','report-label',planFor(sector).name+'  /  首领击破'),
     reportNode('h2','',bossTitle(n)));
   copy.before(ribbon);
   const [reward,...discoveries]=text.split('。');
@@ -132,8 +132,8 @@ function encounterPortrait(type){
 function reportRoute(){
   const routeRow=reportNode('div','flight-strip');
   const paths=[...completedRoutes,route];
-  for(const [i,plan] of sectorPlans.entries()){
-    const trail=paths[i],block=reportNode('div','flight-leg');
+  for(const [index,i] of voyageOrder(bossRulesVersion).entries()){
+    const plan=planFor(i),trail=paths[index],block=reportNode('div','flight-leg');
     block.append(reportNode('strong','',plan.name));
     if(!trail?.length){
       block.classList.add('unvisited');block.append(reportNode('small','','未抵达'));
@@ -142,7 +142,8 @@ function reportRoute(){
       const nodes=trail.map(id=>map.nodes[id]);
       const strip=reportNode('span','route-track');
       strip.setAttribute('aria-label',nodes.map(q=>nodeKinds[q.type].label).join(' → '));
-      for(let layer=0;layer<map.steps;layer++){
+      const steps=map.guardian!==undefined && !trail.includes(map.guardian)?2:map.steps;
+      for(let layer=0;layer<steps;layer++){
         const node=nodes[layer],dot=reportNode('i','');
         if(node){
           dot.style.setProperty('--signal',nodeKinds[node.type].signal);
@@ -151,7 +152,7 @@ function reportRoute(){
         }
         strip.append(dot);
       }
-      block.append(strip,reportNode('small','',trail.length+' / '+map.steps+' 舱'));
+      block.append(strip,reportNode('small','',trail.length+' / '+steps+' 舱'));
     }
     routeRow.append(block);
   }
@@ -161,7 +162,8 @@ function voyageTimeline(){
   const timeline=reportNode('details','voyage-timeline');
   const paths=[...completedRoutes,route];
   timeline.append(reportNode('summary','','回顾航程 · 实际经过 '+paths.flat().length+' 舱'));
-  for(const [i,path] of paths.entries()){
+  for(const [index,path] of paths.entries()){
+    const i=voyageOrder(bossRulesVersion)[index];
     const map=i===sector?chart:voyageChart(i),row=reportNode('section','');
     row.style.setProperty('--sector-ink',sectorInks[i]);
     row.style.setProperty('--delay',i*.15+'s');
@@ -169,7 +171,7 @@ function voyageTimeline(){
       const node=map.nodes[id];
       return node.type==='boss'?bossTitle(node.room):node.title || nodeTitle(node);
     });
-    row.append(reportNode('b','',sectorPlans[i].name),reportNode('span','',names.join(' → ')));
+    row.append(reportNode('b','',planFor(i).name),reportNode('span','',names.join(' → ')));
     timeline.append(row);
   }
   return timeline;
@@ -187,6 +189,8 @@ function reportBuild(){
     item.append(moduleIcon(card),card.name+(level(id)>1?' ×'+level(id):''));
     build.append(item);
   }
+  for(const id of rewardHistory.evolutions??[])build.append(reportNode('span','loadout-item','进化 · '+evolutions[id][0]));
+  if(rewardHistory.fusion)build.append(reportNode('span','loadout-item','融合 · '+fusionNames[rewardHistory.fusion]));
   return build;
 }
 function showDebrief(won,kept){
@@ -200,13 +204,17 @@ function showDebrief(won,kept){
   const medal=reportNode('div','grade-seal',grade??'—');
   medal.setAttribute('aria-label',grade?'评级 '+grade:'旧航次不评级');
   const detail=reportNode('div','flight-outcome');
-  if(!won && Number.isInteger(m?.fatalType) && m.fatalType>=0 && m.fatalType<rigPartType)detail.append(encounterPortrait(m.fatalType));
+  if(!won && Number.isInteger(m?.fatalType) && m.fatalType>=0 && m.fatalType!==rigPartType && m.fatalType<labels.length)detail.append(encounterPortrait(m.fatalType));
   const rooms=completedRoutes.reduce((s,row)=>s+row.length,route.length);
   detail.append(reportNode('div','report-label',(silenceLevel?'静默 '+silenceLevel:'常规航次')+'   /   '+rooms+' 舱   /   种子 '+seed),
     reportNode('h2','',title),copy);
   const wallet=reportNode('div','report-wallet');
   wallet.append(reportNode('small','',won?'残响入账':'保留一半残响'),reportNode('b','','+'+kept),reportNode('small','','余额 '+meta.echoes));
   hero.append(medal,detail,wallet);body.append(hero);
+  if(voyageStats.activeSeconds){
+    const total=Math.round(voyageStats.activeSeconds);
+    detail.append(reportNode('small','','本局用时 '+Math.floor(total/60)+' 分 '+total%60+' 秒 · 含选门和整备'));
+  }
   if(saveIssue)body.append(reportNode('p','prize-warning',saveIssue));
   const stats=reportNode('div','flight-numbers');
   const seconds=Math.round(elapsed);

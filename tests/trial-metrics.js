@@ -77,7 +77,7 @@ function runTrialMetricChecks(){
   check(!sample().doors[0].combat && !m.recallWindows.cue,'旧版同规则重开不补零');
   preferences.hints=hints;
   function visit(value,id,modules=[]){
-    newRun(value);passDoor(hallDoors[0]);
+    newRun(value,undefined,0,true,24);passDoor(hallDoors[0]);
     completedRoutes=[0,1].map(s=>chartRoutes(voyageChart(s))[0]);sector=2;chart=voyageChart(2);
     for(const module of modules)grant(module);
     crystals=80;setHealth(4);
@@ -128,7 +128,7 @@ function runTrialMetricChecks(){
   check(restoreVoyage(resumeSlot),'恢复等待中的分岔');
   equal([sample().activity.resumes,sample().activity.state,echoCharges],[resumeCount+1,'active',0],'读档继续且不重复扣次');
   const priorId=voyageId;
-  newRun(2696513289);markTrialReplaced(resumeSlot);
+  newRun(2696513289,undefined,0,true,24);markTrialReplaced(resumeSlot);
   equal(sampleValue('run.'+priorId).activity.state,'replaced','只有成功替换后才标记重开');
   route=[0,2,4];nodeId=4;crystals=2;owned=[0,13];echoCharges=1;
   const beforePreview=rng;openExits();
@@ -137,7 +137,7 @@ function runTrialMetricChecks(){
     statuses.some(s=>s.includes('差 2 晶币') && s.includes('战·截')),'实测分岔预告倾向和差价');
   equal([rng,echoCharges,sample().doors.at(-1).forecast],[beforePreview,0,'spent'],'门牌预览不消耗商店随机数');
   for(const [key,id,kind,visible] of [[0,1,'same',false],[0,12,'merge',false],[654,16,'gift',true]]){
-    newRun(key);completedRoutes=[0,1].map(s=>chartRoutes(voyageChart(s))[0]);
+    newRun(key,undefined,0,true,24);completedRoutes=[0,1].map(s=>chartRoutes(voyageChart(s))[0]);
     sector=2;chart=voyageChart(2);nodeId=id;
     route=chartRoutes(chart).find(path=>path.includes(id));
     route=route.slice(0,route.indexOf(id)+1);echoCharges=1;openExits();
@@ -149,7 +149,7 @@ function runTrialMetricChecks(){
   const map={start:0,nodes:[{exits:[1,2]},{exits:[3],scrambled:true},{exits:[3]},{exits:[],scrambled:true}]};
   equal(guaranteedEchoUses(map),0,'全部信号被遮蔽时不消费');
   map.nodes[3].scrambled=false;equal(guaranteedEchoUses(map),1,'一扇门可提供新信息时可用');
-  newRun(5);sector=1;chart=voyageChart(1);nodeId=15;crystals=2;
+  newRun(5,undefined,0,true,24);sector=1;chart=voyageChart(1);nodeId=15;crystals=2;
   check(currentNode().event.story===3 && !guaranteedEchoUses(chart,nodeId) && !beaconBlock(),'船坞末段仍可为内核分岔购买航标');
   echoCharges=guaranteedEchoUses(voyageChart(2));
   check(!!beaconBlock(),'跨星区已有次数足够时不可再购');
@@ -205,7 +205,7 @@ function runTrialMetricChecks(){
     const closed=sample().doors.at(-2);
     equal([closed.after.crystals,closed.after.echoes],[-16,5],'整备消费和离舱残响只结一次');
   }
-  newRun(2696513289);passDoor(hallDoors[0]);crystals=28;
+  newRun(2696513289,undefined,0,true,24);passDoor(hallDoors[0]);crystals=28;
   sector=2;chart=voyageChart(sector);completedRoutes=[0,1].map(i=>chartRoutes(voyageChart(i))[0]);
   route=chartRoutes(chart)[0];nodeId=chart.boss;n=currentNode().room;
   openExits();passDoor(hallDoors[0]);

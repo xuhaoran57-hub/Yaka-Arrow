@@ -57,7 +57,7 @@ floorMarks.width=16*pixelsPerUnit; floorMarks.height=10*pixelsPerUnit;
 const deckPreviewKeys=['gantry','observation','drydock','hive','reactor'];
 const deckImages=new Map();
 function deckForRoom(room){
-  return room<0?['gantry',1]:roomDecks[room]??roomDecks[sectorPlans[Math.floor((room-firstRotationRoom)/2)].bossRoom];
+  return room<0?['gantry',1]:room>=relayRoom?roomDecks[17]:room===sentinelRoom?roomDecks[9]:roomDecks[room]??roomDecks[sectorPlans[Math.floor((room-firstRotationRoom)/2)].bossRoom];
 }
 function loadDeck(key){
   if(!deckImages.has(key)){

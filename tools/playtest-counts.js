@@ -33,10 +33,13 @@ function validCloseBonus(row,triggers,damage,kills){
 function validPrepOffer(offer,purchases,final){
   if(!offer || !Number.isSafeInteger(offer.balance) || offer.balance<0 ||
     !Number.isSafeInteger(offer.missing) || offer.missing<0 || !Array.isArray(purchases))return false;
-  let balance=offer.balance,extra=false,forged=false;
+  let balance=offer.balance,extra=false,forged=false,fused=false;
   for(const p of purchases){
     if(p.source!=='整备')continue;
-    if(p.kind==='精炼'){
+    if(p.kind==='模块融合'){
+      if(fused || p.amount!==6 || p.module!==undefined)return false;
+      fused=true;
+    }else if(p.kind==='精炼'){
       if(forged || p.amount!==12)return false;
       forged=true;
     }else{
@@ -50,6 +53,8 @@ function validPrepOffer(offer,purchases,final){
   return true;
 }
 // Count executed attack actions, not individual pellets or hits.
+const regionalNames=[['蜂群迁徙','爆破走廊','环形护卫'],['维修车间','能源供应线','磁轨封锁','反射防线','系链护航','干扰货线'],['回声矩阵','过载反应堆','相位追猎','共振网络','捕获阵列','回声炮阵']];
+const regionalAffixes=[['蜂拥','分裂'],['修复','供能'],['相位','回声']];
 function validCoreCounts(row,seconds,hurt,won){
   if(!row || !['常规','追猎','火力协同','蓄能护卫','双发齐射'].includes(row.plan))return false;
   if(row.plan==='双发齐射' && (row.affix!==null || row.links!==1 || row.casts<1 || row.specials+row.broken>1))return false;
@@ -59,7 +64,7 @@ function validCoreCounts(row,seconds,hurt,won){
     s.damage<s.hits || s.damage>2*s.hits || typeof s.fatal!=='boolean' ||
     (s.fatal && (!s.hits || won!==false))))return false;
   const affixes=['加固','迅捷','召集','共鸣','静默'];
-  if(row.affix!==null && !affixes.includes(row.affix))return false;
+  if(row.affix!==null && !affixes.includes(row.affix) && !(regionalAffixes[2].includes(row.affix) && row.extra===null))return false;
   if(row.extra!==null && (!row.affix || !affixes.includes(row.extra) || row.extra===row.affix))return false;
   if(!['casts','fired','cuts','sideFired','links','broken','specials'].every(k=>
     Number.isSafeInteger(row[k]) && row[k]>=0 && row[k]<=1e6))return false;
@@ -83,5 +88,10 @@ function validTactics(row){
       return count(row[k]);
     });
 }
-if(typeof module!=='undefined' && module.exports)module.exports={newTactics,validTactics,lockBossNames,newLockCounts,
+function validSortieReport(row){
+  return !!row && ['歼灭战','突破战','追猎战','拆解战','悬赏战','防守战','生存战','精英战','首领战'].includes(row.mission) &&
+    Number.isInteger(row.waves) && row.waves>=1 && row.waves<=4 &&
+    Number.isSafeInteger(row.blocks) && row.blocks>=0 && (row.bonus===0 || row.mission==='悬赏战' && row.bonus===2);
+}
+if(typeof module!=='undefined' && module.exports)module.exports={validSortieReport,regionalNames,regionalAffixes,newTactics,validTactics,lockBossNames,newLockCounts,
   validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validCoreCounts};

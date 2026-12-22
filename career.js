@@ -63,26 +63,30 @@ function renderCareer(host){
 const careerGoals=[
   ['kills','累计击破',[25,100,300],'击破敌人，机关和首领部件不计。'],
   ['precise','精准收箭',[5,25,75],'主动收箭穿伤第二名敌人，每次出箭最多计一次。'],
-  ['styles','流派通关',[1,3,6],'用不同终极流派造成伤害，并完成整趟 25 舱。']
+  ['styles','流派通关',[1,3,6],'用不同终极流派造成伤害，并完成整趟航程。']
 ];
 const careerPrizes=careerGoals.flatMap(([key,,limits])=>limits.map((limit,i)=>({
   key,limit,id:'career/'+key+'/'+limit,value:[5,10,20][i]
 })));
 function careerNumber(value){return Number.isSafeInteger(value) && value>=0 && value<=1e9;}
+const careerRooms=[...medalRooms,relayBossRoom];
+function careerBossIndex(room){
+  return room===relayBossRoom?1.5:Math.floor(medalRooms.indexOf(room)/3);
+}
 function validCareerStats(stats){
   if(!['kills','precise'].every(key=>stats[key]===undefined || careerNumber(stats[key])))return false;
   const rows=stats.bossResults;
-  return rows===undefined || Array.isArray(rows) && rows.length<=Math.min(4,stats.fights) &&
-    rows.every((r,i)=>r && medalRooms.includes(r.room) && careerNumber(r.ms) && r.ms>0 && careerNumber(r.hurt) &&
+  return rows===undefined || Array.isArray(rows) && rows.length<=Math.min(5,stats.fights) &&
+    rows.every((r,i)=>r && careerRooms.includes(r.room) && careerNumber(r.ms) && r.ms>0 && careerNumber(r.hurt) &&
       typeof r.won==='boolean' && (r.won || i===rows.length-1) &&
-      (!i || medalRooms.indexOf(rows[i-1].room)<Math.floor(medalRooms.indexOf(r.room)/3)*3));
+      (!i || careerBossIndex(rows[i-1].room)<careerBossIndex(r.room)));
 }
 function effectiveStyles(finals){
   return Object.keys(finaleCards).filter(id=>finals?.[id]?.damage>0);
 }
 function emptyCareer(){return {kills:0,precise:0,styles:[],longest:0,byArrow:{},byBoss:{}};}
 function recordBossResult(won){
-  if(!archiveEnabled || encounter.type!=='boss' || !medalRooms.includes(n))return;
+  if(!archiveEnabled || encounter.type!=='boss' || !careerRooms.includes(n))return;
   const rows=voyageStats.bossResults??=[];
   if(!rows.some(r=>r.room===n))rows.push({room:n,won,ms:Math.max(1,Math.round(t*1000)),hurt:m.hurt});
 }
@@ -122,7 +126,7 @@ function readCareer(saved,journal){
   if(saved && careerNumber(saved.kills) && careerNumber(saved.precise) && Array.isArray(saved.styles)){
     return {kills:saved.kills,precise:saved.precise,styles:Object.keys(finaleCards).filter(k=>saved.styles.includes(k)),
       longest:careerNumber(saved.longest)?saved.longest:0,byArrow:readTallies(saved.byArrow,Object.keys(arrowTypes)),
-      byBoss:readTallies(saved.byBoss,medalRooms)};
+      byBoss:readTallies(saved.byBoss,careerRooms)};
   }
   // Older profiles have at most twelve verifiable entries. Never estimate
   // enemy or recall counts from translated logs or numbers of rooms.
@@ -207,7 +211,7 @@ function renderStyleBadges(host,wallet){
   for(const id of cleared)discover('style-badge/'+id);
   const total=Object.keys(styleBadges).length;
   const box=careerSection(host,'style-log','流派成就 · 徽章 '+badgeCount()+' / '+total+' · 通关 '+cleared.length+' / '+total);
-  box.append(reportNode('p','career-muted','终极效果造成伤害并赢下本舱，即可收藏徽章。带着有效触发记录完成 25 舱，徽章升为金边。'));
+  box.append(reportNode('p','career-muted','终极效果造成伤害并赢下本舱，即可收藏徽章。带着有效触发记录击破最终首领，徽章升为金边。'));
   const grid=reportNode('div','style-grid');
   for(const [id,[name,pixels,light,dark]] of Object.entries(styleBadges)){
     const met=archiveFacts.has('style-badge/'+id),gold=cleared.includes(id);
@@ -246,12 +250,12 @@ function renderLifetime(host,data){
   for(const [label,value] of [['最长连跳',data.longest+' 跳'],['最快通关',Number.isFinite(fastest)?fastest+' 秒':'—']]){
     const row=reportNode('div','career-card');row.append(reportNode('small','',label),reportNode('b','',value));line.append(row);
   }
-  box.append(line,reportNode('p','career-muted','按参加战斗并结算的航次统计使用率。最快通关取完整 25 舱的战斗总时长，跨难度比较。'));
+  box.append(line,reportNode('p','career-muted','按参加战斗并结算的航次统计使用率。最快通关取整趟航程的战斗总时长，跨难度比较。'));
   lifetimeTable(box,'出航箭型',['箭型','使用率','航次','通关','最快'],Object.keys(arrowTypes).map(arrow=>{
     const row=data.byArrow[arrow],count=row?.runs??0;
     return [arrow,runs?(100*count/runs).toFixed(1)+'%':'—',count,row?.wins??0,row?.wins?row.best+' 秒':'—'];
   }));
-  lifetimeTable(box,'首领战绩',['首领','交战','击破','无伤','最快'],medalRooms.map(room=>{
+  lifetimeTable(box,'首领战绩',['首领','交战','击破','无伤','最快'],careerRooms.map(room=>{
     const row=data.byBoss[room];
     return [bossTitle(room),row?.runs??0,row?.wins??0,row?.clean??0,row?.wins?(row.best/1000).toFixed(2)+' 秒':'—'];
   }));

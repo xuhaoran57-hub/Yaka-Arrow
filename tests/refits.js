@@ -10,7 +10,7 @@ function runRefitChecks(){
   function visit(s,id){
     completedRoutes=Array.from({length:s},(_,i)=>chartRoutes(voyageChart(i))[0]);
     sector=s;chart=voyageChart(s);
-    route=chartRoutes(chart).find(row=>row.includes(id)).slice(0,chart.nodes[id].layer-1);
+    const path=chartRoutes(chart).find(row=>row.includes(id));route=path.slice(0,path.indexOf(id));
     nodeId=route.at(-1);n=currentNode().room??-1;encounter=null;openExits();passDoor(findDoor(id));
   }
   function begin(value=seedWithStores,rules=7,id){

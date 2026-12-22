@@ -5,13 +5,17 @@ function rareDue(entries){
   const completed=entries.filter(e=>e.bossRulesVersion>=9 && e.stats?.fights>=2 && !e.stats.partial).slice(0,2);
   return completed.length===2 && completed.every(e=>!e.stats.rareSeen);
 }
-function outerSpecial(key,difficulty,titles){
-  const map=generateChart(key,0,2,2,1,difficulty,drawBossRoster(key),currentBossRules);
+function outerSpecial(key,difficulty,titles,rules=currentBossRules){
+  const map=generateChart(key,0,2,2,1,difficulty,drawBossRoster(key),rules);
   if(map.threeWay==null)return null;
   const node=map.nodes[map.nodes[map.threeWay].exits[1]];
   if(!titles.includes(node.title) || node.scrambled)return null;
   const path=chartRoutes(map).find(row=>row.includes(node.id) && row.slice(0,node.layer).every(id=>!map.nodes[id].scrambled));
   return path?{node,path:path.slice(0,node.layer)}:null;
+}
+function guidedFallback(level){
+  for(let key=0;key<256;key++)if(outerSpecial(key,level,rareStops))return key;
+  return null;
 }
 function randomVoyageSeed(difficulty=0){
   if(trialMode==='recall')return 29;
@@ -24,8 +28,8 @@ function randomVoyageSeed(difficulty=0){
   for(let i=0;i<48;i++,key=nextRandomState(key)){
     if(outerSpecial(key,level,rareStops))return guidedSeed=key;
   }
-  for(const key of [0,1])if(outerSpecial(key,level,rareStops))return guidedSeed=key;
-  return value;
+  guidedSeed=guidedFallback(level);
+  return guidedSeed??value;
 }
 function onRarePath(target){
   if(!voyageStats.guided || sector!==0 || chart.threeWay==null)return false;

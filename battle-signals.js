@@ -1,5 +1,5 @@
 // Combat readouts use simulation time. Cosmetic feedback never enters the save, RNG or damage pipeline.
-const signalInks={加固:'#ffd278',迅捷:'#74f3dd',召集:'#ffaad8',共鸣:'#91dfff',静默:'#dab3ff'};
+const signalInks={蜂拥:'#61ffce',分裂:'#ff9172',修复:'#75f4a2',供能:'#71c7ff',相位:'#cf9aff',回声:'#ff90ea',加固:'#ffd278',迅捷:'#74f3dd',召集:'#ffaad8',共鸣:'#91dfff',静默:'#dab3ff'};
 const fieldWords={incoming:'即将断链',active:'断链中',open:'暂停',warning:'即将断链'};
 function eliteTouchHint(affix){
   if(affix==='静默')return bossRulesVersion>=20?'实线停跳，虚线合拢前可续跳。':'断链圈内停跳，松手收箭。';
@@ -14,7 +14,7 @@ function battleObjective(){
   const challenge=encounter.type==='challenge';
   if(challenge && encounter.rule==='无伤')return m.hurt?'无伤挑战失败':'无伤保持中';
   if(challenge || encounter.threat==='限时'){
-    const left=(challenge?challengeTime:threatTime)-t;
+    const left=fightLimit(challenge)-t;
     if(challenge?left<0:left< -1e-8)return challenge?'挑战超时':'升档超时';
     return (challenge?'限时挑战 ':'限时升档 ')+Math.max(0,Math.ceil(left))+' 秒';
   }
@@ -71,6 +71,11 @@ function enemyReadout(e){
   if(hasAffix(e,'加固'))details.push(e.ward?'装甲 ×1':'装甲已碎');
   if(hasAffix(e,'召集'))details.push(canSummon(e)?'召集 '+Math.max(0,e.summonAt-t).toFixed(1)+' 秒':'召集已结束');
   if(e.charge)details.push((innerShotOffsets(e)?.length===3?'强化扇射':e.action)+(showInterruptCue(e)?' · 可断':''));
+  if(e.supply)details.push('供能护盾 '+e.supply.hp);
+  if(e.region?.cast)details.push('剩余 '+Math.max(0,e.until-t).toFixed(1)+' 秒');
+  if(e.region?.shift)details.push('转移倒计时 '+Math.max(0,e.region.shift.at-t).toFixed(1)+' 秒');
+  if(e.type===absorber)details.push(t<e.region.ready?'冷却中':'过载 '+e.region.hits+'/6');
+  if(e.type===medicDrone)details.push('已尝试维修 '+(e.region.repairs??0)+'/2');
   if(e.resonanceShield>0)details.push('盾 '+e.resonanceShield);
   if(e.immune>t)details.push('免疫打断 '+(e.immune-t).toFixed(1)+' 秒');
   if(e.tunedUntil>t)details.push('易伤 '+(e.tunedUntil-t).toFixed(1)+' 秒');
@@ -92,7 +97,7 @@ function enemyCounter(e){
     has(18)?'等箭越过盾面，松手用长线卸盾。':'去程会被弹开，等箭越过盾面后收箭穿伤。';
   if(e.type===4)return '青色盾面减 1 点伤害。绕到橙色背弧，或用回程穿过背部。';
   if(e.type===hiveType)return '击破后分裂为三只侦察蜂，提前拉开距离。';
-  return enemyNotes[e.type]??'';
+  return regionalUnit(e.type)?.[2]??enemyNotes[e.type]??'';
 }
 function showBattleGuide(){
   const host=instruments.panel;
@@ -109,6 +114,11 @@ function showBattleGuide(){
     if(info)row.append(reportNode('small','',info));
     if(action)row.append(reportNode('p','',action));
     body.append(row);
+  }
+  if(m.sortie){
+    card(m.sortie.mission,'第 '+wave+' 波 · 护盾抵挡 '+m.sortie.blocks+' 次',missionTip(m.sortie.mission,sector));
+    card('回充护盾','剩余 '+m.sortie.plate+' 层','每舱两层。耗尽后有效命中 '+plateHits(sector)+' 次或进入下一波恢复一层，命中间隔至少 '+plateInterval()+' 秒。护盾抵挡不算受击。定点反击穿透护盾。'+(sector===2?'内核每波补至两层，击破蜂巢或信标也可补盾。':''));
+    if(sector===relaySector)card('移动轨道','','沿亮轨的箭头方向漂移，横穿轨道可提前离开锁线。');
   }
   const foes=es.filter(e=>e.hp>0 && !e.part && !e.prism && !e.pillar && !e.relayPost);
   const ordinary=new Map();
@@ -133,9 +143,10 @@ function showBattleGuide(){
   if(m.tactics && sector>=2 && has(3) && has(6))card('标频＋截频','已触发 '+m.tactics.seals+' 次',sealCutTip);
   if(encounter.threat || encounter.type==='challenge'){
     card(battleObjective(),'',encounter.threat?threatAdvice(encounter.threat):
-      encounter.rule==='无伤'?'无伤清场才能获得挑战奖励。':'45 秒内清场才能获得挑战奖励。');
+      encounter.rule==='无伤'?'无伤清场才能获得挑战奖励。':fightLimit()+' 秒内清场才能获得挑战奖励。');
   }
-  if(encounter.type==='elite')card(m.core?.extra?'超载精英舱':'精英舱',m.core?.extra?'清场额外获得 '+overloadEchoes+' 残响':'',
+  if(n===sentinelRoom)card('终局守卫','胜利获得 15 残响，回复 1 体力','清理守卫、执行者和棱镜，随后前往最终首领。');
+  else if(encounter.type==='elite')card(m.core?.extra?'超载精英舱':'精英舱',m.core?.extra?'清场额外获得 '+overloadEchoes+' 残响':'',
     stationMarket()?'蓄力攻击间隔缩短 15%。精英被击破后仍要清理护卫。':'清理精英和护卫。');
   for(const [type,group] of [...ordinary].sort(([a],[b])=>b-a)){
     const status=[...new Set(group.map(enemyReadout).filter(Boolean))].join(' / ');
@@ -397,13 +408,13 @@ function drawTacticalGuides(target,twin){
       const core=regentCore(e);dial(core.x,core.y,.37,'#89ffce');
     }
     const aim=[target,twin,a.goal,twinArrow?.goal].includes(e);
-    if(aim && reflectsArrow(e) && (preferences.hints || (m.tactics && n===reflectorRoom))){
+    if(aim && reflectsArrow(e) && (preferences.hints || (m.tactics && (n===reflectorRoom || bossRulesVersion>=24)))){
       const end=reflectedEndpoint(e,twinArrow?.goal===e?twinArrow:a);
       ctx.setLineDash([.1,.1]);line(e.x,e.y,end.x,end.y,'#99e8ff',.045);ctx.setLineDash([]);
       dial(end.x,end.y,.23,'#99e8ff');
     }
     if(!preferences.hints)continue;
-    if(aim && n===freightRoom && es.some(j=>activeJammer(j) && dist(e,j)<=jammerRadius) && !inSilenceField(e)){
+    if(aim && es.some(j=>activeJammer(j) && dist(e,j)<=jammerRadius) && !inSilenceField(e)){
       ctx.setLineDash([.18,.15]);dial(e.x,e.y,jumpReach(false,e),'#ffb075');ctx.setLineDash([]);
     }
     if(e.relayPost)dial(e.x,e.y,.38,'#97edff');
@@ -445,6 +456,7 @@ function drawBattleReadouts(){
   }
   for(const e of alive)if(e.elite)drawEliteSignal(e);
   innerReadouts();
+  if(bossRulesVersion>=24)regionalReadouts();
   const field=centralSilence();
   if(field){
     const state=chainFieldState(field);
@@ -473,7 +485,7 @@ function drawBattleReadouts(){
     }
     if(e.type===tetherType && a.tetherFirst && e!==a.tetherFirst)signalLabel(e,'再中此机','#ffde85',.75);
     if(reflectsArrow(e) && (t<e.spawn+1.4 || a.goal===e || a.last===e))
-      signalLabel(e,has(18)?'回扫卸盾':'反射 · 回扫','#a9ecff',.83,!!m.tactics && n===reflectorRoom);
+      signalLabel(e,has(18)?'回扫卸盾':'反射 · 回扫','#a9ecff',.83,!!m.tactics && (n===reflectorRoom || bossRulesVersion>=24));
     if(e.type===mirrorMachineType || e.type===scribeBoss){
       if(e.replay)signalLabel(e,e.replay.start>t?'即将重放':'重放中','#ffadde');
       else if(e.nextPath || a.mirrorTrace)signalLabel(e,'记录回程','#e2c2ff');

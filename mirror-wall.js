@@ -115,8 +115,13 @@ function mirrorRecallPreview(arrow=a){
 }
 
 const mirrorWarningTime=1,mirrorEchoSpeed=8;
+function finishMirrorReplay(machine){
+  delete machine.replay;
+  if(machine.elite==='回声')machine.echoNext=t+3;
+  else machine.next=t+1.2;
+}
 function stepMirrorMachine(machine,dt){
-  if(!machine.replay && machine.nextPath && t>=machine.next){
+  if(!machine.replay && machine.nextPath && t>=(machine.echoNext??machine.next)){
     const path=machine.nextPath;
     machine.replay={path,start:t+mirrorWarningTime,index:1,x:path[0].x,y:path[0].y,hit:false};
     delete machine.nextPath;
@@ -133,7 +138,7 @@ function stepMirrorMachine(machine,dt){
     if(!arrived)break;
     budget-=length;echo.index++;
   }
-  if(echo.index===echo.path.length){delete machine.replay;machine.next=t+1.2;}
+  if(echo.index===echo.path.length)finishMirrorReplay(machine);
 }
 function regentCore(e){return {x:e.x,y:e.y-.72};}
 function behindRegent(e,source){return source.y-e.y<-.18*dist(e,source);}

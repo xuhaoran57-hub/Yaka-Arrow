@@ -24,6 +24,8 @@ function dashboard(reports){
     const paragraphs=pattern=>lines.filter(s=>pattern.test(s)).map(s=>'<p>'+esc(s)+'</p>').join('');
     const gains=paragraphs(/^(成长 · |改装收益 · |改装首次收益 · |改装加伤 · )/);
     const first=paragraphs(/^(首战对照|旧版首战) · /),locks=paragraphs(/^定点反击 · /);
+    const duration=paragraphs(/^(航次用时|战斗用时|任务用时) · /);
+    const regions=paragraphs(/^(区域编队|区域词缀|终局守卫) · /);
     const core=paragraphs(/^(内核(超载精英)?|双发齐射) · /);
     const tactics=paragraphs(/^(航次去向|探路|近身收箭|近身收益|后期整备|整备明细|断链|超载协同|首领交锋|首领反制|实战触发|抵达人数|战败来源) · /);
     const groups=[['航程改装明细',/^(免费选项 · |改装 · )/],['选牌和构筑',/^(模块 · |通关主频段 · )/],['特殊门和消费',/^(特殊门 · |留货 · |晶币消费)/],['战败复盘','战败 · ']];
@@ -32,11 +34,13 @@ function dashboard(reports){
       return rows.length?'<details><summary>'+title+' · '+rows.length+'</summary><pre>'+esc(rows.join('\n'))+'</pre></details>':'';
     }).join('');
     return '<section id="v'+i+'"><h2>'+esc(build)+'</h2><p>'+esc(lines.slice(0,2).join('　'))+'</p><main>'+overview+'</main>'+
+      (duration?'<h3>航程时长</h3><p>前台时间含选门、选牌和整备。通关与战败分开统计，战斗中位数只统计完整路线。</p>'+duration:'')+
       '<h3>主动收箭与双穿</h3>'+notes+'<main>'+actions+'</main>'+
       (refits?'<h3>航程改装与构筑成长</h3><main>'+refits+'</main><p>'+esc(timing??'')+'。触发率按领取后已结算且有明细的首战、前两战分别统计。内核只统计首战已结算且记录改装进度的航次，已强化包含觉醒。</p>':'')+
       (first?'<h3>安装后首战对照</h3><p>同一改装按来源分组。只取安装后的第一战，独立触发和加伤命中都计入。实际扣血或消弹才算收益。缺明细、来源未明和未结算不进入分母。</p>'+first:'')+
       (locks?'<h3>首领定点反击</h3><p>每次锁定只计一个首次结果。后续反击单列，累计扣血含首次与后续反击。</p>'+locks:'')+
       (tactics?'<h3>航次进度与战斗反制</h3><p>按同版玩家遇到同一首领的顺序分首遇和再战。长战与速杀比例只计胜局。门前时间含走向舱门的游戏时间。近身额外扣血已包含在回程伤害内。整备按离舱且账本完整的记录统计，满血优先于余额不足，旧记录缺首次展示时不计入可买比例。</p>'+tactics:'')+
+      (regions?'<h3>区域敌人与终局分岔</h3><p>进入率只计已经选择的门。胜场、无伤通关与用时只计已结算战斗。同一场可以同时计入编队和词缀。</p>'+regions:'')+
       (core?'<h3>内核交锋与超载精英</h3><p>双发齐射的两枚弹算一次出招。整场受击包含其他攻击，齐射直接扣血只统计带弹丸明细的已开火战斗。未结算只表示最后记录的位置，不计入胜负。首次出招均值只计成功出招的战斗。超载选择率只计已选择的分岔。</p>'+core:'')+
       (impact || gains?'<h3>改装实际收益与成长时间</h3><main>'+impact+'</main>'+gains+
         '<p>第三跳和叠印加伤单列，分母为同批战斗的敌人总扣血。加伤已经包含在原命中中，不重复相加。</p>'+

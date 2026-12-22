@@ -118,7 +118,7 @@ function runFifthChecks(){
   check(!validVoyageStats({...lost.stats,fights:2,bossResults:[row,row]}) &&
     !validVoyageStats({...lost.stats,bossResults:[{...row,ms:-1}]}),'拒绝重复星区和负用时');
   const entry={...lost,won:true,grade:'S',elapsed:120,stats:{...lost.stats,fights:15,hurt:0,longest:18,bossResults:[row]},
-    trails:sectorPlans.map((_,i)=>chartRoutes(generateChart(lost.seed,i,2,2,1,lost.silenceLevel,lost.bossRoster,lost.bossRulesVersion))[0])};
+    trails:voyageOrder(lost.bossRulesVersion).map(i=>chartRoutes(generateChart(lost.seed,i,2,2,1,lost.silenceLevel,lost.bossRoster,lost.bossRulesVersion))[0])};
   check(!!recordCandidate(entry),'完整航图可计入最快');
   const faster={...entry,id:'faster',grade:'B',elapsed:95,stats:{...entry.stats,hurt:20,bossResults:[{...row,ms:3100,hurt:1}]}};
   let history=addCareer(addCareer(emptyCareer(),entry),faster);
@@ -133,7 +133,7 @@ function runFifthChecks(){
   check(!corrupt.byArrow['标准'] && corrupt.byBoss[defeatedBy].best===3100,'局部损坏不吞其他记录');
   showMainMenu();showJournal();renderLifetime($('#journal-archive'),saved);
   const tables=$('#lifetime-log').querySelectorAll('tbody');
-  check(tables[0].rows.length===5 && tables[1].rows.length===12 && tables[0].textContent.includes('86.7%'),'五箭使用率和十二位首领战绩');
+  check(tables[0].rows.length===5 && tables[1].rows.length===13 && tables[0].textContent.includes('86.7%'),'五箭使用率和十三位首领战绩');
 
   newRun(18);instruments['wardrobe-open'].click();
   const balance=meta.echoes,combat=[...owned].join()+' '+health+' '+rng;

@@ -238,6 +238,7 @@ function paintGuardianPortrait(g,sectorIndex){
   return paintEncounterTile(g,12+sectorIndex,40-size/2,22-size/2,size);
 }
 function paintEnemyPortrait(g,type){
+  if(type>=28){paintRegionalUnit(g,type,40,22,40,0,false);return;}
   if(type>=firstRotationType && type<rigPartType){
     paintBossGlyph(g,type-firstRotationType,40,22,3);return;
   }

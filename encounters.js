@@ -12,6 +12,7 @@ const hiveOffsets=[[-.72,.24],[.72,.24],[0,-.7]];
 const freightRoom=17,jammerType=15,jammerRadius=3,jammerPenalty=2;
 const escortRoom=14,tetherType=16;
 const reflectorRoom=15,reflectorType=17;
+const sentinelRoom=35;
 const mirrorMachineType=18;
 function isEscortBerth(sector,room,node){
   return sector===1 && room===escortRoom && node?.type==='battle' && node.layer===2 && node.room===escortRoom;
@@ -125,9 +126,12 @@ const waves=[
 const rotationWaves=[{opening:[]}];
 function roomWaves(room,formation){
   if(rotationRoom(room))return rotationWaves;
-  return room<templateRoomStart?waves[room]:sectorFormations[room-templateRoomStart][formation].waves;
+  if(room===sentinelRoom)return sentinelWave;
+  if(room>=relayRoom)return relayGroups[room-relayRoom];
+  return room<templateRoomStart?waves[room]:formationAt(room,formation).waves;
 }
-function battleWaveCount(room,formation,node){
+function battleWaveCount(room,formation,node,rules=bossRulesVersion){
+  if(rules>=25 && node)return sortieWaves(room,formation,node);
   return node?.resupply?1:roomWaves(room,formation).length;
 }
 function roomMirrored(seed,room){
@@ -199,8 +203,7 @@ function coreReserve(rules,area,room,spec,round,reserve){
   const side=reserve.findLastIndex(([type])=>type===0);
   return reserve.map((member,i)=>i===side?[round===1?4:2,...member.slice(1)]:member);
 }
-function planWave(room,index,cleared,mirrored=false,escortBerth=false,formation,openingWave=null){
-  const group=roomWaves(room,formation)[index];
+function planWave(room,index,cleared,mirrored=false,escortBerth=false,formation,openingWave=null,group=roomWaves(room,formation)[index]){
   const base=(index===0 && openingWave!==crossfireWave && openingWave?.opening) ||
     (escortBerth && group.berthOpening) || (mirrored && group.mirroredOpening) || group.opening;
   if(!group.support || cleared<2)return {opening:base,reserve:[]};

@@ -1,8 +1,8 @@
 // The journal export and optional same-origin upload share the same local records.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-21.3';
-const trialSchema='2026-12-21.3';
+const trialBuild='2026-12-22.2';
+const trialSchema='2026-12-22.2';
 const trialDetailBuild='2026-12-21.3';
 const trialBonusBuild='2026-12-16.5';
 const trialImpactBuild='2026-12-15.3';
@@ -71,7 +71,7 @@ function recordTideCue(arrow,stage){
 }
 function newRecallWindows(room,layer){
   const counts=()=>({any:0,near:0,multi:0});
-  return {sector:sectorPlans[sector].name,room,layer,casts:0,offered:counts(),taken:counts(),hit:counts()};
+  return {sector:planFor(sector).name,room,layer,casts:0,offered:counts(),taken:counts(),hit:counts()};
 }
 function validRecallWindows(row){
   const count=n=>Number.isSafeInteger(n) && n>=0;
@@ -222,10 +222,10 @@ function storeTrialRun(won,leaving=false){
     const combat=battle?.combat??(door===fighting && !battle?measureTrialCombat():null);
     const bossDoor=options.some(o=>o.key===chosen && o.kind==='boss');
     const room=(bossDoor && (door.room || battle?.bossMechanic?.name)) || windows?.room || door.room;
-    return {sector:sectorPlans[sector].name,layer,hp,entryCrystals:crystals,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat,
+    return {sector:planFor(sector).name,layer,hp,entryCrystals:crystals,options:options.map(o=>({kind:nodeKinds[o.kind].label,threat:o.threat,
         ...(o.overload?{overload:true}:{}),
         ...(bossRulesVersion>=22 && o.affix?{affix:o.affix}:{}),
-        ...(o.special?{special:o.special}:{})})),
+        ...(o.formation?{formation:o.formation}:{}),...(o.special?{special:o.special}:{})})),
       ...(door.forecast?{forecast:door.forecast,detail:door.detail}:{}),
       ...(door.wait!==undefined?{wait:door.wait}:bossRulesVersion>=22 && doorway?.kind==='exits' &&
         door===trialDraft.doors.at(-1) && door.chosen===null && options.length>1?{wait:Number(t.toFixed(2))}:{}),
@@ -244,7 +244,7 @@ function storeTrialRun(won,leaving=false){
       battle:battle && {won:battle.won,hurt:battle.hurt,seconds:battle.seconds,reward:battle.reward,
         phase:battle.phase,fatal:battle.fatal,refitUses:battle.refitUses,refitStats:battle.refitStats,
         ...(battle.finalHits?{finalHits:battle.finalHits}:{}),
-        ...(battle.core?{core:battle.core}:{}),
+        ...(battle.core?{core:battle.core}:{}),...(battle.sortie?{sortie:battle.sortie}:{}),
         ...(battle.tactics?{tactics:battle.tactics}:{}),
         ...(battle.bossMechanic?{bossMechanic:battle.bossMechanic}:{})},
       ...(windows?{recallWindows:windows}:{}),
@@ -261,6 +261,8 @@ function storeTrialRun(won,leaving=false){
   storeSample(key,{id:voyageId,build:trialDraft.build??null,bossRulesVersion,seed,silenceLevel,arrow:voyageArrow,form:voyageForm,startedAt:trialDraft.startedAt,endedAt:typeof won==='boolean'?Date.now():null,
     offers,offersPartial:trialDraft.partial,uses,refit:refits[rewardHistory.refit]?.[0],
     ...(bossRulesVersion>=22?{activity}:{}),
+    ...(bossRulesVersion>=25?{activeSeconds:Math.round(voyageStats.activeSeconds??0),
+      evolutions:(rewardHistory.evolutions??[]).map(id=>evolutions[id][0]),fusion:fusionNames[rewardHistory.fusion]??null}:{}),
     ...(bossRulesVersion>=9?{guided:!!voyageStats.guided}:{}),
     ...(typeof won==='boolean'?{finalBuild:names(owned),bands:leadingBands(owned),completed:won && sector===finaleSector && currentNode()?.type==='boss'}:{}),
     launchedAt:trialDraft.launchedAt,doors,doorsPartial:trialDraft.doorsPartial,

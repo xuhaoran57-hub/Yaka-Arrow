@@ -161,16 +161,21 @@ function validVoyage(data) {
   if(data.version!==2 || !positive(data.savedAt) || data.savedAt>8.64e15 ||
     (data.voyageId!==undefined && (typeof data.voyageId!=='string' || !data.voyageId.length || data.voyageId.length>80)) ||
     !uint(data.seed) || !uint(data.rng) || !positive(data.time) || !positive(data.elapsed) ||
-    !index(data.sector,sectorPlans.length) || !list(data.owned,60,allowed) ||
-    !list(data.logs,60,s=>typeof s==='string') || !uint(data.crystals) || !between(data.echoCharges,0,9) ||
+    !voyageOrder(data.bossRulesVersion).includes(data.sector) || !list(data.owned,60,allowed) ||
+    !list(data.logs,data.bossRulesVersion>=25?128:60,s=>typeof s==='string') || !uint(data.crystals) || !between(data.echoCharges,0,9) ||
     typeof data.exitsEcho!=='boolean' || !uint(data.runEchoes) || !between(data.room,-1,names.length-1) ||
     !point(data.pilot) || typeof data.facingLeft!=='boolean')return false;
   if(!validMirror(data.voyageMirror??[]))return false;
   if(data.voyageStats!==undefined && !validVoyageStats(data.voyageStats))return false;
   if(['finals','moment','kills','precise','bossResults'].some(key=>data.voyageStats?.[key]!==undefined) && !(data.bossRulesVersion>=10))return false;
-  if(data.voyageStats?.bossResults?.some(row=>!row.won || !data.bossRoster?.includes(row.room)))return false;
+  if(data.voyageStats?.bossResults?.some(row=>!row.won || (!data.bossRoster?.includes(row.room) && !(data.bossRulesVersion>=25 && row.room===relayBossRoom))))return false;
   const versionedRooms=data.roomVersion??0,variant=rotationRoom(data.room);
-  const composed=data.room>=templateRoomStart && !variant;
+  const guard=data.room===sentinelRoom,long=data.bossRulesVersion>=25;
+  const order=voyageOrder(data.bossRulesVersion),relay=data.room>=relayRoom;
+  if((long && (!data.bossRoster || savedDockLayout(data)!==2 || savedCoreLayout(data)!==2)) ||
+    (relay && (!long || data.sector!==relaySector)))return false;
+  if(guard && (!(data.bossRulesVersion>=24) || data.sector!==finaleSector))return false;
+  const composed=data.room>=templateRoomStart && !variant && !guard && !relay;
   if(!validBossRoster(data.bossRoster,data.seed) || (data.bossRoster && !versionedRooms))return false;
   if(data.bossRulesVersion!==undefined && (!between(data.bossRulesVersion,1,currentBossRules) || dailyMode))return false;
   const silence=data.silenceLevel??0;
@@ -186,6 +191,7 @@ function validVoyage(data) {
   if(history!==undefined && (!history || !uint(history.screens) || typeof history.seenLegendary!=='boolean' ||
     typeof history.prepClaimed!=='boolean' || !list(history.activated,cards.filter(c=>c.quality==='legendary').length,id=>playableModuleIds.has(id) && inPoolVersion(id,version) && moduleCatalog[id].quality==='legendary') ||
     new Set(history.activated).size!==history.activated.length))return false;
+  if(!validEvolutions(data))return false;
   if(history?.version!==undefined && history.version!==1)return false;
   if(history?.contract!==undefined && (!(data.bossRulesVersion>=8) || !(data.bossRulesVersion>=9?
     Object.hasOwn(fieldDeals,history.contract):['lab','trader'].includes(history.contract))))return false;
@@ -196,7 +202,7 @@ function validVoyage(data) {
   if(!(data.bossRulesVersion>=5) && data.voyageMirror?.some(id=>id!=='hull' && id!=='crystal'))return false;
   for(const key of ['redraw','discount']){
     const used=history?.[key+'At'];
-    if(used!==undefined && (history.version!==1 || !between(used,0,data.sector) || used>=mirrorLevel(key,data.voyageMirror??[])))return false;
+    if(used!==undefined && (history.version!==1 || !between(order.indexOf(used),0,order.indexOf(data.sector)) || order.indexOf(used)>=mirrorLevel(key,data.voyageMirror??[])))return false;
   }
   if(history?.version===1 && (!distinct(history.seen,cards.length,allowed) ||
     !distinct(history.banished,cards.length,id=>history.seen.includes(id))))return false;
@@ -204,15 +210,15 @@ function validVoyage(data) {
   if(history?.reserved!==undefined && (!(data.bossRulesVersion>=7) || !history.seen?.includes(history.reserved) ||
     history.banished.includes(history.reserved) || moduleCatalog[history.reserved].quality==='legendary'))return false;
   if(!between(data.health,1,maxHp) || !between(data.pilot.hp,1,maxHp))return false;
-  if(composed?(versionedRooms!==1 || data.room!==templateRoomStart+data.sector):!variant && data.room>=galleryRoom && data.sector!==2)return false;
+  if(composed?(versionedRooms!==1 || data.room!==templateRoomStart+data.sector):!guard && !variant && !relay && data.room>=galleryRoom && data.sector!==2)return false;
   // The route has to follow the hidden chart, door by door, from the sector entrance.
   if(data.dockLayout!==undefined && ![1,2].includes(data.dockLayout))return false;
   if(data.coreLayout!==undefined && ![1,2].includes(data.coreLayout))return false;
   const chart=generateChart(data.seed,data.sector,savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence,data.bossRoster,data.bossRulesVersion);
   if(!validChartTrail(chart,data.route))return false;
   const prior=data.completedRoutes===undefined?[]:data.completedRoutes;
-  if(!Array.isArray(prior) || prior.length!==data.sector || !prior.every((trail,i)=>{
-    const previous=generateChart(data.seed,i,savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence,data.bossRoster,data.bossRulesVersion);
+  if(!Array.isArray(prior) || prior.length!==order.indexOf(data.sector) || !prior.every((trail,i)=>{
+    const previous=generateChart(data.seed,order[i],savedDockLayout(data),savedCoreLayout(data),versionedRooms,silence,data.bossRoster,data.bossRulesVersion);
     return validChartTrail(previous,trail) && previous.boss!==null && trail.at(-1)===previous.boss;
   }))return false;
   const node=data.route.length?chart.nodes[data.route.at(-1)]:null;
@@ -232,12 +238,14 @@ function validVoyage(data) {
     }else if(data.room!==-1 || data.encounter || data.stage==='battle')return false;
     if(data.encounter && data.encounter.layer!==node.layer)return false;
   }
+  const affixes=data.bossRulesVersion>=24?eliteAffixes.concat(regionalAffixes[data.sector]??[]):versionedRooms?eliteAffixes:originalAffixes;
+  const regional=!!(data.bossRulesVersion>=24 && regionalGroupAt(data.sector,node?.formation));
   const validEncounter=e=>e && ['battle','elite','challenge','boss','ambush','distress'].includes(e.type) &&
     (e.openingSeen===undefined || (e.type==='boss' && typeof e.openingSeen==='boolean')) &&
     e.formation===fight?.formation && e.terrain===fight?.terrain &&
     (!composed || (e.layer===node.layer && (node.type==='event'?e.type===(fight.kind==='ambush'?'ambush':'distress'):e.type===node.type) && e.affix===(node.affix??null))) &&
     (e.threat==null || (e.type==='battle' && e.threat===threatFor(node,data.seed,data.sector,data.threatVersion))) &&
-    between(e.layer,1,chart.steps) && (e.affix===null||(versionedRooms?eliteAffixes:originalAffixes).includes(e.affix)) &&
+    between(e.layer,1,chart.steps) && (e.affix===null||affixes.includes(e.affix) && (!regionalAffixTips[e.affix] || node?.affix===e.affix)) &&
     (e.rule===null||challengeRules.includes(e.rule)) && (e.band===null||index(e.band,bands.length)) &&
     between(e.density,0,Math.max(12,prior.reduce((sum,trail)=>sum+trail.length,chart.steps-1))) && Number.isFinite(e.hpScale) && e.hpScale>0 && e.hpScale<=3;
   const validChoice=c=>{
@@ -290,6 +298,7 @@ function validVoyage(data) {
     if(!validChoice(data.reward) || (data.encounter!==undefined && !validEncounter(data.encounter)))return false;
     if(data.sector===0)return true;
     const kind=data.reward.kind;
+    if(guard)return kind==='notice' && data.encounter?.type==='elite';
     if(data.encounter)return node.type==='boss'?kind==='notice':kind==='module' || (kind==='notice' && (node.type==='challenge' || legacyBerthNotice(data,node)));
     if(node.title==='失真交易' && kind==='crate'){
       const pool=sectorCards(data.sector,data.voyageTunings??[],type,version).filter(c=>inRewardPool(c,history));
@@ -304,7 +313,7 @@ function validVoyage(data) {
   const cover=deckForNode(data.seed,data.sector,node,data.bossRulesVersion);
   const outerOpening=outerOpeningWave(data.room,data.encounter,silence,data.trialDraft?.build??null);
   const groups=roomWaves(data.room,data.encounter.formation);
-  if(!b || !between(b.wave,1,battleWaveCount(data.room,data.encounter.formation,node)) || typeof b.mirror!=='boolean' || (composed && b.mirror!==roomMirrored(data.seed,data.room)) ||
+  if(!b || !between(b.wave,1,battleWaveCount(data.room,data.encounter.formation,node,data.bossRulesVersion??0)) || typeof b.mirror!=='boolean' || (composed && b.mirror!==roomMirrored(data.seed,data.room)) ||
     ![b.inv,b.fast,b.remainder,b.endEffectTime].every(positive) || !b.metrics ||
     !['hurt','fire','active','back','passive','returnActive','boosts','breaks'].every(k=>uint(b.metrics[k])) ||
     (b.metrics.system!==undefined && !uint(b.metrics.system)) ||
@@ -390,7 +399,7 @@ function validVoyage(data) {
       (e.aftermarks===undefined||list(e.aftermarks,128,(at,i)=>positive(at) && at>=data.time-1e-8 && at<=data.time+.4+1e-8 && (!i || at>=e.aftermarks[i-1]))) &&
       (e.rests===undefined||(data.owned.includes(moduleEffects.rest) && list(e.rests,512,(at,i)=>positive(at) &&
         at>=data.time-1e-8 && at<=data.time+2+1e-8 && (!i || at>=e.rests[i-1])))) &&
-      (e.elite===undefined || (versionedRooms?eliteAffixes:originalAffixes).includes(e.elite)) &&
+      (e.elite===undefined || affixes.includes(e.elite)) &&
       (e.finalHeading===undefined || (e.boss && e.hp<=0 && Number.isFinite(e.finalHeading))) &&
       (e.silenceWing===undefined || (e.silenceWing===true && silence>=3 && e.type===0 && !e.bay && !e.elite && !e.boss)) &&
       (e.flanking===undefined || (e.flanking===true && e.type===0 && outerOpening===outerFlankWave && (b.wave===1 || e.hp<=0))) &&
@@ -398,9 +407,9 @@ function validVoyage(data) {
       (e.resonanceShield===undefined || (versionedRooms===1 && !e.prism && !e.pillar && positive(e.resonanceShield))) &&
       (e.type!==hiveType || data.room===hatcheryRoom || data.room===lockdownRoom || (composed && data.sector===2)) &&
       (e.type!==beaconType || data.room===beaconRoom || data.room===lockdownRoom || (composed && data.sector===2)) &&
-      (e.type!==catcherType || (data.sector===2 && data.room===galleryRoom)) &&
-      (e.type!==jammerType || (data.sector===1 && data.room===freightRoom)) &&
-      (e.type!==reflectorType || (data.sector===1 && data.room===reflectorRoom)) &&
+      (e.type!==catcherType || regional || (data.sector===2 && data.room===galleryRoom)) &&
+      (e.type!==jammerType || regional || (data.sector===1 && data.room===freightRoom)) &&
+      (e.type!==reflectorType || regional || (data.sector===1 && data.room===reflectorRoom)) &&
       (e.shieldDown===undefined || (e.type===reflectorType && e.shieldDown===true && data.owned.includes(18))) &&
       (e.pillar===undefined || (data.sector===finaleSector && between(e.pillar,1,2))) &&
       (e.rangAt===undefined || (e.pillar && positive(e.rangAt) && e.rangAt>=e.spawn && e.rangAt<=data.time)) &&
@@ -415,6 +424,7 @@ function validVoyage(data) {
       (e.reflected===undefined || (e.reflected===true && (cover?.zone===2 ||
         (data.bossRulesVersion>=2 && data.room===firstRotationRoom+tideBoss-firstRotationType && e.speed===7))))) ||
     !list(b.fx,256,e=>point(e)&&typeof e.msg==='string'&&positive(e.end) &&
+      (e.regionBlast===undefined || (data.bossRulesVersion>=24 && [1.45,2.35,3.5].includes(e.regionBlast))) &&
       (e.kind!=='pulse' || (data.bossRulesVersion>=11 && e.end<=data.time+.24+1e-8 &&
         (([1.6,1.8,2.5].includes(e.radius) && ['#79ffdd','#ffcc7a'].includes(e.ink)) ||
          (data.bossRulesVersion>=18 && history?.refit==='relay' && [2.5,3.5].includes(e.radius) && e.ink==='#cd9bff') ||
@@ -426,18 +436,19 @@ function validVoyage(data) {
   const tiles=composed?terrainElements(data.sector,data.encounter.terrain,b.mirror):[];
   const posts=b.enemies.filter(e=>e.relayPost),anchors=tiles.filter(tile=>tile.kind==='relay');
   if(posts.length!==anchors.length || !anchors.every(anchor=>posts.some(e=>e.x===anchor.x && e.y===anchor.y)))return false;
-  if(!validRotationBattle(data,b))return false;
+  if(!validSortie(data,node) || !validRotationBattle(data,b) || !validRegionalBattle(data,node))return false;
   const machines=b.enemies.filter(e=>e.type===mirrorMachineType);
+  const echoes=b.enemies.filter(e=>e.elite==='回声');
   function validMirrorPath(path,minimum){
     return Array.isArray(path) && path.length>=minimum && path.length<=8192 &&
       path.every(v=>point(v) && v.x>=0 && v.x<=16 && v.y>=0 && v.y<=10);
   }
-  if(machines.length && (machines.length!==1 || data.room!==galleryRoom || data.sector!==2 || b.wave!==2))return false;
+  if(machines.length && (machines.length!==1 || data.sector!==2 || (!regional && (data.room!==galleryRoom || b.wave<2 || (!long && b.wave!==2)))))return false;
   for(const enemy of b.enemies){
-    if(enemy.nextPath!==undefined && (![mirrorMachineType,scribeBoss].includes(enemy.type) || !validMirrorPath(enemy.nextPath,2)))return false;
+    if(enemy.nextPath!==undefined && (!(echoCarrier(enemy) || enemy.type===scribeBoss) || !validMirrorPath(enemy.nextPath,2)))return false;
     const echo=enemy.replay;
     if(echo===undefined)continue;
-    if(![mirrorMachineType,scribeBoss].includes(enemy.type) || !point(echo) || !validMirrorPath(echo.path,2) ||
+    if(!(echoCarrier(enemy) || enemy.type===scribeBoss) || !point(echo) || !validMirrorPath(echo.path,2) ||
       !between(echo.index,1,echo.path.length-1) || !positive(echo.start) || echo.start>data.time+mirrorWarningTime+1e-8 ||
       typeof echo.hit!=='boolean' || segmentDistance(echo,echo.path[echo.index-1],echo.path[echo.index])>1e-7)return false;
   }
@@ -455,40 +466,40 @@ function validVoyage(data) {
   const wings=b.enemies.filter(e=>e.silenceWing);
   if(wings.length>b.wave)return false;
   const echoSalvo=action=>silence>=8 && action==='回声齐射';
-  if(tethered.length && (tethered.length!==2 || !isEscortBerth(data.sector,data.room,node)))return false;
+  if(tethered.length && (tethered.length!==2 || !regional && !isEscortBerth(data.sector,data.room,node)))return false;
   if(data.room===carrierRoom){
     const ships=b.enemies.filter(e=>e.type===carrierType),ship=ships[0];
     if(data.sector!==1 || node.type!=='boss' || ships.length!==1 || !ship.boss || ship.hp<=0 ||
-       ship.maxHp!==carrierHealth || !between(ship.phase,1,2) || !uint(ship.turn) || !positive(ship.immune) ||
+       ship.maxHp!==(long?sortieBossHP(data.room):carrierHealth) || !between(ship.phase,1,2) || !uint(ship.turn) || !positive(ship.immune) ||
        typeof ship.charge!=='boolean' || (ship.shieldUntil!==undefined && !positive(ship.shieldUntil)) ||
        (ship.charge && ((!['装配','扇射'].includes(ship.action) && !echoSalvo(ship.action)) || !positive(ship.until) ||
          ship.interruptible!==(ship.action==='装配' || echoSalvo(ship.action)))))return false;
-    const bees=b.enemies.filter(e=>e!==ship && !e.silenceWing),occupied=bees.filter(e=>e.hp>0).map(e=>e.bay);
+    const bees=b.enemies.filter(e=>e!==ship && !e.silenceWing && e.type!==capacitor),occupied=bees.filter(e=>e.hp>0).map(e=>e.bay);
     if(bees.some(e=>e.boss || e.type!==0 || !carrierBees.some(member=>member[3]===e.bay)) ||
        new Set(occupied).size!==occupied.length)return false;
   }
   if(data.room===regentRoom){
     const ruler=b.enemies.find(e=>e.type===regentType),prism=b.enemies.find(e=>e.prism===true);
     const guard=b.enemies.find(e=>e.type===2);
-    if(b.enemies.length-wings.length!==3 || !guard || guard.boss || guard.prism!==undefined || guard.maxHp!==12 || !ruler?.boss || ruler.prism!==undefined ||
+    if(b.enemies.filter(e=>e.type!==capacitor).length-wings.length!==3 || !guard || guard.boss || guard.prism!==undefined || guard.maxHp!==12 || !ruler?.boss || ruler.prism!==undefined ||
        !prism || prism.boss || prism.type!==9 || prism.hp!==1 || prism.maxHp!==1 ||
        ruler.x!==8 || ruler.y!==5.05 || prism.x!==(b.mirror?16-8.55:8.55) || prism.y!==2.72 ||
-       ruler.maxHp!==regentHealth || ruler.hp<=0 || ruler.hp>regentHealth || ruler.phase!==(ruler.hp<=regentHealth/2?2:1) ||
+       ruler.maxHp!==(long?sortieBossHP(data.room):regentHealth) || ruler.hp<=0 || ruler.hp>ruler.maxHp || ruler.phase!==(ruler.hp<=ruler.maxHp/2?2:1) ||
        typeof ruler.charge!=='boolean' || !uint(ruler.turn) || !positive(ruler.immune) ||
        (ruler.phase===1?ruler.shieldUntil!==undefined:!positive(ruler.shieldUntil) || ruler.shieldUntil<wallShiftTime || ruler.shieldUntil>data.time+wallShiftTime+1e-8) ||
        (ruler.shieldFlash!==undefined && !positive(ruler.shieldFlash)) ||
        (ruler.charge && ((!['点射','扇射','重炮'].includes(ruler.action) && !echoSalvo(ruler.action)) || !positive(ruler.until))))return false;
   }
-  if(data.sector===finaleSector && !variant){
+  if(data.sector===finaleSector && !variant && !guard){
     const cores=b.enemies.filter(e=>e.type===8),core=cores[0];
-    if(node.type!=='boss' || cores.length!==1 || !isFinalCore(core) || core.maxHp!==finalCoreHealth ||
+    if(node.type!=='boss' || cores.length!==1 || !isFinalCore(core) || core.maxHp!==(long?sortieBossHP(data.room):finalCoreHealth) ||
       core.hp<=0 || core.hp>core.maxHp || core.phase!==(core.hp>core.maxHp/2?1:core.hp>core.maxHp*.3?2:3) ||
       core.x!==(core.phase===1?8:coreStationX(b.mirror)) || core.y!==(core.phase===1?5:3.2) ||
       typeof core.charge!=='boolean' || !uint(core.turn) || !positive(core.immune) ||
       (core.phase===1?core.shieldUntil!==undefined:!positive(core.shieldUntil) || core.shieldUntil>data.time+1.5+1e-8) ||
       (core.charge && ((!['重炮','扫射'].includes(core.action) && !echoSalvo(core.action)) ||
         core.interruptible!==(core.action==='重炮' || echoSalvo(core.action)) || !positive(core.until))))return false;
-    const pillars=b.enemies.filter(e=>e.pillar),others=b.enemies.filter(e=>e!==core && !e.pillar);
+    const pillars=b.enemies.filter(e=>e.pillar),others=b.enemies.filter(e=>e!==core && !e.pillar && e.type!==capacitor);
     if(core.pillar!==undefined || others.some(e=>e.boss || (e.type!==0 && !(e.type===9 && coreRelays.some(slot=>slot[3]===e.relaySlot)))) ||
       pillars.length!==(core.phase===3?2:0) || new Set(pillars.map(e=>e.pillar)).size!==pillars.length ||
       (core.phase===3 && others.some(e=>e.hp>0)) ||
@@ -502,7 +513,7 @@ function validVoyage(data) {
       Number.isFinite(v[1])&&v[1]>=0&&v[1]<=16&&Number.isFinite(v[2])&&v[2]>=0&&v[2]<=10;
     const doubled=data.encounter.threat==='增援加倍';
     if(!list(b.reserve,doubled?8:4,member))return false;
-    if(b.reserve.length && !doubled && (data.encounter.density<6||!groups[b.wave-1].support)){
+    if(b.reserve.length && !doubled && (data.encounter.density<6||!(groups[b.wave-1]??(long && sortieGroup(data.seed,data.sector,node,data.room,data.encounter.formation,b.wave))).support)){
       const expected=coreReserve(data.bossRulesVersion,data.sector,data.room,data.encounter,b.wave) ??
         (b.wave===1?outerOpening?.reserve:null);
       if(expected?.length!==b.reserve.length ||
@@ -540,12 +551,12 @@ function validVoyage(data) {
     if(arrow.nextWindowSample!==undefined && (arrow.observedWindows===undefined || !positive(arrow.nextWindowSample) ||
       arrow.nextWindowSample>data.time+.05+1e-8))return false;
     if(arrow.sampledReturn!==undefined && (arrow.sampledReturn!==true || !Array.isArray(b.arrow.windowTargets)))return false;
-    if(arrow.mirrorTrace!==undefined && ((!machines.length && variant!==rotationBosses[scribeBoss-firstRotationType]) || !validMirrorPath(arrow.mirrorTrace,1) ||
+    if(arrow.mirrorTrace!==undefined && ((!machines.length && !echoes.length && variant!==rotationBosses[scribeBoss-firstRotationType]) || !validMirrorPath(arrow.mirrorTrace,1) ||
       (arrow.state!=='back' && !(type==='双生' && arrow.state==='hand'))))return false;
     if(arrow.plateEnd!==undefined && (arrow.state!=='out' || type==='静默' || arrow.goal!=null || arrow.bend!=null ||
       !tiles.some(tile=>tile.kind==='plate') || !point(arrow.plateEnd) || arrow.plateEnd.x<0 || arrow.plateEnd.x>16 ||
       arrow.plateEnd.y<0 || arrow.plateEnd.y>10))return false;
-    if(arrow.deflectTo!==undefined && (!point(arrow.deflectTo) || data.room!==reflectorRoom ||
+    if(arrow.deflectTo!==undefined && (!point(arrow.deflectTo) || (!regional && data.room!==reflectorRoom) ||
       arrow.deflectTo.x<0 || arrow.deflectTo.x>16 || arrow.deflectTo.y<0 || arrow.deflectTo.y>10 ||
       !['out','wait'].includes(arrow.state) || arrow.goal!=null || b.enemies[arrow.last]?.type!==reflectorType ||
       !arrow.visited?.includes(arrow.last)))return false;
@@ -775,10 +786,10 @@ function restoreVoyage(slot) {
   document.getElementById('records').textContent=logs.join('\n');
   const node=currentNode();
   if(node && archiveEnabled){
-    if(sector>=2)discover('arrival/core');
-    const cleared=sector+Number(node.type==='boss' && data.stage!=='battle');
-    recoverArchive(voyageArrow,[...owned,...(rewardHistory.seen??[])],cleared,logs,silenceLevel,bossRoster);
-    if(cleared>sector && sectorClean)discover('achievement/clean');
+    if(sector===2 || sector===finaleSector)discover('arrival/core');
+    const cleared=completedRoutes.length+Number(node.type==='boss' && data.stage!=='battle');
+    recoverArchive(voyageArrow,[...owned,...(rewardHistory.seen??[])],cleared,logs,silenceLevel,bossRoster,bossRulesVersion);
+    if(cleared>completedRoutes.length && sectorClean)discover('achievement/clean');
     if(voyageStats.longest>=12)discover('achievement/chain');
     if(data.reward?.kind==='module')rememberModules(data.reward.options);
   }

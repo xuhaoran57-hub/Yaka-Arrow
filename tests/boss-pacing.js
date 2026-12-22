@@ -102,6 +102,9 @@ function trainBuildPacing(rules){
   return {median:times[13],quick:times.filter(seconds=>seconds<=15).length,fired};
 }
 
+// Fixed timing windows in this benchmark describe the original 25-room voyage.
+// The 34-room voyage has a separate thirteen-boss regression and duration comparison.
+const shortPacingRules=24;
 function runBossPacing(){
   const mixed=mixedTimingBuild,report=strongTimingBuild;
   const dock=timingCards('跃频、超频、永鸣、回旋、长链、穿甲尖、加速箭');
@@ -120,12 +123,12 @@ function runBossPacing(){
       for(let s=0;seeds.length<8;s++)if(drawBossRoster(s)[area]===room)seeds.push(s);
       const times=[];
       const changed=!!interactionHint(room),lateHull=area>=2 && !changed;
-      const cases=[[2,builds[area][2]],...builds[area].map(b=>[changed?13:currentBossRules,b])];
+      const cases=[[2,builds[area][2]],...builds[area].map(b=>[changed?13:shortPacingRules,b])];
       // Retain the historical speed check on an actual pre-rebalance voyage.
       if(area===0)cases.push([10,outerBuilds[2]]);
       if(lateHull)cases.push([18,coreBuilds[2]]);
       if(room===3 || room===28)cases.push([room===3?10:11,outerBuilds[0]]);
-      if(changed)for(const build of builds[area])cases.push([currentBossRules,build]);
+      if(changed)for(const build of builds[area])cases.push([shortPacingRules,build]);
       for(const [rules,build] of cases){
         const samples=[];
         for(const seed of seeds){
@@ -184,7 +187,7 @@ function runBossPacing(){
 
   // A fixed jump build that could clear both phases before the first volley.
   const jumps=timingCards('跃频、加速箭、穿甲尖、余锋、超频、穿甲尖、远渡、永鸣、回旋、长链、返刃、标频、穿甲尖、雪崩、加速箭、返刃、轻步、追击、截频、消音、复写、轻步');
-  for(const rules of [22,currentBossRules]){
+  for(const rules of [22,shortPacingRules]){
     const board=()=>{boardTimingTrial(2696513289,null,jumps,rules,2,'标准','fork');setHealth(5);};
     board();
     let home,park,casts=0;
@@ -213,8 +216,8 @@ function runBossPacing(){
     if((times[0]>times[1])!==(rules>=23))failures.push('规则 23 应奖励反潮 '+rules);
     rows.push('星仪连跳 · 规则 '+rules+' · 悬停 / 遇线 '+times.map(s=>s.toFixed(2)).join(' / '));
   }
-  const prior=trainBuildPacing(18),now=trainBuildPacing(currentBossRules);
-  for(const [version,r] of [[18,prior],[currentBossRules,now]]){
+  const prior=trainBuildPacing(18),now=trainBuildPacing(shortPacingRules);
+  for(const [version,r] of [[18,prior],[shortPacingRules,now]]){
     rows.push('列车实装 · 规则 '+version+' · 中位 '+r.median.toFixed(2)+' 秒 · 15 秒内 '+r.quick+'/27 · 发出扇射 '+r.fired+'/27');
   }
   if(!(prior.quick===27 && prior.fired<=5 && now.median>=15 && now.median<=35 && now.quick<=13 && now.fired>=21))
@@ -222,23 +225,23 @@ function runBossPacing(){
   boardTimingTrial(3975435671,null,report,18,2);
   if(!flyTideTrial('遇线') || Math.abs(t-6.98)>1 || !m.bossMoves)failures.push('原评测种子未复现约七秒的反潮速杀');
   rows.push('规则 18 星仪 / '+t.toFixed(2)+' 秒 / 反潮 '+m.bossMoves+' 次');
-  boardTimingTrial(3975435671,null,report,currentBossRules,2);
+  boardTimingTrial(3975435671,null,report,shortPacingRules,2);
   if(!flyTideTrial('遇线') || t<8 || t>15 || !m.bossMoves)failures.push('新版星仪反潮成型节奏异常');
-  rows.push('当前星仪 / '+t.toFixed(2)+' 秒 / 反潮 '+m.bossMoves+' 次');
+  rows.push('规则 24 星仪 / '+t.toFixed(2)+' 秒 / 反潮 '+m.bossMoves+' 次');
   const tideSeeds=[3975435671,1,3,6,7,14,16,17];
   const tideWins=[0,0,0,0];
   for(const runSeed of tideSeeds){
     for(const [i,[build,policy]] of [[mixed,'悬停'],[mixed,'遇线'],[report,'悬停'],[report,'遇线']].entries()){
-      boardTimingTrial(runSeed,null,build,currentBossRules,2);
-      if(boss.type!==tideBoss)throw Error('当前星仪对照的种子失配');
+      boardTimingTrial(runSeed,null,build,shortPacingRules,2);
+      if(boss.type!==tideBoss)throw Error('规则 24 星仪对照的种子失配');
       if(flyTideTrial(policy))tideWins[i]++;
       if(policy==='遇线' && !m.bossMoves)failures.push('抓住金线未触发反潮 '+runSeed);
     }
   }
   if(tideWins[0]>=tideWins[1] || tideWins.slice(1).some(wins=>wins!==tideSeeds.length))failures.push('星仪两种配装的收箭对照失效');
-  rows.push('当前星仪 · 常规悬停 / 常规遇线 / 成型悬停 / 成型遇线（通关） '+tideWins.map(wins=>wins+'/8').join(' · '));
+  rows.push('规则 24 星仪 · 常规悬停 / 常规遇线 / 成型悬停 / 成型遇线（通关） '+tideWins.map(wins=>wins+'/8').join(' · '));
   for(const arrow of ['标准','静默']){
-    boardTimingTrial(3975435671,null,arrow==='标准'?[0]:[],currentBossRules,2,arrow);
+    boardTimingTrial(3975435671,null,arrow==='标准'?[0]:[],shortPacingRules,2,arrow);
     if(!flyTideTrial('遇线') || !m.bossMoves)failures.push(arrow+'箭基础反潮路线未通关');
   }
   const shared=timingCards('跃频、超频、长链、回声探路、永鸣、回旋、余锋、蓄鸣、穿甲尖、远渡、加速箭、返刃');
@@ -246,7 +249,7 @@ function runBossPacing(){
     let seed=0;
     while(drawBossRoster(seed)[area]!==room)seed++;
     for(const arrow of Object.keys(arrowTypes)){
-      boardTimingTrial(seed,null,shared,currentBossRules,area,arrow);
+      boardTimingTrial(seed,null,shared,shortPacingRules,area,arrow);
       if(boss.type===tideBoss)flyTideTrial('遇线');
       else if(room===regentRoom)flyMirrorBattle();
       else flyDockBattle();
@@ -255,7 +258,7 @@ function runBossPacing(){
   }
   let finalSeed=0;
   while(drawBossRoster(finalSeed)[finaleSector]!==sectorPlans[finaleSector].bossRoom)finalSeed++;
-  boardTimingTrial(finalSeed,null,mixed,currentBossRules,finaleSector);
+  boardTimingTrial(finalSeed,null,mixed,shortPacingRules,finaleSector);
   while(t<1)tick(simulationStep);
   const relay=es.find(e=>e.relaySlot);
   loseEnemyHealth(relay,relay.hp);
@@ -317,7 +320,7 @@ function runSteadyBossPacing(){
   const dock=timingCards('跃频、标频、择新、扩幅、穿甲尖、加速箭、返刃');
   const decks=[outer,dock,mixedTimingBuild,mixedTimingBuild];
   const rows=['静默 0 · 标准箭 · 两次发箭至少间隔 1 秒，回手后等 200 毫秒，蓄鸣等 400 毫秒',
-    '首领 / 种子 / 规则 11 → 当前（结果，秒，发箭，受击，机关）'];
+    '首领 / 种子 / 规则 11 → 24（结果，秒，发箭，受击，机关）'];
   const errors=[];
   for(const [area,plan] of sectorPlans.entries()){
     const first=firstRotationRoom+area*2;
@@ -331,11 +334,11 @@ function runSteadyBossPacing(){
       };
       const describe=r=>[r.won?'击破':r.seconds>=300?'超时':'战败',r.seconds.toFixed(2),r.casts,r.hurt,r.moves].join('，');
       const old=replay(keys[0],11);
-      const current=keys.map(key=>replay(key,currentBossRules));
+      const current=keys.map(key=>replay(key,shortPacingRules));
       rows.push(bossTitle(room)+' / '+keys[0]+' / '+describe(old)+' → '+describe(current[0]));
       rows.push('  其余种子 · '+keys.slice(1).map((key,j)=>key+' '+describe(current[j+1])).join(' / '));
       if(interactionHint(room)){
-        const idle=keys.map(key=>replay(key,currentBossRules,true));
+        const idle=keys.map(key=>replay(key,shortPacingRules,true));
         const wins=list=>list.filter(r=>r.won).length;
         rows.push('  出生点固定收箭 '+wins(idle)+'/4 · 主动应对 '+wins(current)+'/4');
         if(wins(idle)===keys.length || current.some(r=>!r.moves))

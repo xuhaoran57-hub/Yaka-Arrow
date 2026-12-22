@@ -1,4 +1,6 @@
 function runCombatRegressions() {
+  // Authored two-wave rooms, seven-layer maps and fixed shop seeds predate the relay.
+  const legacyRun=key=>newRun(key,undefined,0,true,24);
   const rates = [15, 20, 30, 60, 120, 144];
   const referenceRuns = new Map();
   const report = {passed:0, failures:[], rows:[]};
@@ -48,7 +50,7 @@ function runCombatRegressions() {
     }
     // Start one of the room layouts directly, outside the route, at a given density.
     function room(index,density=0,type='battle',extra={}) {
-      newRun(runSeed);
+      legacyRun(runSeed);
       // Fight from the sector entrance so autosaves stay on a valid route.
       route=[chart.start];nodeId=chart.start;
       startEncounter(index,{type,layer:1,density,...extra});
@@ -942,7 +944,7 @@ function runCombatRegressions() {
 
     check('致命弹幕在旧档和新档中均可正确结算',()=>{
       for(const legacy of [false,true]){
-        launchVoyage();setHealth(1);
+        launchVoyage();setHealth(1);if(m.sortie)m.sortie.plate=0;
         volley({type:2,x:p.x,y:p.y,angle:0,charge:true,action:'点射'},1,0,5);
         if(legacy){delete shots[0].sourceType;delete shots[0].attack;}
         writeVoyage();const slot=readVoyage();equal(slot.state,'ready','带飞行中子弹的航次能保存');
@@ -1096,7 +1098,7 @@ function runCombatRegressions() {
     }));
 
     check('试玩门牌快照、改选、穿门读档、限时结算和旧档接续',()=>{
-      newRun(6);threatVersion=1;owned=[0];route=[chart.start,1];nodeId=1;setHealth(4);crystals=7;openExits();
+      legacyRun(6);threatVersion=1;owned=[0];route=[chart.start,1];nodeId=1;setHealth(4);crystals=7;openExits();
       if(!trialMode){equal('trialDraft' in readVoyage().data,false,'正式航次不写试玩门牌');return;}
       const last=()=>trialDraft.doors.at(-1);
       equal([last().chosen,last().hp,last().crystals,last().options.map(o=>o.threat)],[null,4,7,['限时',null]],'门打开时记录两个实际门牌和资源');
@@ -1437,7 +1439,7 @@ function runCombatRegressions() {
       runEchoes=13;rewardHistory.prepClaimed=true;
       enterNode(chart.boss);syncClock();boss.hp=0;frames();panelButtons()[0].click();
       hallDoors[0].button.click();arrive();
-      const balance=meta.echoes;setHealth(1);inv=0;hurt();tick(simulationStep);
+      const balance=meta.echoes;setHealth(1);inv=0;if(m.sortie)m.sortie.plate=0;hurt();tick(simulationStep);
       equal([sector,meta.echoes-balance,runEchoes,readVoyage().state],[1,26,53,'empty'],'船坞落败按全程已赚 53 残响折半');
       equal(document.querySelectorAll('#route-map svg').length,2,'战败也保留外环和船坞航迹');
     });
@@ -1508,7 +1510,7 @@ function runCombatRegressions() {
 
     check('旧泊位待返航存档续接模块，已入账的旧航次只结束一次',()=>{
       for(const settled of [false,true]){
-        newRun(runSeed);completedRoutes=[chartRoutes(chart)[0]];sector=1;dockLayout=1;chart=generateChart(seed,sector,dockLayout);
+        legacyRun(runSeed);completedRoutes=[chartRoutes(chart)[0]];sector=1;dockLayout=1;chart=generateChart(seed,sector,dockLayout);
         route=[chart.start];enterNode(chart.nodes.find(node=>node.layer===2 && node.type===(settled?'battle':'elite')).id);
         const data=captureVoyage();data.stage='reward';delete data.battle;
         delete data.dockLayout;data.crystals=19;data.runEchoes=85;data.reward={kind:'notice',text:settled?'护航装配线已清':'重装泊位已清'};
@@ -1566,7 +1568,7 @@ function runCombatRegressions() {
     });
     check('四种威胁从门牌进入实战，存档、升档与限时失败',()=>{
       for(const [s,id,kind] of [[0,3,'增援加倍'],[1,8,'精英随行'],[6,3,'限时'],[13,3,'静默场']]){
-        newRun(s);threatVersion=1;
+        legacyRun(s);threatVersion=1;
         const path=chartRoutes(chart).find(trail=>trail.includes(id));route=path.slice(0,path.indexOf(id));nodeId=route.at(-1);
         owned=[0];openExits();const door=hallDoors.find(d=>d.key===id);
         equal([door.threat,door.button.getAttribute('aria-label').includes(threatLabel(kind)),threatFor(chart.nodes[id],s,0,0)],[kind,true,null],'门牌可见，旧规则无词缀');
@@ -1658,7 +1660,7 @@ function runCombatRegressions() {
       }
     });
     check('暂停战报采集当前连锁、有效受击与完美接箭，旧档保留统计边界',()=>{
-      launchVoyage();tickUntil(()=>live().length>=2,'首波登场');
+      launchVoyage();if(m.sortie)m.sortie.plate=0;tickUntil(()=>live().length>=2,'首波登场');
       input(' ',true);tickUntil(()=>a.hops>=2,'主箭连锁');input(' ',false);tickUntil(()=>arrowsHome(),'回手');
       voyagePerfect=100;voyageStats.perfect=100;
       input(' ',true);equal(voyageStats.perfect,101,'解锁后的第 101 次仍计入本局战报');
@@ -1855,7 +1857,7 @@ function runCombatRegressions() {
     });
 
     check('旧航次穿门与母舰战斗原位续玩，新航次采用八层船坞',()=>{
-      newRun(runSeed);
+      legacyRun(runSeed);
       function loadOldSlot(){
         const data=captureVoyage();delete data.dockLayout;delete data.bossRoster;
         localStorage.setItem(voyageKey,JSON.stringify(data));
@@ -1880,7 +1882,7 @@ function runCombatRegressions() {
     });
 
     check('双炉错时蓄力、独立打断与读档后的增援',()=>{
-      newRun(runSeed);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
+      legacyRun(runSeed);completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
       const node=chart.nodes.find(n=>n.room===18 && n.type==='battle');
       const trail=chartRoutes(chart).find(trail=>trail.includes(node.id));route=trail.slice(0,trail.indexOf(node.id));
       owned=[6];enterNode(node.id);
@@ -2128,7 +2130,7 @@ function runCombatRegressions() {
     });
 
     function boardShipyard(s,arrow='标准',build=[],legacy=false){
-      newRun(s);voyageArrow=arrow;
+      legacyRun(s);voyageArrow=arrow;
       // Match restoreVoyage: an unversioned roster cannot emit new battle metrics.
       if(legacy){roomVersion=0;bossRoster=null;bossRulesVersion=0;chart=voyageChart(0);}
       if(arrow==='静默' || arrow==='共振')voyagePoolVersion=currentPoolVersion;
@@ -2945,7 +2947,7 @@ function runCombatRegressions() {
         equal(validVoyage(bad),false,'旧标准箭航次不能混入重鸣卡');
       }
       equal([canTakeModule(moduleCatalog[57],[18],'重鸣'),canTakeModule(moduleCatalog[18],[57],'重鸣')],[false,false],'失真长线和完全依赖回程伤害的重碾双向互斥');
-      newRun(launchPoolVersion()===2?0:3);voyageArrow='重鸣';owned=[3];crystals=6;route=[chart.start];
+      legacyRun(launchPoolVersion()===2?0:3);voyageArrow='重鸣';owned=[3];crystals=6;route=[chart.start];
       enterNode(chart.nodes.find(node=>node.type==='shop').id);
       const index=pendingReward.stock.findIndex(item=>item.id===57),button=panelButtons()[index];
       equal([button?.disabled,button?.textContent.includes('重鸣箭专属'),pendingReward.stock[index]?.price],[false,true,6],'实装商店出售稀有重碾');
@@ -3060,7 +3062,7 @@ function runCombatRegressions() {
           equal([ids.includes(52),ids.includes(53)],[type==='标准',type==='标准'],'奖励与货架分别遵守标准箭专属前置');
         }
       }
-      newRun(launchPoolVersion()===2?0:3);owned=[3];crystals=6;route=[chart.start];enterNode(chart.nodes.find(node=>node.type==='shop').id);
+      legacyRun(launchPoolVersion()===2?0:3);owned=[3];crystals=6;route=[chart.start];enterNode(chart.nodes.find(node=>node.type==='shop').id);
       const index=pendingReward.stock.findIndex(item=>item.id===53),shelf=readVoyage();
       equal([shelf.state,index>=0,panelButtons()[index]?.textContent.includes('标准箭专属')],['ready',true,true],'真实商人提供稀有换位');
       panelButtons()[index].click();restoreVoyage(readVoyage());
@@ -3183,7 +3185,7 @@ function runCombatRegressions() {
     });
 
     check('双生限定卡来自正常奖励与商人，货架、牌面和随机序列可直接续玩',()=>{
-      newRun(launchPoolVersion()===2?0:3);voyageArrow='双生';owned=[3];crystals=6;route=[chart.start];
+      legacyRun(launchPoolVersion()===2?0:3);voyageArrow='双生';owned=[3];crystals=6;route=[chart.start];
       enterNode(chart.nodes.find(node=>node.type==='shop').id);
       const index=pendingReward.stock.findIndex(item=>item.id===55);
       equal([index>=0,panelButtons()[index]?.textContent.includes('双生箭专属')],[true,true],'稀有合流在真实货架');
@@ -3425,7 +3427,7 @@ function runCombatRegressions() {
         equal([phase,pendingReward,revealed],['end',null,true],'航次结束');
         return snapshot;
       }
-      newRun(runSeed);syncClock();
+      legacyRun(runSeed);syncClock();
       const first=clearRun();
       equal([sector,completedRoutes[0].length,route.length,readVoyage().state],[1,7,8,'empty'],'经过七个外环节点和八个船坞节点');
       equal(document.querySelector('#panel').textContent.includes(bossTitle(chart.nodes[chart.boss].room)+'已击破'),true,'母舰锚地返航');

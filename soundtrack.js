@@ -31,7 +31,7 @@ const soundtrack=(()=>{
     // Recover unlocks with independent evidence from saves predating the player.
     for(const entry of meta.journal??[]){
       if(entry.comparison!==undefined)continue;
-      entry.trails.forEach((trail,i)=>{if(trail.length)found.add(gameMusic.zones[i]);});
+      entry.trails.forEach((trail,i)=>{if(trail.length)found.add(gameMusic.zones[voyageOrder(entry.bossRulesVersion)[i]]);});
       found.add(entry.won?'victory':'loss');
     }
     gameMusic.zones.forEach((id,i)=>{

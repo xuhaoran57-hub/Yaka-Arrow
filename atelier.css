@@ -84,6 +84,14 @@ body[data-training] .utility { display: none; }
   content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: #fff0ca; box-shadow: 1px 0 #090817;
 }
 .encounter[data-phases="3"] #target-meter::before { left: 30%; z-index: 1; }
+.encounter[data-cuts="50-25"] #target-meter::before { left: 25%; }
+.encounter[data-cuts="65-30"] #target-meter::after { left: 65%; }
+.encounter[data-phases="4"] #target-meter::after {
+  content: ""; position: absolute; inset: -2px 0; pointer-events: none;
+  background: linear-gradient(to right, transparent 30%, #fff0ca 30% calc(30% + 2px),
+    transparent calc(30% + 2px) 50%, #fff0ca 50% calc(50% + 2px),
+    transparent calc(50% + 2px) 75%, #fff0ca 75% calc(75% + 2px), transparent calc(75% + 2px));
+}
 .vitals { gap: clamp(4px,.9cqw,15px); }
 #life-caption, #life-value { flex: none; }
 #life-pips { flex: 1; display: flex; align-items: center; gap: clamp(1px,.3cqw,6px); min-width: 0; }

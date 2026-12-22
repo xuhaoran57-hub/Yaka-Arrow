@@ -1,6 +1,6 @@
 // All poses use simulation time. The deck, hit regions and targeting stay in world space.
 const quietEnemyMotion=matchMedia('(prefers-reduced-motion: reduce)');
-function enemyWindup(e){return e.windup??(rotationActor(e)?1:e.type>=6?1.35:1);}
+function enemyWindup(e){return e.region?.cast?regionalCastTimes[e.action]:e.windup??(rotationActor(e)?1:e.type>=6?1.35:1);}
 function chargeProgress(e,now){return e.charge && Number.isFinite(e.until)?clampUnit(1-(e.until-now)/enemyWindup(e)):0;}
 function motionPulse(age,duration){return age>=0 && age<duration?1-age/duration:0;}
 function enemyPose(e,now){
@@ -197,7 +197,7 @@ function drawUnitFittings(e,pose,size,now){
   }
   ctx.restore();
 }
-const plateLights={加固:'#ffcf89',迅捷:'#fc8d73',召集:'#ffe9a4',共鸣:'#91eaff',静默:'#d7bcff'};
+const plateLights={蜂拥:'#61ffce',分裂:'#ff9172',修复:'#75f4a2',供能:'#71c7ff',相位:'#cf9aff',回声:'#ff90ea',加固:'#ffcf89',迅捷:'#fc8d73',召集:'#ffe9a4',共鸣:'#91eaff',静默:'#d7bcff'};
 const mountSockets=[[.17,-.055],[.23,-.15],[.22,-.04],[.13,-.14],[.22,-.14],[.22,-.01]];
 const mountSheets=new Map();
 function elitePlate(affix){

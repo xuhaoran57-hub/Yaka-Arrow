@@ -14,7 +14,7 @@ async function runMusicChecks(){
     $('#options-back').click();updateSceneMusic();check(!last[10] && last[9]==='menu','退出试听');
     openOptions(true);updateSceneMusic();check(!last[0] && $('#track-row').hidden,'暂停设置');
     showMainMenu();
-    for(sector=0;sector<4;sector++){
+    for(sector of longRoute){
       phase=sector===3?'end':'hub';updateSceneMusic();
       check(last[0] && !last[1] && last[5]===sector && !last[9],'星区 '+sector);
     }
@@ -23,7 +23,7 @@ async function runMusicChecks(){
     }
     resetSceneState();check(!resultMusic,'离开结算');
   }finally{sound.updateMusic=real;}
-  const lines=['菜单、暂停、音量存储、试听、四区和结算路由通过'];
+  const lines=['菜单、暂停、音量存储、试听、五区和结算路由通过'];
   const load=gameMusic.library(),rate=32000;
   const lengths={menu:48,outer:64,dock:45,inner:60,final:48,boss:40,victory:8,loss:9};
   let count=0;
