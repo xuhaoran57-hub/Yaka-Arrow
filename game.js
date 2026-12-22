@@ -157,6 +157,7 @@ function activateScene() {
   if(encounter?.type==='boss')discover('soundtrack/boss');
  }
  prev = performance.now();
+ resetForegroundClock(prev);
  panel('');
  if(phase==='play')playCanvas.focus({preventScroll:true});
 }
@@ -1368,6 +1369,10 @@ function hurt(attacker,attack='接触',sourceType=attacker?.type,salvo=false){
  m.hurt++;voyageStats.hurt++;sectorClean=false;
  breakDefeatRun();
  const loss=has(19)?2:1;
+ if(attack==='接触' && p.hp>0 && m.sortie?.pressure){
+  const row=m.sortie.pressure[wave-1];
+  row.contacts++;row.damage+=Math.min(loss,p.hp);
+ }
  if(salvo && p.hp>0 && m.core?.salvo){
   m.core.salvo.hits++;
   m.core.salvo.damage+=Math.min(loss,p.hp);
@@ -1875,6 +1880,7 @@ onkeyup=e=>{
  controlInput(k,false,'keyboard',e.timeStamp);
 };
 onblur=()=>{
+ accountForegroundTime(performance.now());
  clearControlInputs();cancelCastInput();
  if(phase==='play' || phase==='hub'){
   phase='paused';writeVoyage();showPause();
@@ -1903,7 +1909,24 @@ for(const b of document.querySelectorAll('[data-k]')){
   b.onpointercancel=b.onlostpointercapture=e=>controlInput(b.dataset.k,false,e.pointerId,e.timeStamp,false);
 }
 $('#pause').onclick=()=>{if(phase==='paused'){activateScene();draw();}else onblur();};
+// Input can advance the scene between animation frames. Charge each interval once,
+// including visible decision time, independently of the simulation catch-up limit.
+let foregroundAt=null;
+function resetForegroundClock(now=performance.now()){
+ foregroundAt=document.hidden?null:now;
+}
+function accountForegroundTime(now){
+ if(document.hidden){foregroundAt=null;return;}
+ const from=foregroundAt??now;
+ foregroundAt=Math.max(from,now);
+ if(now<=from || bossRulesVersion<25 || training || sparring || revealed)return;
+ if(phase==='play' || phase==='hub' && doorway?.kind!=='base' || phase==='end' && pendingReward)
+  voyageStats.activeSeconds=(voyageStats.activeSeconds??0)+(now-from)/1000;
+}
+document.addEventListener('visibilitychange',()=>resetForegroundClock());
+window.addEventListener('pageshow',()=>resetForegroundClock());
 function advanceScene(now){
+ accountForegroundTime(now);
  const dt=Math.max(0, Math.min(.25,(now-prev)/1000));prev=Math.max(prev,now);
  if(phase==='play' || phase==='hub'){
   const scene=phase;
@@ -1932,9 +1955,6 @@ function updateSceneMusic(){
 }
 function frame(now){
  const scene=phase,dt=advanceScene(now);
- if(bossRulesVersion>=25 && !training && !sparring && !document.hidden && !revealed &&
-    (scene==='play' || scene==='hub' && doorway?.kind!=='base' || scene==='end' && pendingReward))
-   voyageStats.activeSeconds=(voyageStats.activeSeconds??0)+dt;
  updateSceneMusic();
  if(scene==='play' || scene==='hub'){
   draw();
@@ -1954,6 +1974,8 @@ function frame(now){
 }
 phase='menu';requestAnimationFrame(frame);
 window.addEventListener('pagehide',()=>{
+ accountForegroundTime(performance.now());
+ foregroundAt=null;
  if(phase!=='menu')writeVoyage();
  if(trialMode==='random')flushTrialUpload(true);
 });

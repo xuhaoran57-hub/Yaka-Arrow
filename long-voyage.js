@@ -101,12 +101,16 @@ function reinforcePlate(){
   const s=m.sortie;
   if(!s || s.plate)return;
   s.plate=1;s.charge=0;
+  // Wave entry tops up before its row exists. Count only in-wave recovery here.
+  const row=s.pressure?.[wave-1];
+  if(row)row.restored++;
   fx.push({x:p.x,y:p.y-.6,msg:'护盾恢复',end:t+.55});
 }
 function blockSortieHit(){
   const s=m.sortie;
   if(!s?.plate)return false;
   s.plate--;s.blocks++;s.charge=0;inv=t+1.05;
+  if(s.pressure)s.pressure[wave-1].blocks++;
   fx.push({x:p.x,y:p.y-.6,msg:'护盾抵挡',end:t+.6});sound.play('armor');
   return true;
 }
@@ -137,6 +141,11 @@ function deploySortie(arrivals){
   }
   s.started=t;reinforcePlate();
   if(sector===2 || sector===1 && wave===2)s.plate=2;
+  if(sector===2){
+    // Do not invent earlier waves when resuming an older save.
+    if(wave===1)s.pressure=[];
+    s.pressure?.push({hp:p.hp,contacts:0,damage:0,blocks:0,restored:0});
+  }
   if(n===sentinelRoom && wave===1)makeElite(arrivals[0]);
   for(const e of arrivals){
     scaleWaveEnemy(e);
@@ -435,6 +444,8 @@ function validSortie(data,node){
   const time=x=>Number.isFinite(x) && x>=0;
   const target=i=>count(i) && foes[i];
   if(!s || s.mission!==mission || ![0,1,2].includes(s.plate) || !count(s.blocks) ||
+     (s.pressure!==undefined && (area!==2 || node.type==='boss' ||
+       !validWavePressure(s.pressure,b.wave,s.blocks,b.metrics.hurt))) ||
      !count(s.charge) || s.charge>=plateHits(area) || !time(s.started) || s.started>now ||
      (s.chargeAt!==undefined && (!time(s.chargeAt) || s.chargeAt>now+1)) ||
      (s.next!==undefined && (!time(s.next) || s.next>now+8.0001)) ||

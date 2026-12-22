@@ -1,7 +1,7 @@
 // Usage: node tools/summarize-playtests.cjs [--as-of now|ISO8601] <JSON files or directories>
 const fs=require('node:fs');
 const path=require('node:path');
-const {validSortieReport,regionalNames,regionalAffixes,lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validCoreCounts,validTactics}=require('./playtest-counts.js');
+const {validSortieReport,regionalNames,regionalAffixes,lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validBeaconOrders,validCoreCounts,validTactics}=require('./playtest-counts.js');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
 const finaleNames={twins:'双弦扫荡',fork:'星群分裂',relay:'星印连锁',trace:'回声复奏',counter:'截频震荡',rhythm:'重奏蓄能',silent:'静海贯星'};
 const refitNames=['连跳分裂','标记连爆','回程留痕','打断反击','双生交汇','连贯接箭'];
@@ -102,7 +102,7 @@ function doorReport(players){
           spending.set(label,total);transactions++;spent+=item.amount;
         }
       }
-      if(door.entryCrystals!==undefined && picked==='跃迁' && door.sector===(run.bossRulesVersion>=25?'中继站':'船坞'))coreBalances.push(door.entryCrystals);
+      if(door.entryCrystals!==undefined && picked==='跃迁' && arrivalSector(run,door)==='内核')coreBalances.push(door.entryCrystals);
       if(door.shopAffordable!==undefined && door.after && door.entryCrystals!==undefined){
         shops++;
         const paid=door.purchases && !door.purchasesPartial?door.purchases.length>0:
@@ -324,13 +324,22 @@ function summarize(samples,activity){
     '观察截止 · '+[...players.values()].filter(p=>p.activity.observed.extended).length+' 人按收集截止时间延长观察，其余截至本机导出',
     '抵达外环首领前见过传说 '+rate(gold,bossArrivals),
     '双频可选时选取 '+rate(dualPicked,dualAvailable)+' · 威胁可避开时进入 '+rate(threatTaken,threatOffered),
-    ...durationReport(launched),...actionReport(launched),...refitReport(launched),...growthReport(launched),...lockReport(launched),...regionalReport(launched),...innerReport(launched),...tacticsReport(launched),
+    ...durationReport(launched,samples[0]?.simulated),...actionReport(launched),...refitReport(launched),...growthReport(launched),...lockReport(launched),...regionalReport(launched),...innerReport(launched),...tacticsReport(launched),
     ...betaReport(players),...doorReport(players)].join('\n');
 }
 
-function durationReport(orderedRuns){
-  const runs=orderedRuns.flat().filter(r=>r.bossRulesVersion>=25 && r.activeSeconds>0 && r.won!==null);
+function durationReport(orderedRuns,simulated){
+  const settled=orderedRuns.flat().filter(r=>r.bossRulesVersion>=25 && r.won!==null);
+  if(!settled.length)return [];
+  if(simulated)return ['航次用时 · 模拟 '+settled.length+' 趟，前台时长不参与统计'];
   const lines=[];
+  const combatTime=r=>(r.doors??[]).reduce((sum,d)=>sum+(d.battle?.seconds??0),0);
+  // The run clock rounds to whole seconds and each of at most 35 battles to 0.01 s.
+  const measured=settled.filter(r=>r.activeSeconds>0);
+  const runs=measured.filter(r=>r.activeSeconds+1>=combatTime(r));
+  if(measured.length<settled.length || runs.length<measured.length)
+    lines.push('航次用时 · 待核验 '+(settled.length-runs.length)+' 趟 · 缺有效前台用时 '+(settled.length-measured.length)+
+      ' · 前台短于战斗 '+(measured.length-runs.length)+' · 不计入时长中位数');
   for(const [name,test] of [['直达',r=>r.completed && r.doors?.length===34 && !r.doorsPartial],
     ['守卫',r=>r.completed && r.doors?.length===35 && !r.doorsPartial],['战败',r=>!r.won]]){
     const rows=runs.filter(test);
@@ -338,7 +347,8 @@ function durationReport(orderedRuns){
     lines.push('航次用时 · '+name+' '+rows.length+' 趟 · 前台中位 '+median(rows.map(r=>r.activeSeconds))+' 秒');
     if(name==='战败')continue;
     const battles=rows.map(r=>r.doors.filter(d=>d.battle).map(d=>d.battle));
-    lines.push('战斗用时 · '+name+' · 每航次中位 '+median(battles.map(group=>group.reduce((n,b)=>n+b.seconds,0)))+' 秒');
+    lines.push('战斗用时 · '+name+' · 每航次中位 '+median(rows.map(combatTime))+' 秒 · 前台减战斗中位 '+
+      median(rows.map(r=>Math.max(0,r.activeSeconds-combatTime(r))))+' 秒');
     const times=new Map();
     for(const b of battles.flat())if(b.sortie){
       const id=b.sortie.mission;
@@ -351,6 +361,14 @@ function durationReport(orderedRuns){
 }
 
 // Warp choices are logged at the departure door, before the sector changes.
+function arrivalSector(run,d){
+  if(d.chosen===null)return null;
+  if(d.options[d.chosen]?.kind!=='跃迁')return d.sector;
+  if(d.sector==='外环')return '船坞';
+  if(d.sector==='船坞')return run.bossRulesVersion>=25?'中继站':'内核';
+  if(d.sector==='中继站' && run.bossRulesVersion>=25)return '内核';
+  return d.sector==='内核'?'终局':null;
+}
 function finalPrepDoor(d){
   const kind=d.options[d.chosen]?.kind;
   return (d.sector==='内核' && kind==='跃迁' && d.room==='终局整备') ||
@@ -363,21 +381,32 @@ function relayPrepDoor(d){
   return d.sector==='中继站' && d.options[d.chosen]?.kind==='整备';
 }
 function prepReport(orderedRuns){
-  const services=['修理包','兑换残响'].map((kind,i)=>({kind,cost:i?10:4,arrived:0,left:0,bought:0,
+  const services=['中继站','内核','终局'].map(area=>({area,kind:area==='终局'?'兑换残响':'修理包',cost:area==='终局'?10:4,arrived:0,left:0,bought:0,
     known:0,full:0,short:0,eligible:0,taken:0,opening:[],forged:[],forgeFirst:0,stillEligible:0,afterForge:0}));
+  const [relay,repair,trade]=services;
+  let beacons=0,beaconKnown=0,beaconEligible=0,beaconTaken=0;
   for(const runs of orderedRuns)for(const run of runs){
     if(!(run.bossRulesVersion>=23))continue;
     for(const d of run.doors??[]){
-      const s=innerPrepDoor(d)?services[0]:finalPrepDoor(d)?services[1]:null;
+      const s=innerPrepDoor(d)?repair:finalPrepDoor(d)?trade:run.bossRulesVersion>=25 && relayPrepDoor(d)?relay:null;
       if(!s)continue;
       s.arrived++;
       if(!d.after || !d.purchases || d.purchasesPartial)continue;
       s.left++;
       const paid=d.purchases.findIndex(p=>p.source==='整备' && p.kind===s.kind);
       s.bought+=Number(paid>=0);
+      if(s===relay){
+        const ordered=d.purchases.some(p=>p.kind==='预购航标');
+        if(ordered)beacons++;
+        if(d.prepOffer?.beacon!==undefined){
+          beaconKnown++;
+          if(d.prepOffer.beacon)beaconEligible++;
+          if(ordered)beaconTaken++;
+        }
+      }
       if(!d.prepOffer)continue;
       s.known++;
-      const {balance,missing}=d.prepOffer,full=s===services[0] && !missing;
+      const {balance,missing}=d.prepOffer,full=s!==trade && !missing;
       s.opening.push(balance);
       // Full health and insufficient balance are mutually exclusive reasons here.
       if(full)s.full++;
@@ -394,12 +423,15 @@ function prepReport(orderedRuns){
       if(paid>forge)s.afterForge++;
     }
   }
-  const [repair,trade]=services,total=repair.left+trade.left;
-  const lines=total?['后期整备 · 已离舱 '+total+' 次 · 内核修理包 '+repair.bought+' 次 · 终局兑换残响 '+trade.bought+' 次']:[];
+  const total=relay.left+repair.left+trade.left;
+  const lines=total?['后期整备 · 已离舱 '+total+' 次'+(relay.arrived?' · 中继站修理包 '+relay.bought+' 次':'')+
+    ' · 内核修理包 '+repair.bought+' 次 · 终局兑换残响 '+trade.bought+' 次']:[];
+  if(relay.arrived)lines.push('整备明细 · 中继站预购航标 · 已购 '+beacons+' 次 · 首次可购状态缺失 '+(relay.left-beaconKnown)+
+    ' · 实买 / 首次可买 '+rate(beaconTaken,beaconEligible));
   for(const s of services)if(s.arrived){
-    lines.push('整备明细 · '+(s===repair?'内核':'终局')+s.kind+' · 到达 '+s.arrived+' · 已离舱且账本完整 '+s.left+
+    lines.push('整备明细 · '+s.area+s.kind+' · 到达 '+s.arrived+' · 已离舱且账本完整 '+s.left+
       ' · 未离舱或账本不全 '+(s.arrived-s.left)+' · 缺首次展示 '+(s.left-s.known)+
-      ' · 已知 '+s.known+(s===repair?' · 满血 '+s.full:'')+' · 余额不足 '+s.short+
+      ' · 已知 '+s.known+(s!==trade?' · 满血 '+s.full:'')+' · 余额不足 '+s.short+
       ' · 实买 / 首次可买 '+rate(s.taken,s.eligible)+' · 首次余额中位 '+median(s.opening)+
       ' · 精炼后余额中位 '+median(s.forged)+'（'+s.forged.length+' 次） · 先精炼 '+s.forgeFirst+
       ' · 其后实买 / 仍可买 '+rate(s.afterForge,s.stillEligible));
@@ -425,7 +457,7 @@ function tacticsReport(orderedRuns){
   const blocked=[0,0,0,0],continued=[0,0],wait=[],pending=[];
   const bosses=new Map(),pairs=new Map(),deaths=new Map();
   const affix=name=>({静默:'断链',共鸣:'遗盾'}[name]??name);
-  let people=0,inner=0,final=0,runs=0,leaves=0,resumes=0,doors=0,fights=0;
+  let people=0,longPlayers=0,relay=0,inner=0,final=0,runs=0,leaves=0,resumes=0,doors=0,fights=0;
   let calls=0,shields=0,seals=0,cuts=0,sealed=0,open=0;
   let close=0,active=0,normal=0;
   const bonus={known:0,triggers:0,hits:0,damage:0,kills:0},responses=new Map();
@@ -441,7 +473,10 @@ function tacticsReport(orderedRuns){
         if(a.stage==='door' && a.state==='active')open++;
       }
       for(const d of run.doors??[]){
-        if(d.chosen!==null)sectors.add(d.sector);
+        if(d.chosen!==null){
+          sectors.add(d.sector);
+          sectors.add(arrivalSector(run,d));
+        }
         if(d.forecast){forecast[d.forecast]++;if(d.detail)forecast[d.detail]++;}
         if(d.wait!==undefined){
           doors++;
@@ -502,6 +537,10 @@ function tacticsReport(orderedRuns){
         bosses.set(key,row);
       }
     }
+    if(current.some(r=>r.bossRulesVersion>=25)){
+      longPlayers++;
+      if(sectors.has('中继站'))relay++;
+    }
     if(sectors.has('内核'))inner++;
     if(sectors.has('终局'))final++;
   }
@@ -511,7 +550,8 @@ function tacticsReport(orderedRuns){
     (bonus.known?' · 有效 / 触发 '+rate(bonus.hits,bonus.triggers)+' · 实际多扣血 '+Number(bonus.damage.toFixed(2))+
       ' · 因加伤当次击破 '+bonus.kills+' 次':''));
   lines.push(...prepReport(orderedRuns));
-  if(people)lines.push('抵达人数 · 内核 '+rate(inner,people)+' · 终局 '+rate(final,people)+' · 按同版出航玩家去重');
+  if(people)lines.push('抵达人数 · 内核 '+rate(inner,people)+' · 终局 '+rate(final,people)+
+    (longPlayers?' · 中继站 '+rate(relay,longPlayers):'')+' · 按同版出航玩家去重');
   if(runs)lines.push('航次去向 · '+runs+' 趟 · 已结算 '+progress.settled+' · 保存返回 '+progress.saved+
     ' · 被新航次替换 '+progress.replaced+' · 进行中 '+progress.active+'（其中门前 '+open+'） · 累计保存返回 '+leaves+' 次 · 读档 '+resumes+' 次');
   if(doors || Object.values(forecast).some(Boolean))lines.push('探路 · 航标消耗 '+forecast.spent+' 次 · 模块 '+forecast.module+' 次 · 免费探路 '+forecast.gift+
@@ -565,6 +605,41 @@ function regionalReport(orderedRuns){
     ' · 未结算 '+r.active+' 战 · 胜场 '+rate(r.wins,r.seconds.length)+' · 无伤通关 '+rate(r.clean,r.seconds.length)+
     ' · 用时中位 '+median(r.seconds)+' 秒');
 }
+function innerPressureReport(orderedRuns){
+  const groups=new Map(),sources=new Map();
+  let battles=0,known=0;
+  function add(label,rows,lost,fatal){
+    const g=groups.get(label)??{n:0,lost:0,contacts:0,damage:0,blocks:0,restored:0,fatal:0};
+    g.n++;g.lost+=Number(lost);
+    if(lost && fatal?.endsWith(' · 接触'))g.fatal++;
+    for(const row of rows)for(const key of ['contacts','damage','blocks','restored'])g[key]+=row[key];
+    groups.set(label,g);
+  }
+  for(const run of orderedRuns.flat()){
+    if(!(run.bossRulesVersion>=25))continue;
+    for(const d of run.doors??[]){
+      const b=d.battle,s=b?.sortie;
+      if(!b || arrivalSector(run,d)!=='内核' || d.options[d.chosen]?.kind==='首领')continue;
+      battles++;
+      if(!s?.pressure)continue;
+      known++;
+      const rows=s.pressure,hp=rows[0].hp;
+      add('入战体力 '+(hp<=3?'1–3':hp<=6?'4–6':'7 及以上'),rows,!b.won,b.fatal);
+      add('进化 '+([...s.evolutions].sort().join('＋')||'无')+' · 融合 '+(s.fusion??'无'),rows,!b.won,b.fatal);
+      for(const [i,row] of rows.entries())add('第 '+(i+1)+' 波',[row],!b.won && i===rows.length-1,b.fatal);
+      if(!b.won){
+        const key=(d.room??'未知舱室')+' · 第 '+rows.length+' 波 · '+(b.fatal??'原因未知');
+        sources.set(key,(sources.get(key)??0)+1);
+      }
+    }
+  }
+  if(!battles)return [];
+  const lines=['内核近身 · 非首领战明细 '+rate(known,battles)+' · 各组分别统计，波内回盾不含换波补盾'];
+  for(const [label,g] of groups)lines.push('内核近身 · '+label+' · 战败 '+rate(g.lost,g.n)+' · 接触致命 '+g.fatal+
+    ' · 接触扣血 '+g.damage+' 点 / '+g.contacts+' 次 · 护盾抵挡 '+g.blocks+' 次 · 波内回盾 '+g.restored+' 层');
+  for(const [key,n] of [...sources].sort((a,b)=>b[1]-a[1]))lines.push('内核近身 · '+key+' · 战败 '+n+' 次');
+  return lines;
+}
 function innerReport(orderedRuns){
   const rows=new Map(),salvos=new Map();
   let offered=0,taken=0,pending=0;
@@ -596,7 +671,8 @@ function innerReport(orderedRuns){
       rows.set(key,s);
     }
   }
-  const lines=offered?['内核超载精英 · 有选择时进入 '+rate(taken,offered)]:[];
+  const lines=innerPressureReport(orderedRuns);
+  if(offered)lines.push('内核超载精英 · 有选择时进入 '+rate(taken,offered));
   if(pending || salvos.size)lines.push('双发齐射 · 未结算记录 '+pending+' 战');
   for(const [label,g] of salvos)lines.push('双发齐射 · '+label+' · 整场受击 '+rate(g.hurt,g.n)+
     ' · 战败 '+rate(g.lost,g.n)+(label==='已齐射'?' · 缺弹丸明细 '+(g.n-g.known)+' 战'+
@@ -692,7 +768,7 @@ function refitReport(orderedRuns){
     }
     byName.set(row.refit,r);
     if(row.bossRulesVersion>=13 && !row.doorsPartial){
-      const rank=doors.find(d=>d.sector==='内核' && d.battle)?.battle.refitStats?.rank;
+      const rank=doors.find(d=>arrivalSector(row,d)==='内核' && d.battle)?.battle.refitStats?.rank;
       if(rank!==undefined){coreRuns++;enhanced+=Number(rank>=2);awake+=Number(rank===3);}
     }
     if(!gift || row.doorsPartial)continue;
@@ -989,7 +1065,8 @@ function parseSample(s){
       (d.options[d.chosen]?.kind==='首领' || !['attacks','windows','bossCuts','answers','engines','wagons','couplers','breach','closed'].some(k=>d.battle.tactics[k])) &&
       d.battle.tactics.answers+d.battle.tactics.engines+d.battle.tactics.wagons+d.battle.tactics.couplers<=(d.battle.bossMechanic?.count??0))) &&
     (d.reserved===undefined || d.reserved===true) && (d.hold===undefined || ['兑现','失效'].includes(d.hold)) &&
-    (d.battle?.sortie===undefined || run.bossRulesVersion>=25 && validSortieReport(d.battle.sortie)) &&
+    (d.battle?.sortie===undefined || run.bossRulesVersion>=25 && validSortieReport(d.battle.sortie,d.battle.hurt) &&
+      (!d.battle.sortie.pressure || d.chosen!==null && arrivalSector(run,d)==='内核')) &&
     (d.battle?.fatal===undefined || name(d.battle.fatal)) && (d.battle?.phase===undefined || [1,2,3].includes(d.battle.phase) || (run.bossRulesVersion>=25 && d.sector==='终局' && d.battle.phase===4)) &&
     (d.battle?.refitUses===undefined || count(d.battle.refitUses)) &&
     d.options.every(o=>o.overload===undefined || (run.bossRulesVersion>=21 && d.sector==='内核' && o.kind==='精英' && o.overload===true)) &&
@@ -1031,8 +1108,11 @@ function parseSample(s){
       d.purchases.filter(p=>p.kind==='兑换残响').length<=1 && d.purchases.every(p=>p.kind!=='兑换残响' ||
         (run.bossRulesVersion>=23 && finalPrepDoor(d) && p.source==='整备' && p.amount===10 && p.module===undefined)))) &&
     (d.purchasesPartial===undefined || (d.purchasesPartial===true && Array.isArray(d.purchases))) &&
-    (d.prepOffer===undefined || (run.bossRulesVersion>=23 && !d.purchasesPartial &&
-      (innerPrepDoor(d) || finalPrepDoor(d) || (run.bossRulesVersion>=25 && relayPrepDoor(d))) && validPrepOffer(d.prepOffer,d.purchases,finalPrepDoor(d)))) &&
+    (d.prepOffer===undefined ? !d.purchases || validBeaconOrders(d.purchases,
+      (['外环','船坞'].includes(d.sector) && d.options[d.chosen]?.kind==='整备') || run.bossRulesVersion>=25 && relayPrepDoor(d)) :
+      run.bossRulesVersion>=23 && !d.purchasesPartial &&
+      (innerPrepDoor(d) || finalPrepDoor(d) || (run.bossRulesVersion>=25 && relayPrepDoor(d))) &&
+      validPrepOffer(d.prepOffer,d.purchases,finalPrepDoor(d),relayPrepDoor(d))) &&
     (d.battle?.bossMechanic===undefined || (d.battle.bossMechanic && [d.battle.bossMechanic.name,d.battle.bossMechanic.action].every(s=>typeof s==='string' && s.length>0 && s.length<=32) && count(d.battle.bossMechanic.count))) &&
     (d.battle?.bossMechanic?.locks===undefined || (run.bossRulesVersion>=17 && d.options[d.chosen]?.kind==='首领' &&
       lockBossNames.includes(d.battle.bossMechanic.name) && validLockCounts(d.battle.bossMechanic.locks,d.battle.hurt))) &&
@@ -1047,7 +1127,8 @@ function parseSample(s){
     validBuild(s.build) && Array.isArray(s.visits) && s.visits.every(v=>v && rowBuild(v) && day(v.day)) &&
     Array.isArray(s.doorAnswers) && s.doorAnswers.every(a=>a && validBuild(a.build) && typeof a.text==='string' && a.text.length<=300 &&
       (a.agreement===undefined || [1,2,3,4,5].includes(a.agreement)));
-  if(!visitData || typeof s.playerId!=='string' || !s.playerId || !time(s.exportedAt) ||
+  if(!visitData || (s.simulated!==undefined && typeof s.simulated!=='boolean') ||
+    typeof s.playerId!=='string' || !s.playerId || !time(s.exportedAt) ||
     (s.collectedAt!==undefined && !time(s.collectedAt)) ||
     (s.utcOffsetMinutes!==undefined && (!Number.isInteger(s.utcOffsetMinutes) || Math.abs(s.utcOffsetMinutes)>840)) ||
     !day(s.exportDay) || !Array.isArray(s.training) ||
@@ -1082,7 +1163,7 @@ function parseSample(s){
   const groups=new Map();
   function group(build){
     build??=null;
-    if(!groups.has(build))groups.set(build,{build,playerId:s.playerId,exportedAt:s.exportedAt,exportDay:s.exportDay,
+    if(!groups.has(build))groups.set(build,{build,...(s.simulated?{simulated:true}:{}),playerId:s.playerId,exportedAt:s.exportedAt,exportDay:s.exportDay,
       collectedAt:s.collectedAt,utcOffsetMinutes:s.utcOffsetMinutes,days:[],runs:[],training:[],drills:[]});
     return groups.get(build);
   }
@@ -1120,13 +1201,18 @@ if(require.main===module){
     const samples=files.flatMap(file=>{
       try{return readSample(file);}catch(error){throw Error(file+' · '+error.message);}
     });
-    const builds=new Map();
-    for(const sample of samples){
-      if(!builds.has(sample.build))builds.set(sample.build,[]);
-      builds.get(sample.build).push(sample);
+    const reports=[];
+    for(const simulated of [false,true]){
+      const group=samples.filter(s=>!!s.simulated===simulated);
+      const activity=playerActivity(group,asOf,now);
+      const builds=new Map();
+      for(const sample of group){
+        if(!builds.has(sample.build))builds.set(sample.build,[]);
+        builds.get(sample.build).push(sample);
+      }
+      for(const [build,cohort] of builds)
+        reports.push({build:(build??'未标版本')+(simulated?' · 模拟':''),report:summarize(cohort,activity)});
     }
-    const activity=playerActivity(samples,asOf,now);
-    const reports=[...builds].map(([build,cohort])=>({build:build??'未标版本',report:summarize(cohort,activity)}));
     if(output)fs.writeFileSync(output,require('./playtest-dashboard.cjs').dashboard(reports),{flag:'wx'});
     console.log(reports.map(({build,report})=>'试玩版本 '+build+'\n'+report).join('\n\n'));
   }catch(error){console.error(error.message);process.exitCode=1;}

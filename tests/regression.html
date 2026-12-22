@@ -165,6 +165,8 @@
 <script src="../menu.js"></script>
 <script>
   // Keep the regression runs out of the player's backup database, Downloads folder and the online collector.
+  const readRegressionSample=randomTrialSample;
+  randomTrialSample=()=>({...readRegressionSample(),simulated:true});
   let testTrialJson;
   latestTrialJson=async(update=false)=>{
     if(update)testTrialJson=JSON.stringify(randomTrialSample(),null,2);

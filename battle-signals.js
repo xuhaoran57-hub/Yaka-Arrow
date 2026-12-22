@@ -118,6 +118,10 @@ function showBattleGuide(){
   if(m.sortie){
     card(m.sortie.mission,'第 '+wave+' 波 · 护盾抵挡 '+m.sortie.blocks+' 次',missionTip(m.sortie.mission,sector));
     card('回充护盾','剩余 '+m.sortie.plate+' 层','每舱两层。耗尽后有效命中 '+plateHits(sector)+' 次或进入下一波恢复一层，命中间隔至少 '+plateInterval()+' 秒。护盾抵挡不算受击。定点反击穿透护盾。'+(sector===2?'内核每波补至两层，击破蜂巢或信标也可补盾。':''));
+    const pressure=m.sortie.pressure?.[wave-1];
+    if(pressure)card('内核近身预警','本波接触扣血 '+pressure.damage+' · 波内回盾 '+pressure.restored+' 层',
+      '红圈标出碰撞范围。无盾时按近处追兵的位置提示绕行方向，留意弹幕，收箭穿过追兵。'+
+      (n===galleryRoom?'从镜墙的上端或下端绕到炮台一侧。':''));
     if(sector===relaySector)card('移动轨道','','沿亮轨的箭头方向漂移，横穿轨道可提前离开锁线。');
   }
   const foes=es.filter(e=>e.hp>0 && !e.part && !e.prism && !e.pillar && !e.relayPost);
@@ -330,8 +334,39 @@ function bladeLanded(e){
   return m.tactics && e.type===6 && e.boss && e.action==='冲刺' && !e.charge && !(e.dash>t) &&
     !(e.shieldUntil>t) && t-e.firedAt<1.55;
 }
+function innerContactThreat(e){
+  return sector===2 && m.sortie && !boss && e.hp>0 && e.spawn<=t && !e.bay && !(e.shieldUntil>t) &&
+    [0,1,3,4].includes(e.type) && !(e.dash>t) &&
+    !(m.sortie.mission==='防守战' && m.sortie.targets.includes(es.indexOf(e))) &&
+    dist(e,p)<contactRadius(e)+1.9;
+}
+// Compare short routes against the visible collision circles. A blocked route
+// must not get an arrow even if it looks clearer on the far side of a wall.
+function innerEscapeDirection(near,dx){
+  if(!near.length)return 0;
+  const wall=mirrorWallAt(t,wallPilotMargin);
+  function clearance(dy){
+    const end={x:p.x+dx*(dy?1.35:1.9),y:p.y+dy*1.35};
+    if(end.x<.45 || end.x>15.55 || end.y<.45 || end.y>9.55 || wall && wallEntry(p,end,wall)!==null)return -Infinity;
+    return Math.min(...near.map(e=>segmentDistance(e,p,end)-contactRadius(e)));
+  }
+  const forward=clearance(0);
+  if(dx && forward>.42)return 0;
+  const up=clearance(-1),down=clearance(1);
+  if(Math.max(up,down)<=Math.max(.12,dx?forward+.1:0))return 0;
+  return up>=down?-1:1;
+}
+function innerContactHint(){
+  if(!preferences.hints || sector!==2 || !m.sortie || boss || m.sortie.plate || inv>t)return '';
+  const near=es.filter(innerContactThreat);
+  if(!near.length)return '';
+  const cross=near.some((a,i)=>near.slice(i+1).some(b=>(a.x-p.x)*(b.x-p.x)+(a.y-p.y)*(b.y-p.y)<0));
+  const dx=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
+  const direction=innerEscapeDirection(near,dx);
+  return (cross?'夹击':'无盾')+' · '+(direction<0?'向上绕':direction>0?'向下绕':'拉开距离');
+}
 function warnBodyContact(e){
-  return m.tactics && !(e.shieldUntil>t) && ((e.type===6 && e.boss && (bladeLanded(e) || e.dash>t || dist(e,p)<contactRadius(e)+.95)) ||
+  return innerContactThreat(e) || m.tactics && !(e.shieldUntil>t) && ((e.type===6 && e.boss && (bladeLanded(e) || e.dash>t || dist(e,p)<contactRadius(e)+.95)) ||
     (n===reflectorRoom && e.type===4 && dist(e,p)<contactRadius(e)+1.5));
 }
 function drawBodyContact(e){
@@ -457,6 +492,8 @@ function drawBattleReadouts(){
   for(const e of alive)if(e.elite)drawEliteSignal(e);
   innerReadouts();
   if(bossRulesVersion>=24)regionalReadouts();
+  const contactHint=innerContactHint();
+  if(contactHint)signalLabel(p,contactHint,'#ffb38b',1.02);
   const field=centralSilence();
   if(field){
     const state=chainFieldState(field);
@@ -476,7 +513,7 @@ function drawBattleReadouts(){
   for(const e of alive){
     if(e.spawn>t)continue;
     if(bladeLanded(e))signalLabel(e,'避开机身','#ff9386',1.34,true);
-    if(e.type===4 && warnBodyContact(e))
+    if(e.type===4 && n===reflectorRoom && warnBodyContact(e))
       signalLabel(e,'退开 · 绕背','#ffb38b',e.elite?1.44:.84,true);
     if(e.type===beaconType)signalLabel(e,'信标 · 常驻断链','#dfbcff',.84,true);
     if(e.type===jammerType)signalLabel(e,'跳距 −2','#ffb276',.85,true);

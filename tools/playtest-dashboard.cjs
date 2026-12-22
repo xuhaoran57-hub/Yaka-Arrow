@@ -26,7 +26,7 @@ function dashboard(reports){
     const first=paragraphs(/^(首战对照|旧版首战) · /),locks=paragraphs(/^定点反击 · /);
     const duration=paragraphs(/^(航次用时|战斗用时|任务用时) · /);
     const regions=paragraphs(/^(区域编队|区域词缀|终局守卫) · /);
-    const core=paragraphs(/^(内核(超载精英)?|双发齐射) · /);
+    const core=paragraphs(/^(内核(超载精英|近身)?|双发齐射) · /);
     const tactics=paragraphs(/^(航次去向|探路|近身收箭|近身收益|后期整备|整备明细|断链|超载协同|首领交锋|首领反制|实战触发|抵达人数|战败来源) · /);
     const groups=[['航程改装明细',/^(免费选项 · |改装 · )/],['选牌和构筑',/^(模块 · |通关主频段 · )/],['特殊门和消费',/^(特殊门 · |留货 · |晶币消费)/],['战败复盘','战败 · ']];
     const extras=groups.map(([title,test])=>{

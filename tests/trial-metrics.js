@@ -236,5 +236,11 @@ function runTrialMetricChecks(){
   requestNewVoyage(9,0,true,4,'标准','2026-12-11.5');
   document.getElementById('slot-accept').click();
   equal([seed,sample().build,bossRulesVersion],[9,'2026-12-11.5',4],'覆盖提示保留重开参数');
+  const trip=runFullVoyage(0,'shop',2,25,'none');
+  const relay=trip.preps.find(s=>s.sector===relaySector);
+  check(relay?.beacon && relay.balance===4 && relay.index===22 && !sample().doorsPartial,'中继站预购航标，购买和离舱续档保留前 23 次选门');
+  const record=sample().doors[relay.index];
+  equal([record.prepOffer,record.purchases,record.after.crystals],
+    [{balance:4,missing:0,beacon:true},[{kind:'预购航标',source:'整备',amount:4,balance:0}],-4],'中继站首次报价和逐笔余额');
   return checks+' 项检查通过 · 1,024 个种子，'+events+' 个内核航标，其中 '+blocked+' 个无效购买已拦截 · 消费明细、旧规则重开与存档';
 }

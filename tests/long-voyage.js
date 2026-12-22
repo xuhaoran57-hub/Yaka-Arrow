@@ -53,6 +53,42 @@ function runLongVoyageChecks(){
     }
   }
   check(missions.size===7 && rooms.size===6 && bosses.size===13 && elite.size===5,'所有任务、各区精英、中继站与轮换首领');
+  where='前台钟与帧间输入';
+  for(const fps of [15,20,30,60,120,144])for(const source of ['keyboard',88]){
+    newRun(3);passDoor(hallDoors[0]);
+    const zero=prev;
+    for(let i=0;i<fps*2;i++){
+      if(i%Math.floor(fps/2)===0)controlInput(' ',i%(2*Math.floor(fps/2))===0,source,zero+(i+.5)*1000/fps);
+      if(i===3)input('e',true,zero+(i+.75)*1000/fps);
+      frame(zero+(i+1)*1000/fps);
+    }
+    check(Math.abs(voyageStats.activeSeconds-2)<1e-8,'按下、松开与换位不吞计时 '+fps+' / '+source);
+  }
+  const clock=()=>voyageStats.activeSeconds;
+  const timed=(ms,label)=>{
+    const before=clock();frame(prev+ms);
+    check(Math.abs(clock()-before-ms/1000)<1e-8,label);
+  };
+  timed(800,'前台用时独立于模拟追帧上限');
+  const beforeHidden=clock();
+  const hidden=Object.getOwnPropertyDescriptor(document,'hidden');
+  try{
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    frame(prev+9000);
+  }finally{
+    if(hidden)Object.defineProperty(document,'hidden',hidden);else delete document.hidden;
+  }
+  resetForegroundClock(prev);
+  check(clock()===beforeHidden,'后台不计时');
+  timed(40,'切回前台继续计时');
+  save();timed(100,'战斗续档不补离线时间');
+  for(const e of es)e.hp=0;
+  finish();frame(prev+500);
+  check(phase==='end' && pendingReward,'可用的奖励面板');
+  timed(1250,'选牌算前台时间');
+  check(writeVoyage() && restoreVoyage(readVoyage()),'选牌时续档');
+  timed(400,'选牌读档保留计时');
+  afterReward();timed(600,'选门算前台时间');
   where='计时与护盾';
   newRun(3);frame(prev+100);check(!voyageStats.activeSeconds,'出航前不计时');
   passDoor(hallDoors[0]);frame(prev+100);
@@ -113,6 +149,31 @@ function runLongVoyageChecks(){
     check(m.sortie.stage===3 && m.sortie.warning && es.filter(e=>e.escort).length===1,'低血量加速和预告');
     save();
   }
+  where='内核接触与护盾';
+  board(elite.get(2));
+  const prior=es,hints=preferences.hints,initial=p.hp;
+  const flank=dx=>({type:1,hp:10,spawn:0,x:p.x+dx,y:p.y});
+  es=[flank(-2),flank(2)];
+  preferences.hints=true;
+  check(es.every(warnBodyContact) && !innerContactHint(),'提前亮出碰撞边界，有盾不提示夹击');
+  check(innerEscapeDirection(es,1)===-1,'靠下边界时向上绕开右侧追兵');
+  check(!innerEscapeDirection([...es,{...flank(1),y:p.y-1}],1),'上方被堵时不指向追兵或边界');
+  const pressure=m.sortie.pressure[0];
+  hurt(es[0]);hurt(es[1]);inv=0;hurt(es[1]);inv=0;
+  check(pressure.hp===initial && pressure.blocks===2 && !pressure.contacts && innerContactHint().includes('夹击'),
+    '抵挡与无敌不统计接触扣血，无盾夹击提示');
+  preferences.hints=false;
+  check(!innerContactHint() && warnBodyContact(es[0]),'关闭文字仍能看见碰撞边界');
+  preferences.hints=hints;
+  hurt(es[0]);hurt(es[1]);
+  check(pressure.contacts===1 && pressure.damage===1 && pressure.restored===1 && p.hp===initial-1,
+    '保险回路恢复只计一次');
+  es=prior;
+  const snapshot=save();
+  snapshot.battle.metrics.sortie.pressure[0].damage=3;
+  check(!validVoyage(snapshot),'拒绝超额接触扣血');
+  delete snapshot.battle.metrics.sortie.pressure;
+  check(validVoyage(snapshot),'旧战斗缺失明细也能续档');
   for(const [room,sample] of bosses){
     where=bossTitle(room);board(sample,mixedTimingBuild);
     const count=stageCuts[sector].length+1;

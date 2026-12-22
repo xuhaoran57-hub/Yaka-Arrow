@@ -12,7 +12,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
     const missing=capacity()-health,eligible=crystals>=cost && (final || missing>0);
     const button=[...instruments.panel.querySelectorAll('button')].find(b=>b.textContent.startsWith(name));
     checkPrep(button && button.disabled===!eligible,'首次显示的可购状态');
-    stop={sector,name,cost,missing,eligible,balance:crystals,echoes:runEchoes,paid:false,forged:false,
+    stop={sector,name,cost,missing,eligible,balance:crystals,echoes:runEchoes,paid:false,forged:false,beacon:false,
       index:trialDraft?trialDraft.doors.length-1:null};
     preps.push(stop);
     if(!prepFirst || !eligible)return false;
@@ -23,14 +23,21 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
     stop.paid=true;
     return true;
   }
+  function resumeBeacon(){
+    if(trialMode!=='random')return;
+    const before=JSON.stringify(trialDraft.doors),balance=crystals;
+    checkPrep(writeVoyage() && restoreVoyage(readVoyage()) && echoCharges===2 && crystals===balance &&
+      !trialDraft.doorsPartial && JSON.stringify(trialDraft.doors)===before,'航标与完整选门记录续档');
+  }
   function checkDeparture(){
-    const expected=stop.balance-(stop.paid?stop.cost:0)-(stop.forged?12:0);
+    const expected=stop.balance-(stop.paid?stop.cost:0)-(stop.forged?12:0)-(stop.beacon?4:0);
     checkPrep(crystals===expected && runEchoes===stop.echoes+5+(stop.paid && sector===finaleSector?15:0),'离舱余额或残响');
+    if(stop.beacon)resumeBeacon();
     if(trialMode==='random'){
       const door=trialDraft.doors[stop.index],ledger=door.purchases.filter(p=>p.source==='整备');
       checkPrep(door.prepOffer?.balance===stop.balance && door.prepOffer.missing===stop.missing &&
-        validPrepOffer(door.prepOffer,door.purchases,sector===finaleSector) &&
-        ledger.map(p=>p.kind).join() === [stop.paid && stop.name,stop.forged && '精炼'].filter(Boolean).join() &&
+        validPrepOffer(door.prepOffer,door.purchases,sector===finaleSector,sector===relaySector) &&
+        ledger.map(p=>p.kind).join() === [stop.paid && stop.name,stop.forged && '精炼',stop.beacon && '预购航标'].filter(Boolean).join() &&
         door.after?.crystals===crystals && door.after.echoes===runEchoes,'首次展示、加购与精炼顺序或离舱账本');
     }
     stop=null;
@@ -106,7 +113,15 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
       forges++;
       if(stop)stop.forged=true;
     }else if(doorPolicy && kind==='prep' && byName('预购航标')){
-      choice=byName('预购航标');beacons++;
+      const balance=crystals;
+      byName('预购航标').click();beacons++;
+      checkPrep(crystals===balance-4 && echoCharges===2 && pendingReward?.kind==='prep','预购航标扣款与探路次数');
+      if(stop){
+        checkPrep(sector===relaySector && !stop.beacon,'航标预购区域与次数');
+        stop.beacon=true;
+        resumeBeacon();
+      }
+      return;
     }
     if(kind==='upgrade')choice=byName('加压服')??byName('返刃')??options[0];
     if(kind==='crate' && health===capacity())choice=options[0];
@@ -317,17 +332,19 @@ function runShopComparison(){
   }
   if(baseline.length){
     baseline.forEach((r,i)=>{
-      const snapshot=run=>run.preps.filter(p=>p.sector===2).map(p=>[p.balance,p.missing]);
+      // Buying at the relay can already change the remaining path and inner balance.
+      const snapshot=run=>run.preps.slice(0,1).map(p=>[p.sector,p.balance,p.missing]);
       if(r.seed!==extra[i].seed || JSON.stringify(snapshot(r))!==JSON.stringify(snapshot(extra[i])))
-        throw Error('加购前同种子同路线的内核整备状态不同 · '+i);
+        throw Error('加购前同种子同路线的首次后期整备状态不同 · '+i);
     });
     for(const [label,runs] of [['原策略',baseline],['优先加购',extra]]){
       const stops=runs.flatMap(r=>r.preps);
-      const services=[2,3].map(area=>{
+      const services=[relaySector,2,finaleSector].map(area=>{
         const visits=stops.filter(s=>s.sector===area),eligible=visits.filter(s=>s.eligible);
         const paid=visits.filter(s=>s.paid);
         if(!eligible.length || paid.length!==(runs===extra?eligible.length:0))throw Error(label+'未覆盖可购整备 '+area);
-        return (area===2?'修理包':'兑换残响')+' 购买/可买/抵达 '+[paid.length,eligible.length,visits.length].join('/');
+        return planFor(area).name+(area===finaleSector?'兑换残响':'修理包')+' 购买/可买/抵达 '+[paid.length,eligible.length,visits.length].join('/')+
+          (area===relaySector?' · 预购航标 '+visits.filter(s=>s.beacon).length+' 次':'');
       });
       const sum=f=>runs.reduce((n,r)=>n+f(r),0);
       lines.push('同种整备 · '+label+' · '+services.join(' · ')+' · 精炼 '+sum(r=>r.forges)+' 次 · 通关 '+

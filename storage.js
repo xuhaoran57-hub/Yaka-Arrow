@@ -801,6 +801,7 @@ function restoreVoyage(slot) {
     t=data.time;p=data.pilot;a={...p,state:'hand'};pilotFacingLeft=data.facingLeft;
     prepareSceneDeck(node);updateRoomHud();resizeArcadeSurface();
     phase='end';pendingReward=data.reward;
+    prev=performance.now();resetForegroundClock(prev);
     if(legacyBerthNotice(data,node)){
       // The old berth already credited crystals and elite echoes before showing this notice.
       if(readMeta()?.lastPaid===voyageId){

@@ -47,7 +47,7 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   const discovery=await fetch(url,{method:'HEAD'});
   assert.equal(discovery.status,204);
   assert.equal(discovery.headers.get('X-Playtest-Collector'),'1');
-  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-22.2');
+  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-22.3');
   assert.deepEqual(fs.readdirSync(dir),[],'确认收集服务不产生试玩记录');
   assert.equal(await post(sample('1-2-3-4',10)),204);
   const before=Date.now();
@@ -119,6 +119,16 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   prep.prepOffer.balance=28;battle.combat.closeBonus.kills=2;
   assert.equal(await post(detail),400,'近身击破不能多于有效加伤');
   assert.equal(saved('5-6-7-8').exportedAt,16);
+  const relay={sector:'中继站',layer:6,hp:10,chosen:0,options:[{kind:'整备',threat:null}],battle:null,
+    entryCrystals:4,prepOffer:{balance:4,missing:0},after:{hp:10,crystals:-4,echoes:5,gained:[]},
+    purchases:[{source:'整备',kind:'预购航标',amount:4,balance:0}]};
+  const beacon=sample('5-6-7-8',17,[{...run,build:'2026-12-22.2',bossRulesVersion:25,doorsPartial:false,doors:[relay]}]);
+  assert.equal(await post(beacon),204,'规则 25 中继站预购航标可提交');
+  assert.deepEqual(saved(beacon.playerId).runs[0].doors,[relay]);
+  beacon.exportedAt++;
+  relay.purchases[0].balance=1;
+  assert.equal(await post(beacon),400,'不接受预购后的余额断档');
+  assert.equal(saved(beacon.playerId).exportedAt,17);
   assert.equal(await post(sample('9-9-9-9',10)),507,'达到人数上限后不再新建');
   assert.equal(await fetch(url).then(response=>response.status),405);
   assert.equal(await fetch(url.replace('playtest','other'),{method:'POST',body:'{}'}).then(response=>response.status),404);

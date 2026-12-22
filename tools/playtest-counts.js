@@ -29,10 +29,18 @@ function validCloseBonus(row,triggers,damage,kills){
     Number.isFinite(row.damage) && row.damage>=0 && row.damage<=damage+1e-8 &&
     row.damage<=1.5*row.hits+1e-8 && (row.damage>0)===(row.hits>0);
 }
+// Older outer/dock prep panels did not record an opening balance.
+function validBeaconOrders(purchases,allowed){
+  const orders=purchases.filter(p=>p.kind==='预购航标');
+  return !orders.length || (allowed && orders.length===1 && orders[0].source==='整备' &&
+    orders[0].amount===4 && orders[0].module===undefined);
+}
 // At the final stop the inner boss prize is chosen before the first prep panel.
-function validPrepOffer(offer,purchases,final){
+function validPrepOffer(offer,purchases,final,relay=false){
   if(!offer || !Number.isSafeInteger(offer.balance) || offer.balance<0 ||
-    !Number.isSafeInteger(offer.missing) || offer.missing<0 || !Array.isArray(purchases))return false;
+    !Number.isSafeInteger(offer.missing) || offer.missing<0 || !Array.isArray(purchases) ||
+    (offer.beacon!==undefined && (!relay || typeof offer.beacon!=='boolean' || offer.beacon && offer.balance<4)) ||
+    !validBeaconOrders(purchases,relay && !final && offer.beacon!==false))return false;
   let balance=offer.balance,extra=false,forged=false,fused=false;
   for(const p of purchases){
     if(p.source!=='整备')continue;
@@ -42,7 +50,7 @@ function validPrepOffer(offer,purchases,final){
     }else if(p.kind==='精炼'){
       if(forged || p.amount!==12)return false;
       forged=true;
-    }else{
+    }else if(p.kind!=='预购航标'){
       if(extra || p.kind!==(final?'兑换残响':'修理包') || p.amount!==(final?10:4) ||
         p.module!==undefined || (!final && !offer.missing))return false;
       extra=true;
@@ -88,10 +96,22 @@ function validTactics(row){
       return count(row[k]);
     });
 }
-function validSortieReport(row){
+function validWavePressure(rows,waves,blocks,hurt){
+  const count=n=>Number.isSafeInteger(n) && n>=0 && n<=1e9;
+  return Array.isArray(rows) && rows.length===waves && waves>=1 && waves<=4 &&
+    rows.every(r=>r && [r.hp,r.contacts,r.damage,r.blocks,r.restored].every(count) &&
+      r.hp>0 && r.damage>=r.contacts && r.damage<=2*r.contacts && r.blocks>=r.restored && r.blocks<=r.restored+2) &&
+    rows.reduce((n,r)=>n+r.blocks,0)===blocks && rows.reduce((n,r)=>n+r.contacts,0)<=hurt;
+}
+function validSortieReport(row,hurt=1e9){
   return !!row && ['歼灭战','突破战','追猎战','拆解战','悬赏战','防守战','生存战','精英战','首领战'].includes(row.mission) &&
     Number.isInteger(row.waves) && row.waves>=1 && row.waves<=4 &&
+    (row.pressure===undefined ? row.evolutions===undefined && row.fusion===undefined :
+      row.mission!=='首领战' && validWavePressure(row.pressure,row.waves,row.blocks,hurt) &&
+      Array.isArray(row.evolutions) && row.evolutions.length<=2 && new Set(row.evolutions).size===row.evolutions.length &&
+      row.evolutions.every(name=>['穿云回响','印记共振','跃迁增幅','趁隙追击','保险回路','精准回路'].includes(name)) &&
+      [null,'熔芯','回流'].includes(row.fusion)) &&
     Number.isSafeInteger(row.blocks) && row.blocks>=0 && (row.bonus===0 || row.mission==='悬赏战' && row.bonus===2);
 }
 if(typeof module!=='undefined' && module.exports)module.exports={validSortieReport,regionalNames,regionalAffixes,newTactics,validTactics,lockBossNames,newLockCounts,
-  validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validCoreCounts};
+  validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validBeaconOrders,validCoreCounts};

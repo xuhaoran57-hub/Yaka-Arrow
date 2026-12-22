@@ -646,6 +646,7 @@ function nodeChoice(node){
 }
 function afterReward(returnHome=false){
   if(!pendingReward)return;
+  accountForegroundTime(performance.now());
   pendingReward=null;
   const node=currentNode();
   if(!node){enterBase();return;}
@@ -935,13 +936,16 @@ function showPrep(){
   const amount=Math.ceil(capacity()*(silenceLevel>=18?.2:.3));
   const extra=[],stop=pendingReward;
   if(stationMarket()){
+    const next=nextSector();
+    const offerBeacon=next!==finaleSector && next!==undefined && !has(21) && guaranteedEchoUses(voyageChart(next))>=2;
     extra.push(serviceAction(stop,'forged'),...fusionActions(stop));
     if(bossRulesVersion>=23 && sector>=2){
       const final=sector===finaleSector,cost=final?10:4;
       if(trialMode==='random' && measureBattleDetails() && !stop.forged && !stop.prepExtra){
         const door=trialArrival();
         if(door && !door.prepOffer && door.purchases && !door.purchasesPartial)
-          door.prepOffer={balance:crystals,missing:capacity()-health};
+          door.prepOffer={balance:crystals,missing:capacity()-health,
+            ...(sector===relaySector?{beacon:offerBeacon && !echoCharges && crystals>=4}:{})};
       }
       const recovery=Math.min(capacity()-health,silenceLevel>=11?1:2);
       const name=final?'兑换残响':'修理包';
@@ -956,7 +960,7 @@ function showPrep(){
         sound.play('coin');showReward();writeVoyage();
       },{disabled:blocked(),tip:final?'航次结束时结算，战败照常折算。保留免费整备。':'每舱限购一次。保留免费整备。'}]);
     }
-    if(nextSector()!==finaleSector && nextSector()!==undefined && !has(21) && guaranteedEchoUses(voyageChart(nextSector()))>=2){
+    if(offerBeacon){
       const label=echoCharges?'已有 '+echoCharges+' 次探路':'下区探路 2 次（4 晶币）';
       extra.push(['预购航标　'+label,()=>{
         if(pendingReward!==stop || crystals<4 || echoCharges || has(21))return;

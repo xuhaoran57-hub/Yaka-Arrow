@@ -242,6 +242,67 @@ test('指挥机按进场频段及有效回送分组，星仪与吊机首遇、�
   assert.match(report,/落锤吊机 · 再战 · 未反制 .*胜场 0\/1.*低于 10 秒 0\/0/);
   assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/首领反制 · 引潮星仪/);
 });
+test('中继站航标与融合、精炼、修理逐笔核算，航标不能跨区或重复购买',()=>{
+  const build='2026-12-22.2';
+  const prep={sector:'中继站',layer:6,hp:3,chosen:0,options:[{kind:'整备',threat:null}],battle:null,after:null,
+    prepOffer:{balance:26,missing:1},purchases:[]};
+  const run={...example.runs[0],build,bossRulesVersion:25,doorsPartial:false,doors:[prep]};
+  const sample={...example,build,runs:[run]};
+  const items=[['预购航标',4],['精炼',12],['模块融合',6],['修理包',4]];
+  for(let i=0;i<items.length;i++){
+    let balance=26;
+    prep.purchases=items.map(([kind,amount])=>({kind,source:'整备',amount,balance:balance-=amount}));
+    assert.doesNotThrow(()=>parseSample(sample));
+    items.push(items.shift());
+  }
+  const order=prep.purchases.find(p=>p.kind==='预购航标');
+  prep.prepOffer.balance=8;
+  prep.purchases=[{...order,balance:4}];
+  for(const change of [
+    d=>d.sector='内核',d=>d.sector='终局',d=>d.options[0].kind='战斗',d=>d.purchases[0].amount=3,
+    d=>d.purchases[0].balance=5,d=>d.purchases[0].module='截频',d=>d.purchases[0].source='商店',
+    d=>d.purchases.push({...order,balance:0}),d=>{delete d.prepOffer;d.sector='内核';}
+  ]){
+    const bad=structuredClone(sample);change(bad.runs[0].doors[0]);assert.throws(()=>parseSample(bad),/格式/);
+  }
+  run.bossRulesVersion=24;
+  assert.throws(()=>parseSample(sample),/格式/);
+});
+test('跃迁按开局航线计目的地，抵达时即计人，内核首战只在结算后计入改装阶段',t=>{
+  const build='2026-12-22.3';
+  const warp=(sector,chosen=0,battle=null)=>({sector,layer:8,hp:6,chosen,battle,after:null,entryCrystals:9,
+    options:[{kind:'跃迁',threat:null}]});
+  const fight=(rank,won)=>({won,hurt:won?0:1,seconds:40,reward:'',refitUses:0,refitStats:{rank,first:null,blocks:0,marks:0,damage:0}});
+  const player=(playerId,doors,rules=25,lost=false)=>({...example,playerId,build,visits:[{build,day:example.exportDay}],
+    runs:[{...example.runs[0],build,bossRulesVersion:rules,launchedAt:instant-500,refit:'标记连爆',doorsPartial:false,
+      doors,won:lost?false:null,endedAt:lost?instant:null}]});
+  const entering=player('first',[warp('船坞'),warp('中继站')]);
+  const saved=sampleReport(t,[entering,entering])();
+  assert.match(saved,/抵达人数 · 内核 1\/1.*终局 0\/1.*中继站 1\/1/);
+  assert.doesNotMatch(saved,/内核首战已强化/);
+  const pending=player('pending',[warp('船坞',null)]);
+  const lost=player('lost',[warp('船坞'),warp('中继站',0,fight(3,false))],25,true);
+  const first=player('win',[warp('船坞',0,fight(1,true)),warp('中继站',0,fight(2,true)),
+    {...warp('内核',0,fight(3,true)),options:[{kind:'战斗',threat:null}]},warp('内核')]);
+  const report=sampleReport(t,[pending,lost,first,first])();
+  assert.match(report,/抵达人数 · 内核 2\/3.*终局 1\/3.*中继站 2\/3/);
+  assert.match(report,/内核首战已强化 2\/2/);assert.match(report,/内核首战已觉醒 1\/2/);
+  const old=sampleReport(t,[player('old',[warp('船坞',0,fight(3,false))],24,true)])();
+  assert.match(old,/抵达人数 · 内核 1\/1.*终局 0\/1/);assert.match(old,/内核首战已觉醒 1\/1/);
+});
+test('中继站修理与航标分列，已离舱且有首次可购状态才计购买率',t=>{
+  const build='2026-12-22.3';
+  const prep={sector:'中继站',layer:6,hp:4,chosen:0,options:[{kind:'整备',threat:null}],battle:null,
+    prepOffer:{balance:8,missing:2,beacon:true},after:{hp:6,crystals:-8,echoes:5,gained:[]},
+    purchases:[{kind:'预购航标',source:'整备',amount:4,balance:4},{kind:'修理包',source:'整备',amount:4,balance:0}]};
+  const runs=[prep,{...prep,after:null},{...prep,prepOffer:{balance:8,missing:2}}].map((d,i)=>({
+    ...example.runs[0],id:'p'+i,build,bossRulesVersion:25,launchedAt:instant-500,doorsPartial:false,doors:[d]}));
+  const sample={...example,build,runs},out=sampleReport(t,[sample,sample])();
+  assert.match(out,/中继站预购航标 · 已购 2 次 · 首次可购状态缺失 1 · 实买 \/ 首次可买 1\/1/);
+  assert.match(out,/中继站修理包 · 到达 3 .*账本完整 2.*首次可买 2\/2/);
+  assert.doesNotMatch(out,/整备明细 · 内核修理包/);
+  prep.prepOffer.beacon=false;assert.throws(()=>parseSample(sample),/格式/);
+});
 test('规则 25 分开统计直达、守卫和战败，拒绝越界阶段、旧规则和伪造加购',t=>{
   const build='2026-12-22.2';
   const prep={sector:'中继站',layer:7,hp:4,chosen:0,options:[{kind:'整备',threat:null}],battle:null,after:null,
@@ -266,6 +327,46 @@ test('规则 25 分开统计直达、守卫和战败，拒绝越界阶段、旧�
     r=>r.evolutions.push('精准回路'),r=>r.doors.push(door,door)]){
     const bad=structuredClone(sample);patch(bad.runs[0]);assert.throws(()=>parseSample(bad),/格式/);
   }
+});
+test('帧外模拟分组，计时矛盾隔离，逐局求前台与战斗差值，保留其他明细',t=>{
+  const build='2026-12-22.3',day=example.exportDay;
+  const door={sector:'中继站',layer:2,hp:4,chosen:0,options:[{kind:'战斗',threat:null}],after:null,
+    battle:{won:true,hurt:0,seconds:36.94,reward:''}};
+  const run={...example.runs[0],build,bossRulesVersion:25,launchedAt:instant-500,doorsPartial:false,won:true,
+    completed:true,finalBuild:[],doors:Array(34).fill(door)};
+  const sample={...example,build,visits:[{build,day}],runs:[1255,10,undefined].map((activeSeconds,i)=>({...run,id:'v'+i,activeSeconds}))};
+  const simulation={...sample,simulated:true,runs:[{...run,id:'v0',activeSeconds:1700}]};
+  const [report,artificial]=sampleReport(t,[simulation,sample])().split('试玩版本 '+build+' · 模拟');
+  assert.match(report,/航次用时 · 直达 1 趟 · 前台中位 1255 秒/);
+  assert.match(report,/待核验 2 趟 · 缺有效前台用时 1 · 前台短于战斗 1/);
+  assert.match(report,/战斗用时 · 直达 .*1255.96 秒 · 前台减战斗中位 0 秒/);
+  assert.match(artificial,/模拟 1 趟，前台时长不参与统计/);
+  assert.doesNotMatch(artificial,/前台中位/);
+  assert.throws(()=>parseSample({...sample,simulated:1}),/格式/);
+});
+test('内核按实际波次、入战血量、进化和融合统计，未结算、旧记录及首领不补值',t=>{
+  const build='2026-12-22.3',pressure=[
+    {hp:5,contacts:1,damage:2,blocks:2,restored:1},{hp:3,contacts:2,damage:3,blocks:2,restored:0}];
+  const sortie={mission:'精英战',waves:2,blocks:4,bonus:0,pressure,evolutions:['保险回路','穿云回响'],fusion:'回流'};
+  const d={sector:'中继站',room:'封锁枢纽',layer:8,hp:5,chosen:0,options:[{kind:'跃迁',threat:null}],after:null,
+    battle:{won:false,hurt:3,seconds:65,reward:'',fatal:'盾甲机 · 接触',sortie}};
+  const run={...example.runs[0],build,bossRulesVersion:25,launchedAt:instant-500,doorsPartial:false,doors:[d]};
+  const sample={...example,build,runs:[run,{...run,id:'old',doors:[{...d,battle:{...d.battle,sortie:undefined}}]},
+    {...run,id:'unfinished',endedAt:null,won:null,doors:[{...d,battle:null}]}]};
+  const report=sampleReport(t,[sample,sample])();
+  assert.match(report,/非首领战明细 1\/2/);
+  assert.match(report,/入战体力 4–6 · 战败 1\/1.*接触扣血 5 点 \/ 3 次.*抵挡 4 次.*回盾 1 层/);
+  assert.match(report,/第 1 波 · 战败 0\/1.*接触致命 0/);
+  assert.match(report,/第 2 波 · 战败 1\/1.*接触致命 1/);
+  assert.match(report,/保险回路＋穿云回响 · 融合 回流/);
+  assert.match(report,/封锁枢纽 · 第 2 波 · 盾甲机 · 接触/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/内核近身/);
+  for(const change of [s=>s.blocks++,s=>s.pressure.pop(),s=>s.pressure[1].damage=5,s=>s.pressure[1].contacts++,
+    s=>s.pressure[1].restored=-1,s=>s.fusion='伪造',s=>s.evolutions[0]='穿云回响',s=>s.mission='首领战']){
+    const bad=structuredClone(sample);change(bad.runs[0].doors[0].battle.sortie);
+    assert.throws(()=>parseSample(bad),/格式/);
+  }
+  d.sector='船坞';assert.throws(()=>parseSample(sample),/格式/);
 });
 test('规则 24 区分区域编队、词缀、守卫跳过和未结算，旧版及跨区组合拒收',t=>{
   const build='2026-12-22.1',guard={sector:'终局',layer:1,hp:4,chosen:0,after:null,battle:null,

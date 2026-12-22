@@ -32,6 +32,9 @@ function validRefitStats(battle){
       s.blocks<=battle.refitUses*2 && s.marks<=battle.refitUses);
 }
 function validTrialDoor(row){
+  const prep=Array.isArray(row?.options) && row.options.some(o=>o?.key===row.chosen && o.kind==='prep');
+  const relay=prep && row.sector===relaySector && bossRulesVersion>=25;
+  const final=row?.sector===finaleSector && prep || row?.sector===2 && row.chosen==='warp';
   const count=n=>Number.isSafeInteger(n) && n>=0;
   const build=ids=>Array.isArray(ids) && ids.length<=60 && ids.every(id=>playableModuleIds.has(id));
   const key=id=>count(id) || id==='launch' || id==='warp';
@@ -49,7 +52,8 @@ function validTrialDoor(row){
     (row.forecast===undefined || ['merge','same','spent','module','gift'].includes(row.forecast)) &&
     (row.detail===undefined || (row.forecast && ['route','band','threat'].includes(row.detail))) &&
     (row.wait===undefined || (Number.isFinite(row.wait) && row.wait>=0 && row.options.length>1)) &&
-    (row.battle?.sortie===undefined || bossRulesVersion>=25 && validSortieReport(row.battle.sortie)) &&
+    (row.battle?.sortie===undefined || bossRulesVersion>=25 && validSortieReport(row.battle.sortie,row.battle.hurt) &&
+      (!row.battle.sortie.pressure || (row.chosen==='warp'?nextSector(row.sector):row.sector)===2)) &&
     (row.battle?.tactics===undefined || validTactics(row.battle.tactics)) &&
     (row.shopAffordable===undefined || typeof row.shopAffordable==='boolean') &&
     (row.hold===undefined || ['兑现','失效'].includes(row.hold)) &&
@@ -79,7 +83,9 @@ function validTrialDoor(row){
         count(p.amount) && p.amount>0 && count(p.balance) && (p.module===undefined || playableModuleIds.has(p.module))))) &&
     (row.purchasesPartial===undefined || (row.purchasesPartial===true && Array.isArray(row.purchases))) &&
     (row.prepOffer===undefined || (!row.purchasesPartial &&
-      validPrepOffer(row.prepOffer,row.purchases,row.chosen==='warp' || row.sector===finaleSector))) &&
+      (relay || prep && row.sector===2 || final) && bossRulesVersion>=23 &&
+      validPrepOffer(row.prepOffer,row.purchases,final,relay))) &&
+    (row.prepOffer!==undefined || !row.purchases || validBeaconOrders(row.purchases,relay || prep && row.sector<=1)) &&
     (row.battle===null || (row.battle && Number.isFinite(row.battle.seconds) && row.battle.seconds>=0 &&
       count(row.battle.hurt) && typeof row.battle.won==='boolean' && typeof row.battle.reward==='string' &&
       (row.battle.recalls===undefined || ['active','passive','system'].every(k=>count(row.battle.recalls?.[k]))))) &&
@@ -223,6 +229,11 @@ function recordTrialBattle(won,reward){
   if(!row)return;
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
   if(m.sortie)row.battle.sortie={mission:m.sortie.mission,waves:wave,blocks:m.sortie.blocks,bonus:m.sortie.bonus};
+  if(m.sortie?.pressure)Object.assign(row.battle.sortie,{
+    pressure:m.sortie.pressure.map(stats=>({...stats})),
+    evolutions:(rewardHistory.evolutions??[]).map(id=>evolutions[id][0]),
+    fusion:fusionNames[rewardHistory.fusion]??null
+  });
   if(m.core)row.battle.core={...m.core};
   if(m.tactics)row.battle.tactics={...m.tactics,blocked:[...m.tactics.blocked],continued:[...m.tactics.continued]};
   if(!won && m.fatalHit)row.battle.fatal=m.fatalHit;

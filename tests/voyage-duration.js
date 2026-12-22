@@ -1,7 +1,8 @@
 // Repeatable duration comparison. Only the combat clock and controls run in real game steps.
 // Selecting doors, cards and repairs is modelled here so both rule sets use the same policy.
-function simulateVoyages(rules,offset,count){
+function simulateVoyages(rules,offset,count,policy='base'){
   if(![24,25].includes(rules) || trialMode!=='random' ||
+     !(policy==='base' || rules===25 && ['reverse','avoid','switch','armor'].includes(policy)) ||
      !Number.isInteger(offset) || offset<0 || !Number.isInteger(count) || count<1 || count>48)throw Error('航程模拟参数不正确');
   const priority=[0,3,25,22,33,31,26,39,47,46,38,35,36,5,1,2];
   const original={tick,draw,finish,writeVoyage};
@@ -10,9 +11,23 @@ function simulateVoyages(rules,offset,count){
   draw=writeVoyage=()=>{};
   finish=()=>{phase='end';health=Math.max(0,p.hp);clearControlInputs();};
   function flyWave(){
-   let home=null,park=null,last=-Infinity;
+   let home=null,park=null,last=-Infinity,lane=8.1,changeAt=0;
+   const reverse=sector===2 && policy==='reverse';
    for(let step=0;phase==='play'&&t<480&&step<520/simulationStep;step++){
-     const x=rigX(Math.floor(step/650)%2?3.3:12.7),y=8.1;
+     const x=rigX((Math.floor(step/650)+Number(reverse))%2?3.3:12.7);
+     // Check visible contact rings at 8 Hz, leaving horizontal movement and casts unchanged.
+     if(sector===2 && step%30===0 && t>=changeAt){
+       if(policy==='switch' && es.some(innerContactThreat)){
+         lane=lane===8.1?5.7:8.1;changeAt=t+.7;
+       }else if(policy==='avoid'){
+         const dx=Number(p.x<x-.08)-Number(p.x>x+.08);
+         const dir=innerEscapeDirection(es.filter(innerContactThreat),dx);
+         if(dir){lane=bounded(p.y+1.35*dir,5.7,9.4);changeAt=t+.375;}
+       }
+     }
+     // Stay below the mirror when crossing lanes so both halves remain reachable.
+     const wall=lane<8.1 && mirrorWallAt(t,wallPilotMargin);
+     const y=wall?Math.max(lane,wall.bottom+.2):lane;
      input('a',p.x>x+.08);input('d',p.x<x-.08);input('w',p.y>y+.08);input('s',p.y<y-.08);
      const state=volleyState();
      if(state==='wait')park??=t;else park=null;
@@ -33,7 +48,8 @@ function simulateVoyages(rules,offset,count){
     const name=boss?bossTitle(n):activeRoomTitle();
     if(boss && sector!==relaySector)flySteadyBoss();
     else flyWave();
-    return {sector,kind:spec.type,name,room:n,start,mission:m.sortie?.mission,blocks:m.sortie?.blocks,
+    return {sector,kind:spec.type,name,room:n,start,layer:node.layer,wave,mission:m.sortie?.mission,blocks:m.sortie?.blocks,
+      ...(sector===2?{pressure:m.sortie?.pressure,evolutions:[...(rewardHistory.evolutions??[])],fusion:rewardHistory.fusion??null}:{}),
       t:+t.toFixed(3),wall:+(frames*simulationStep).toFixed(3),hurt:m.hurt,fatal:m.fatalHit,
       timeout:phase!=='end',won:phase==='end' && p.hp>0 && (!boss || boss.hp<=0)};
   }
@@ -101,7 +117,11 @@ function simulateVoyages(rules,offset,count){
           case 'shop':shop(node,false);break;
           case 'boss':
             crystals+=5;heal(2);
-            if(rules>=25 && evolutionStops.includes(area))(rewardHistory.evolutions??=[]).push(evolutionOptions()[0]);
+            if(rules>=25 && evolutionStops.includes(area)){
+              const options=evolutionOptions();
+              const defend=policy==='armor' && area!==2 && options.includes('armor');
+              (rewardHistory.evolutions??=[]).push(defend?'armor':options[0]);
+            }
             if(!area){
               const offer=outerRefitChoices();
               const ref=(focus && offer.find(it=>it.id==='fork')) || offer[0];
@@ -141,7 +161,11 @@ function simulateVoyages(rules,offset,count){
 }
 function voyageDurationReport(params){
   const rules=Number(params.get('rules')??25),start=Number(params.get('start')??0),count=Number(params.get('count')??4);
-  const result=simulateVoyages(rules,start,count),all=Object.values(result).flat();
+  const policy=params.get('policy')??'base';
+  const result=simulateVoyages(rules,start,count,policy),all=Object.values(result).flat();
+  const stalled=all.filter(r=>r.fights.some(b=>b.timeout));
+  if(stalled.length)throw Error(policy+' 有 '+stalled.length+' 场战斗超时 · '+
+    stalled.map(r=>r.seed+' / '+r.strat+' / '+r.fights.at(-1).name+' 第 '+r.fights.at(-1).wave+' 波').join('，'));
   const median=xs=>{
     xs.sort((a,b)=>a-b);
     return xs.length?((xs[(xs.length-1)>>1]+xs[xs.length>>1])/2).toFixed(1):'—';
@@ -158,6 +182,21 @@ function voyageDurationReport(params){
   for(const area of voyageOrder(rules)){
     const loss=all.filter(r=>r.fail && r.fights.at(-1).sector===area).length;
     lines.push(planFor(area).name+' · 止步 '+loss+' 趟 · 首领中位 '+median(fights.filter(f=>f.kind==='boss' && f.sector===area).map(f=>f.t))+' 秒');
+  }
+  if(rules===25){
+    const kind={base:'固定横移',reverse:'反向起步',switch:'遇红圈换道',avoid:'比较碰撞范围后绕行',armor:'入内核前优先保险回路'}[policy];
+    lines.push('内核对照 · '+kind+' · 不模拟付费融合');
+    for(const [strategy,rows] of Object.entries(result)){
+      const core=rows.map(r=>r.fights.filter(b=>b.sector===2)).filter(bs=>bs.length);
+      const loss=core.map(bs=>bs.at(-1)).filter(b=>!b.won && !b.timeout);
+      const armor=core.filter(bs=>bs[0].evolutions.includes('armor')).length;
+      const waves=core.flat(1).flatMap(b=>b.pressure??[]);
+      const sum=key=>waves.reduce((n,w)=>n+w[key],0);
+      lines.push((strategy==='target'?'定向':'品质')+' · 抵达 '+core.length+' · 体力中位 '+median(core.map(bs=>bs[0].start))+
+        ' · 持保险回路 '+armor+' · 止步 '+loss.length+' · 接触致命 '+loss.filter(b=>b.fatal?.endsWith(' · 接触')).length+
+        ' · 第 1–4 波战败 '+[1,2,3,4].map(i=>loss.filter(b=>b.wave===i).length).join('/')+
+        ' · 接触扣血 '+sum('damage')+' · 护盾抵挡 '+sum('blocks')+' · 波内回盾 '+sum('restored'));
+    }
   }
   return lines.join('\n');
 }
