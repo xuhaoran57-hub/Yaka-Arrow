@@ -49,7 +49,8 @@ function validTrialDoor(row){
       typeof o.label==='string' && (o.threat===null || Object.hasOwn(doorThreats,o.threat))) &&
     (row.chosen===null || row.options.some(o=>o.key===row.chosen)) &&
     (row.room===undefined || (row.chosen!==null && typeof row.room==='string' && row.room.length>0 && row.room.length<=64)) &&
-    (row.forecast===undefined || ['merge','same','spent','module','gift'].includes(row.forecast)) &&
+    (row.forecast===undefined || ['merge','same','spent','module','gift'].includes(row.forecast) ||
+      bossRulesVersion>=28 && row.forecast==='compass') &&
     (row.detail===undefined || (row.forecast && ['route','band','threat'].includes(row.detail))) &&
     (row.wait===undefined || (Number.isFinite(row.wait) && row.wait>=0 && row.options.length>1)) &&
     (row.battle?.sortie===undefined || bossRulesVersion>=25 && validSortieReport(row.battle.sortie,row.battle.hurt,bossRulesVersion,row.battle.seconds) &&
@@ -82,10 +83,14 @@ function validTrialDoor(row){
       row.purchases.every(p=>p && trialPurchaseKinds.includes(p.kind) && purchaseSources.includes(p.source) &&
         count(p.amount) && p.amount>0 && count(p.balance) && (p.module===undefined || playableModuleIds.has(p.module))))) &&
     (row.purchasesPartial===undefined || (row.purchasesPartial===true && Array.isArray(row.purchases))) &&
+    validRelicDoor(row,bossRulesVersion,nodeKinds[row.options.find(o=>o.key===row.chosen)?.kind]?.label,
+      ['外环','船坞','内核','终局','中继站'][row.sector],final) &&
     (row.prepOffer===undefined || (!row.purchasesPartial &&
       (relay || prep && row.sector===2 || final) && bossRulesVersion>=23 &&
       validPrepOffer(row.prepOffer,row.purchases,final,relay))) &&
     (row.prepOffer!==undefined || !row.purchases || validBeaconOrders(row.purchases,relay || prep && row.sector<=1)) &&
+    (row.retune===undefined || (bossRulesVersion>=28 && (prep || final) && row.after && row.retune &&
+      row.retune.from!==row.retune.to && [row.retune.from,row.retune.to].every(id=>playableModuleIds.has(id)))) &&
     (row.battle===null || (row.battle && Number.isFinite(row.battle.seconds) && row.battle.seconds>=0 &&
       count(row.battle.hurt) && typeof row.battle.won==='boolean' && typeof row.battle.reward==='string' &&
       (row.battle.recalls===undefined || ['active','passive','system'].every(k=>count(row.battle.recalls?.[k]))))) &&
@@ -196,6 +201,34 @@ function chooseTrialRefit(choice){
   const offer=trialArrival()?.freeRefit;
   if(offer?.choice===null)offer.choice=choice;
 }
+// One shelf per arrival. Opening a replacement preview never commits a choice.
+function showTrialRelic(stop,name,cost){
+  if(trialMode!=='random')return;
+  const door=trialArrival();
+  if(!door)return;
+  const source=stop.kind==='shop'?(stop.merchant?'隐藏商人':'商店'):
+    stop.kind==='prep'?'终局整备':stop.kind==='crate'?'补给箱':nodeKinds[currentNode().type].label;
+  const offer=door.relicOffer??={source,offered:[],available:[],slots:relicKit().slots.map(k=>relicCatalog[k][0]),
+    seen:stop.kind!=='shop',choice:null,replaced:null};
+  if(!offer.offered.includes(name))offer.offered.push(name);
+  if(stop.kind!=='shop' && crystals>=cost && !offer.available.includes(name))offer.available.push(name);
+  return offer;
+}
+function viewTrialRelics(save=true){
+  const offer=trialArrival()?.relicOffer;
+  if(!offer || offer.choice!==null)return;
+  const changed=!offer.seen;
+  offer.seen=true;
+  for(const button of instruments.panel.querySelectorAll('.shop-relics button[data-relic]:enabled')){
+    const name=relicCatalog[button.dataset.relic][0];
+    if(!offer.available.includes(name))offer.available.push(name);
+  }
+  if(save && changed)writeVoyage();
+}
+function declineTrialRelic(){
+  const offer=trialArrival()?.relicOffer;
+  if(offer?.choice===null)offer.choice='放弃';
+}
 function recordTrialStyle(id){
   if(!measureTrialActions() || !Object.hasOwn(finaleCards,id) || (id==='twins' && bossRulesVersion<13))return;
   const door=trialArrival();
@@ -223,6 +256,8 @@ function recordTrialRoom(node){
     const {kind,story}=node.event;
     row.room=kind==='story'?eventStories[story]:({merchant:'隐藏商人',crate:'补给箱',ambush:'伏击'}[kind]??nodeTitle(node));
   }else row.room=nodeTitle(node);
+  if(bossRulesVersion>=27 && sector===relaySector && node.type==='boss')
+    row.relayAwakening=refitRank(rewardHistory.refit)===3?rewardHistory.awakenedBy:'none';
 }
 function recordTrialBattle(won,reward){
   const row=trialArrival();
@@ -267,6 +302,7 @@ function recordTrialBattle(won,reward){
 function finishTrialDoor(){
   const row=trialArrival();
   if(!row)return;
+  declineTrialRelic();
   const removed=[...row.build],gained=[];
   if(rewardHistory.reserved!==undefined && currentNode()?.type==='shop')row.reserved=true;
   for(const id of owned){

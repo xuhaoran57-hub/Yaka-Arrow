@@ -22,9 +22,10 @@ function dashboard(reports){
     const timing=lines.find(line=>line.startsWith('免费改装首次触发'));
     const impact=charts(/^(商店改装打开|商店打开后购买|改装有效触发|安装首战产生收益|航程中曾强化|航程中曾觉醒) /);
     const paragraphs=pattern=>lines.filter(s=>pattern.test(s)).map(s=>'<p>'+esc(s)+'</p>').join('');
-    const gains=paragraphs(/^(成长 · |改装收益 · |改装首次收益 · |改装加伤 · |觉醒记录 · |战斗节奏 · |进化触发 · )/);
+    const gains=paragraphs(/^(成长 · |改装收益 · |改装首次收益 · |改装加伤 · |觉醒记录 · |中继站首领入战 · |入战未觉醒去向 · |战斗节奏 · |进化触发 · )/);
+    const relics=paragraphs(/^(遗物 · |遗物选择 · |通关中位（|模块减量 · |模块变化 · )/);
     const first=paragraphs(/^(首战对照|旧版首战) · /),locks=paragraphs(/^定点反击 · /);
-    const duration=paragraphs(/^(航次用时|战斗用时|任务用时) · /);
+    const duration=paragraphs(/^(航次用时|战斗用时|任务用时|分区战斗) · /);
     const regions=paragraphs(/^(区域编队|区域词缀|终局守卫) · /);
     const core=paragraphs(/^(内核(超载精英|近身)?|双发齐射) · /);
     const tactics=paragraphs(/^(航次去向|探路|近身收箭|近身收益|后期整备|整备明细|断链|超载协同|首领交锋|首领反制|实战触发|抵达人数|战败来源) · /);
@@ -36,6 +37,7 @@ function dashboard(reports){
     return '<section id="v'+i+'"><h2>'+esc(build)+'</h2><p>'+esc(lines.slice(0,2).join('　'))+'</p><main>'+overview+'</main>'+
       (duration?'<h3>航程时长</h3><p>前台时间含选门、选牌和整备。通关与战败分开统计，战斗中位数只统计完整路线。</p>'+duration:'')+
       '<h3>主动收箭与双穿</h3>'+notes+'<main>'+actions+'</main>'+
+      (relics?'<h3>遗物选择与模块减量</h3><p>只统计已查看且有可选项的决定。未打开的货架、余额不足和待选项不进入领取率。首领专属选择率包含选择晶币的航次。</p>'+relics:'')+
       (refits?'<h3>航程改装与构筑成长</h3><main>'+refits+'</main><p>'+esc(timing??'')+'。触发率按领取后已结算且有明细的首战、前两战分别统计。内核只统计首战已结算且记录改装进度的航次，已强化包含觉醒。</p>':'')+
       (first?'<h3>安装后首战对照</h3><p>同一改装按来源分组。只取安装后的第一战，独立触发和加伤命中都计入。实际扣血或消弹才算收益。缺明细、来源未明和未结算不进入分母。</p>'+first:'')+
       (locks?'<h3>首领定点反击</h3><p>每次锁定只计一个首次结果。后续反击单列，累计扣血含首次与后续反击。</p>'+locks:'')+

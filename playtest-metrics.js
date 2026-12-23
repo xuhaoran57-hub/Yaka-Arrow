@@ -1,8 +1,8 @@
 // The journal export and optional same-origin upload share the same local records.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-23.3';
-const trialSchema='2026-12-23.3';
+const trialBuild='2026-12-23.4';
+const trialSchema='2026-12-23.4';
 const trialDetailBuild='2026-12-21.3';
 const trialBonusBuild='2026-12-16.5';
 const trialImpactBuild='2026-12-15.3';
@@ -234,6 +234,9 @@ function storeTrialRun(won,leaving=false){
       ...(room?{room}:{}),...(bossDoor?{bossBuild:door.build.map(id=>moduleCatalog[id].name)}:{}),
       ...(door.shopAffordable!==undefined?{shopAffordable:door.shopAffordable}:{}),
       ...(door.prepOffer?{prepOffer:{...door.prepOffer}}:{}),
+      ...(door.relicOffer?{relicOffer:door.relicOffer}:{}),
+      ...(door.relayAwakening?{relayAwakening:door.relayAwakening}:{}),
+      ...(door.retune?{retune:{from:moduleCatalog[door.retune.from].name,to:moduleCatalog[door.retune.to].name}}:{}),
       ...(door===fighting && !battle && m.core?.salvo?{pendingSalvo:true}:{}),
       ...(door.purchases?{purchases:door.purchases.map(({module,...item})=>module===undefined?item:{...item,module:moduleCatalog[module].name})}:{}),
       ...(door.purchasesPartial?{purchasesPartial:true}:{}),
@@ -249,7 +252,9 @@ function storeTrialRun(won,leaving=false){
         ...(battle.bossMechanic?{bossMechanic:battle.bossMechanic}:{})},
       ...(windows?{recallWindows:windows}:{}),
       after:after && {hp:after.hp,crystals:after.crystals-crystals,echoes:after.echoes-echoes,
-        gained:after.gained.map(id=>moduleCatalog[id].name)}};
+        gained:after.gained.map(id=>moduleCatalog[id].name),
+        ...(bossRulesVersion>=28?{removed:after.removed.map(id=>moduleCatalog[id].name),
+          upgrades:after.gained.filter((id,i,ids)=>door.build.includes(id) || ids.indexOf(id)<i).length}:{})}};
   });
   const names=ids=>ids.map(id=>moduleCatalog[id].name);
   const offers=trialDraft.offers.map(row=>({sector:row.sector,layer:row.layer,source:row.source,closed:row.closed,
@@ -261,6 +266,7 @@ function storeTrialRun(won,leaving=false){
   storeSample(key,{id:voyageId,build:trialDraft.build??null,bossRulesVersion,seed,silenceLevel,arrow:voyageArrow,form:voyageForm,startedAt:trialDraft.startedAt,endedAt:typeof won==='boolean'?Date.now():null,
     offers,offersPartial:trialDraft.partial,uses,refit:refits[rewardHistory.refit]?.[0],
     ...(bossRulesVersion>=22?{activity}:{}),
+    ...(bossRulesVersion>=28 && trialBuildAtLeast(trialDraft.build,'2026-12-23.4')?{relicTracked:true}:{}),
     ...(bossRulesVersion>=25?{activeSeconds:Math.round(voyageStats.activeSeconds??0),
       evolutions:(rewardHistory.evolutions??[]).map(id=>evolutionInfo(id)[0]),fusion:fusionNames[rewardHistory.fusion]??null}:{}),
     ...(bossRulesVersion>=9?{guided:!!voyageStats.guided}:{}),

@@ -256,7 +256,7 @@ function validVoyage(data) {
     if(c.relicDone!==undefined && (version!==8 || c.relicDone!==true || c.kind!=='notice' || node.type!=='boss' || data.sector===finaleSector))return false;
     if(c.relicSold!==undefined && (version!==8 || c.relicSold!==true || !(c.kind==='shop' ||
       (data.sector===finaleSector && (c.kind==='prep' || c.back==='prep')))))return false;
-    if([c.memberUsed,c.boughtModule].some(v=>v!==undefined && (version!==8 || v!==true || c.kind!=='shop')))return false;
+    if([c.memberUsed,c.boughtModule,c.excludeEcho].some(v=>v!==undefined && (version!==8 || v!==true || c.kind!=='shop')))return false;
     if(version===8 && c.forged && (c.boughtModule || (node.type==='prep' && [0,finaleSector].includes(data.sector))))return false;
     const offerLimit=version===8 && history.relics.diceAt===data.sector && c.kind==='module'?4:3;
     const visible=c.kind==='shop' && Array.isArray(c.stock)?c.stock.map(item=>item?.id):c.options;

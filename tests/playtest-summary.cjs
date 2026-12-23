@@ -22,11 +22,58 @@ const example={format:'whistle-arrow-random-v2',playerId:'A',build:'2026-12-12.4
 
 test('遗物按通关航次统计，拒绝重复、越界和虚报复活',t=>{
   const run={...example.runs[0],won:true,completed:true,launchedAt:instant-900,bossRulesVersion:28,
-    finalBuild:['跃频','穿甲尖','穿甲尖'],relics:{equipped:['不灭余响'],found:2,spent:true,uses:[{name:'不灭余响',count:1}]}};
+    finalBuild:['跃频','穿甲尖','穿甲尖'],relics:{equipped:['不灭余响','黑市会员卡'],found:2,spent:true,uses:[{name:'不灭余响',count:1}]}};
   const data={...example,build:run.build,runs:[run]};
-  assert.match(sampleReport(t,[data])(),/模块总等级 3 · 模块种类 2 · 遗物装配 1 · 累计获取 2/);
-  for(const diff of [{equipped:['a','a']},{spent:false},{found:0},{uses:[null]},{equipped:['a','b','c','d','e','f'],found:6}]){
+  assert.match(sampleReport(t,[data])(),/模块总等级 3 · 模块种类 2 · 遗物装配 2 · 累计获取 2/);
+  for(const diff of [{equipped:['不灭余响','不灭余响']},{equipped:['不灭余响','未知遗物']},{spent:false},{found:0},
+    {found:6,equipped:['不灭余响','黑市会员卡','应急推进器','启动电容']},{uses:[null]},
+    {uses:[...run.relics.uses,{name:'未知',count:1}]},{equipped:['a','b','c','d','e','f'],found:6}]){
     assert.throws(()=>parseSample({...data,runs:[{...run,relics:{...run.relics,...diff}}]}),/格式/);
+  }
+});
+
+test('遗物决策按到店、查看、可选和决定分层，拒绝伪造来源、价格和换装',t=>{
+  const build='2026-12-23.4',slots=['黑市会员卡','记忆晶体','监听装置','回收装置','裂刃残片'];
+  const shelf={source:'商店',offered:['备用零件'],available:['备用零件'],slots,seen:true,choice:'备用零件',replaced:'记忆晶体'};
+  const order={source:'商店',kind:'购买遗物',amount:6,balance:12};
+  const door={sector:'船坞',layer:2,hp:4,options:[{kind:'商店',threat:null},{kind:'修理',threat:null}],chosen:0,
+    forecast:'compass',detail:'route',purchases:[order],relicOffer:shelf,battle:null,after:null};
+  const run={...example.runs[0],build,bossRulesVersion:28,launchedAt:instant-500,doorsPartial:false,relicTracked:true};
+  const sample=(doors,change={})=>({...example,build,runs:[{...run,doors,...change}]});
+  const boss={...door,options:[{kind:'首领',threat:null}],forecast:undefined,detail:undefined,purchases:[],
+    relicOffer:{...shelf,source:'首领',offered:['蜂群核心','断链破解器'],available:['蜂群核心','断链破解器'],choice:'蜂群核心'}};
+  const skip=(seen,available,choice)=>({...door,forecast:'module',purchases:[],relicOffer:{...shelf,seen,available,choice,replaced:null}});
+  const data=sample([door,boss,skip(false,shelf.available,'放弃'),skip(true,[],'放弃'),skip(true,shelf.available,null)]);
+  const report=sampleReport(t,[data,data])();
+  assert.match(report,/星图罗盘 1 次 · 旧版未区分 3 次/);
+  assert.match(report,/遗物选择 · 商店 · 提供 4 次 · 已查看 3 次 · 可选 2 次 · 待选 1 次 · 放弃 0 次 · 领取 1\/1.*满槽替换 1\/1/);
+  assert.match(report,/遗物选择 · 首领 .*专属选择 1\/1/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/<p>遗物选择 · 商店/);
+  const parse=(change,meta)=>parseSample(sample([{...door,...change}],meta));
+  parse({relicOffer:undefined},{relicTracked:undefined});
+  assert.throws(()=>parse({relicOffer:undefined}),/格式/);
+  const single={...boss,relicOffer:{...boss.relicOffer,slots:[],replaced:null}};
+  const kit={equipped:['蜂群核心'],found:1,spent:false,uses:[]};
+  parseSample(sample([single],{relics:kit}));
+  assert.throws(()=>parseSample(sample([single],{relics:{...kit,equipped:['星图罗盘']}})),/格式/);
+  parse({relicOffer:undefined,forecast:'module',purchases:[]},{bossRulesVersion:27,relicTracked:undefined});
+  const med={source:'商店',kind:'修理包',amount:3,balance:13};
+  parse({purchases:[med,{...order,amount:7}]});
+  for(const diff of [{purchases:[order,order]},{purchases:[]},{purchases:[med,order]},
+    ...[{amount:1},{amount:7},{source:'舱室奖励'},{source:'隐藏商人'},{module:'返刃'}].map(v=>({purchases:[{...order,...v}]})),
+    ...[{offered:['未知']},{seen:false},{choice:'星图罗盘'},{replaced:null},{available:[]},{slots:[]}].map(v=>({relicOffer:{...shelf,...v}}))]){
+    assert.throws(()=>parse(diff),/格式/);
+  }
+  assert.throws(()=>parse({relicOffer:undefined,purchases:[{...order,source:'舱室奖励',amount:1}]}),/格式/);
+  assert.throws(()=>parse({relicOffer:undefined,purchases:[order,order]}),/格式/);
+  assert.throws(()=>parse({relicOffer:undefined,forecast:'module'},{bossRulesVersion:27,relicTracked:undefined}),/格式/);
+  assert.throws(()=>parse({relicOffer:undefined,purchases:[]},{bossRulesVersion:27,relicTracked:undefined}),/格式/);
+  for(const [kind,room,source,amount] of [['事件','隐藏商人','隐藏商人',10],['杂波','隐藏航线','隐藏商人',10],['跃迁','终局整备','整备',12]]){
+    const offered=source==='整备'?['引力核心']:['引力核心','时间沙漏'];
+    const change={sector:'内核',room,options:[{kind,threat:null}],forecast:undefined,detail:undefined,
+      purchases:[{...order,source,amount}],relicOffer:{...shelf,choice:'引力核心',offered,available:offered,source:source==='整备'?room:source}};
+    parse(change);
+    assert.throws(()=>parse({...change,purchases:[{...order,source,amount:source==='整备'?10:12}]}),/格式/);
   }
 });
 
@@ -376,7 +423,15 @@ test('规则 27 区分觉醒来源、战斗内时点和各阶段进化，报告�
   const run={...example.runs[0],build,bossRulesVersion:27,launchedAt:instant-500,doorsPartial:false,doors:[door]};
   const report=sampleReport(t,[{...example,build,runs:[run]}])();
   assert.match(report,/觉醒记录 · 任务 1 趟/);
+  assert.match(report,/中继站首领入战 · 已觉醒 0\/0/);
+  const arrival=relayAwakening=>({...door,options:[{kind:'首领',threat:null}],room:'环流调度官',battle:null,relayAwakening});
+  const rows=['task','prep','none',undefined].map((by,i)=>({...run,id:'a'+i,doors:[arrival(by)],endedAt:null,won:null}));
+  const ongoing=sampleReport(t,[{...example,build,runs:[run,...rows]}])();
+  assert.match(ongoing,/中继站首领入战 · 已觉醒 2\/3.*任务 1 趟 · 整备 1 趟 · 入战未觉醒 1 趟 · 缺记录 1 趟/);
+  assert.match(ongoing,/入战未觉醒去向 .*尚未结算 1 趟/);
+  assert.throws(()=>parseSample({...example,build,runs:[{...run,doors:[arrival('late')]}]}),/格式/);
   assert.match(report,/精英胜场超 90 秒 1\/1/);
+  assert.match(report,/分区战斗 · 中继站精英战胜场 1 · 中位 92 秒 · P90 92 秒.*超 90 秒 1\/1/);
   assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/<p>进化触发 · 跃迁增幅 4 次<\/p>/);
 });
 test('规则 26 单层护盾可以跨波恢复，仍检查可抵挡的累计次数',()=>{

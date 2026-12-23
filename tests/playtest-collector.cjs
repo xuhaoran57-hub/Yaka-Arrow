@@ -47,7 +47,7 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
   const discovery=await fetch(url,{method:'HEAD'});
   assert.equal(discovery.status,204);
   assert.equal(discovery.headers.get('X-Playtest-Collector'),'1');
-  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-23.3');
+  assert.equal(discovery.headers.get('X-Playtest-Schema'),'2026-12-23.4');
   assert.deepEqual(fs.readdirSync(dir),[],'确认收集服务不产生试玩记录');
   assert.equal(await post(sample('1-2-3-4',10)),204);
   const before=Date.now();
@@ -69,6 +69,9 @@ test('在线收集只保存汇总工具认可的随机试玩 JSON，每人保留
     doors:[{sector:'外环',layer:3,hp:4,chosen:1,options:['战斗','事件','商店'].map(kind=>({kind,threat:null})),
       purchases:[{source:'商店',kind:'改装·标记连爆',amount:4,balance:0}],after:null,battle:null}]};
   assert.equal(await post(sample('5-6-7-8',10,[fresh])),204);
+  const fake={source:'舱室奖励',kind:'购买遗物',amount:1,balance:0};
+  assert.equal(await post(sample('5-6-7-8',11,[{...fresh,bossRulesVersion:28,
+    doors:[{...fresh.doors[0],purchases:[fake]}]}])),400,'拒收非法遗物账本，保留上次有效记录');
   assert.deepEqual(saved('5-6-7-8').runs,[fresh]);
   const buildNow='2026-12-14.1',combat={active:1,effective:1,kills:1,damage:2.5,sweeps:0,finals:{trace:4}};
   const updated={...fresh,build:buildNow,doors:[{...fresh.doors[0],formed:['trace'],combat,

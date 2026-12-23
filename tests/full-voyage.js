@@ -1,3 +1,25 @@
+// A relic description can mention another product, e.g. the club card mentions repair kits.
+function shopTestAction(action){
+  return instruments.panel.querySelector('button[data-shop-action="'+action+'"]:enabled');
+}
+function tryShopHeal(){
+  const shop=pendingReward,kit=relicKit(),hp=health,balance=crystals;
+  if(shop.kind!=='shop' || shop.healed || capacity()-hp<2)return false;
+  const member=hasRelic('club') && !shop.memberUsed,price=member?3:4;
+  const heal=shopTestAction('heal');
+  if(!!heal!==(balance>=price))throw Error('商店修理包可购状态 · '+[seed,sector,balance,price]);
+  if(!heal)return false;
+  const slots=kit?.slots.join(),uses=kit?.uses.club??0,ledger=trialArrival()?.purchases;
+  const count=ledger?.length;
+  heal.click();
+  const receipt=ledger?.at(-1);
+  if(pendingReward!==shop || !shop.healed || shopTestAction('heal') || crystals!==balance-price ||
+     health!==hp+(silenceLevel>=11?1:2) || slots!==kit?.slots.join() ||
+     (kit?.uses.club??0)!==uses+Number(member) || (member && !shop.memberUsed) ||
+     (ledger && (ledger.length!==count+1 || receipt.kind!=='修理包' || receipt.amount!==price || receipt.balance!==crystals)))
+    throw Error('商店修理包结算 · '+[seed,sector,hp,health,balance,crystals,price]);
+  return true;
+}
 // From the first menu to the archived report, using player input for every fight and reward.
 function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossRules,refitPolicy='free',prepFirst=false){
   const trail=[],rank=[17,15,26,27,12,24,22,5,3,6,0,33,39,51,47,38,35,41,45,37,14,16];
@@ -89,28 +111,33 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
         visit=shops.at(-1);
         if(!visit || visit.sector!==sector || visit.layer!==currentNode().layer){
           visit={sector,layer:currentNode().layer,entry:crystals,affordable:shelf.length>0,spent:0,
-            canUpgrade:sector>0 && !!byName('精炼')};
+            canUpgrade:sector>0 && !!shopTestAction('forged')};
           shops.push(visit);
         }
       }
-      if(installed)checkRefit(!byName('航程改装'),'安装后商店仍允许购买');
+      if(installed)checkRefit(!shopTestAction('refit'),'安装后商店仍允许购买');
       if(refitPolicy==='early' && sector===0 && !installed && crystals>=refitCost){
-        buyRefit(byName('航程改装'));
+        buyRefit(shopTestAction('refit'));
         if(visit)visit.spent=visit.entry-crystals;
         return;
       }
       const best=shelf.sort((a,b)=>cardScore(b.id)-cardScore(a.id))[0];
-      if(health<=capacity()-2 && crystals>=4 && !pendingReward.healed)choice=byName('修理包');
-      else if(best && cardScore(best.id)>20){
-        choice=instruments.panel.querySelectorAll('button')[best.i];
+      if(tryShopHeal()){
+        if(visit)visit.spent=visit.entry-crystals;
+        return;
+      }
+      if(best && cardScore(best.id)>20){
+        choice=instruments.panel.querySelector('button[data-shelf-index="'+best.i+'"]:enabled');
+        checkPrep(choice,'可购买模块的货架位置');
         if(moduleCatalog[best.id].quality==='legendary')legends++;
       }
     }
     if(kind==='notice')choice=byName('前往')??byName('开启内核')??options[0];
     if(kind==='repair' || kind==='prep')choice=options.find(b=>b.textContent.startsWith(health<capacity()?'回复':'强化模块'));
     if(!choice && kind==='repair' && relicKit()?.slots.length<relicLimit)choice=options.find(b=>b.dataset.relic);
-    if(doorPolicy && (kind==='prep' || (kind==='shop' && !choice)) && options.some(b=>b.textContent.startsWith('精炼'))){
-      options.find(b=>b.textContent.startsWith('精炼')).click();
+    const forge=kind==='shop'?shopTestAction('forged'):options.find(b=>b.textContent.startsWith('精炼'));
+    if(doorPolicy && (kind==='prep' || (kind==='shop' && !choice)) && forge){
+      forge.click();
       const choices=[...instruments.panel.querySelectorAll('button:enabled')];
       choice=choices.find(b=>b.textContent.startsWith('加压服'))??choices.find(b=>b.textContent.startsWith('返刃'))??choices[0];
       forges++;
@@ -128,8 +155,10 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
     }
     if(kind==='upgrade')choice=byName('加压服')??byName('返刃')??options[0];
     if(kind==='crate' && health===capacity())choice=options[0];
+    else if(kind==='crate' && options.at(-1)?.dataset.relic && relicKit().slots.length===relicLimit)
+      choice=options.find(b=>b.textContent.startsWith('取出修理包'));
     if(!choice && kind==='shop' && refitPolicy==='late' && skipped && !installed && crystals>=refitCost)
-      buyRefit(byName('航程改装'));
+      buyRefit(shopTestAction('refit'));
     else (choice??options.at(-1)).click();
     if(visit)visit.spent=visit.entry-crystals;
   }
@@ -184,6 +213,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
     action('静默等级');const select=document.getElementById('silence-level');
     select.value=String(difficulty);select.onchange();action('应用到本次出航');action('返回中转舱');
   }
+  const actions=new Map();
   for(let turn=0;turn<200 && !revealed;turn++){
     if(phase==='hub'){
       const priority={launch:10,warp:10,repair:health<capacity()?12:5,shop:crystals>=5?11:4,prep:9,event:6,battle:5,elite:3,challenge:4,boss:8,noise:4};
@@ -206,6 +236,10 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
     }else if(phase==='play')fight();
     else if(phase==='end' && pendingReward){
       for(let i=0;i<60 && clearTimeLeft>0;i++)frame(prev+1000/60);
+      const state=[sector,nodeId,pendingReward.kind,instruments.panel.className,crystals,health,
+        [...instruments.panel.querySelectorAll('button:enabled')].map(b=>b.dataset.shopAction||b.textContent.slice(0,12)).join('/')].join(' · ');
+      actions.set(state,(actions.get(state)??0)+1);
+      if(actions.get(state)>3)throw Error('重复选择 · '+[runSeed,doorPolicy,refitPolicy,state].join(' · '));
       chooseReward();
       if(stop && phase==='hub')checkDeparture();
     }else throw Error('航次停在 '+phase);
@@ -262,6 +296,14 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
           throw Error('守卫门及收益记录不符');
       }
       const leaders=sample.doors.filter(d=>d.options[d.chosen].kind==='首领');
+      if(rules>=28){
+        const compass=sample.doors.filter(d=>d.forecast==='compass').length;
+        if(!sample.relicTracked || !validRelicTrail(sample) || sample.doors.some(d=>d.forecast==='module') ||
+           compass!==(relicKit().uses.compass??0) || !leaders.find(d=>d.sector==='中继站')?.relayAwakening ||
+           sample.doors.some(d=>d.relicOffer?.choice===null) ||
+           sample.doors.reduce((n,d)=>n+d.after.gained.length-d.after.removed.length,0)!==owned.length)
+          throw Error('探路、遗物、模块或入战觉醒记录不完整 · 种子 '+runSeed);
+      }
       if(leaders.length!==order.length || leaders.some((d,i)=>d.room!==bossTitle(bossRoster[order[i]]??relayBossRoom)) ||
         sample.doors.some((d,i)=>!d.room || d.entryCrystals!==doors[i].crystals ||
           (d.options[d.chosen].kind==='首领'?JSON.stringify(d.bossBuild)!==JSON.stringify(doors[i].build.map(id=>moduleCatalog[id].name)):d.bossBuild!==undefined) ||

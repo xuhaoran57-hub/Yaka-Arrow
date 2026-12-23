@@ -136,6 +136,54 @@ function runTrialMetricChecks(){
   check(statuses.some(s=>s.includes('战·跃/战·截') && s.includes('免费强化')) &&
     statuses.some(s=>s.includes('差 2 晶币') && s.includes('战·截')),'实测分岔预告倾向和差价');
   equal([rng,echoCharges,sample().doors.at(-1).forecast],[beforePreview,0,'spent'],'门牌预览不消耗商店随机数');
+  {
+    newRun(3,undefined,0,true,28);passDoor(hallDoors[0]);
+    const market=chart.nodes.find(node=>node.type==='shop');
+    const trail=chartRoutes(chart).find(path=>path.includes(market.id));
+    route=trail.slice(0,trail.indexOf(market.id));nodeId=route.at(-1);n=currentNode().room??-1;
+    crystals=45;owned=[0,3];setHealth(3);
+    for(const id of ['memory','club','jets','cell','gear'])equipRelic(id);
+    openExits();passDoor(findDoor(market.id));reload();
+    const pick=()=>instruments.panel.querySelector('button[data-relic]');
+    const item=pick().dataset.relic,[name,grade]=relicCatalog[item];
+    const current=()=>sample().doors.at(-1).relicOffer;
+    equal([current().seen,current().offered,current().choice],[false,[name],null],'到店未打开遗物页');
+    instruments.panel.querySelector('.shop-tabs [value="relics"]').click();
+    pick().click();byName('取消，保留原配装').click();reload();
+    equal([current().seen,current().available,current().choice,ledger()],[true,[name],null,[]],'预览、取消和续档保留同一次机会');
+    pick().click();
+    const swap=instruments.panel.querySelector('button[data-relic="memory"]');
+    swap.click();swap.onclick();reload();
+    equal([current().choice,current().replaced,current().slots.length,ledger().map(o=>o.amount)],
+      [name,'记忆晶体',5,[Math.round(relicPrices[grade]*.8)]],'会员换入、换出与实际购买各记录一次');
+    byName('离开').click();
+    const visits=sample().doors.filter(d=>d.relicOffer);
+    equal([visits.length,visits[0].relicOffer.choice,visits[0].after.removed],[1,name,[]],'离店不覆盖已确认选择');
+  }
+  {
+    newRun(3,undefined,0,true,28);passDoor(hallDoors[0]);
+    completedRoutes=[0].map(area=>chartRoutes(voyageChart(area))[0]);
+    sector=1;chart=voyageChart(1);owned=[0,12,12,15];
+    route=chartRoutes(chart)[0].slice(0,-2);nodeId=route.at(-1);n=currentNode().room??-1;
+    openExits();passDoor(findDoor(chart.prep));byName('重调模块').click();
+    byName('重调 '+moduleCatalog[12].name).click();
+    const to=retuneTargets(12)[0];
+    byName(moduleCatalog[to].name).click();reload();
+    const settled=sample().doors.at(-2);
+    equal(settled.retune,{from:moduleCatalog[12].name,to:moduleCatalog[to].name},'整备重调记录换入换出');
+    equal([settled.after.removed,settled.after.gained,settled.after.upgrades],
+      [[moduleCatalog[12].name],[moduleCatalog[to].name],Number(to===15)],'模块替换净变化与重复升级');
+  }
+  for(const rules of [27,28]){
+    newRun(3,undefined,0,true,rules);passDoor(hallDoors[0]);
+    const fork=chart.nodes.find(node=>forecastKind(chart,node)==='different');
+    const path=chartRoutes(chart).find(ids=>ids.includes(fork.id));
+    nodeId=fork.id;route=path.slice(0,path.indexOf(nodeId)+1);
+    if(rules===28)equipRelic('compass');else owned=[21];
+    echoCharges=2;openExits();reload();reload();
+    equal([sample().doors.at(-1).forecast,echoCharges,relicKit()?.uses.compass??0],
+      rules===28?['compass',2,1]:['module',2,0],'探路按来源记录，续档不重复触发 '+rules);
+  }
   for(const [key,id,kind,visible] of [[0,1,'same',false],[0,12,'merge',false],[654,16,'gift',true]]){
     newRun(key,undefined,0,true,24);completedRoutes=[0,1].map(s=>chartRoutes(voyageChart(s))[0]);
     sector=2;chart=voyageChart(2);nodeId=id;

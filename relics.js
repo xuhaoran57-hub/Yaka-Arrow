@@ -58,7 +58,7 @@ function relicRoom(node,trail=route,key=seed,area=sector,map=chart){
   // Only the third unmodified fight in each later zone. Include a previewed door once.
   return trail.filter(i=>i!==node.id && map.nodes[i].type==='battle' && !threatFor(map.nodes[i],key,area,1)).length===2;
 }
-function relicDraw(source,count=1){
+function relicDraw(source,count=1,excludeEcho=has(18)){
   const roll=chartRandom(seed^0x6b3913,sector,nodeId*31+['boss','elite','battle','repair','shop','merchant','crate','final'].indexOf(source));
   const options=[],kit=relicKit();
   for(let i=0;i<count;i++){
@@ -66,7 +66,7 @@ function relicDraw(source,count=1){
     const rarity=premium?(r<.22?'传说':'稀有'):r<.06?'传说':r<.36?'稀有':'普通';
     const pool=relicKeys.filter(k=>!kit.slots.includes(k) && !options.includes(k) &&
       !(k==='ember' && kit.spent) && relicCatalog[k][1]!=='首领' &&
-      !(k==='compass' && sector===finaleSector) && !(k==='echo' && has(18)));
+      !(k==='compass' && sector===finaleSector) && !(k==='echo' && excludeEcho));
     const preferred=pool.filter(k=>relicCatalog[k][1]===rarity);
     const choices=preferred.length?preferred:pool.filter(k=>!premium || relicCatalog[k][1]!=='普通');
     if(choices.length)options.push(choices[Math.floor(roll()*choices.length)]);
@@ -90,8 +90,14 @@ function equipRelic(id,replace){
 // Replacement is a preview. The saved reward is untouched until the final choice.
 function relicAction(stop,id,claim,cost=0){
   const [name,grade,description]=relicCatalog[id];
+  const offer=showTrialRelic(stop,name,cost);
   const buy=replace=>{
-    if(pendingReward!==stop || stop.relicDone || stop.relicSold || crystals<cost || !equipRelic(id,replace))return;
+    if(pendingReward!==stop || stop.relicDone || stop.relicSold || crystals<cost ||
+       (cost && cost!==relicDiscount(relicPrices[grade],stop)) || !equipRelic(id,replace))return;
+    if(offer){
+      if(!offer.available.includes(name))offer.available.push(name);
+      offer.seen=true;offer.choice=name;offer.replaced=replace?relicCatalog[replace][0]:null;
+    }
     if(cost)spendCrystals(cost,'购买遗物');
     claim();
   };
@@ -120,15 +126,20 @@ function relicReward(stop,bossPrize){
     ...options.map(id=>relicAction(stop,id,done)),
     [bossPrize?'取 3 晶币，保留现有遗物':'放弃遗物，领取 1 晶币',()=>{
       if(pendingReward!==stop || stop.relicDone)return;
+      declineTrialRelic();
       gainCrystals(bossPrize?3:1);done();
     }]
   ]);
   instruments.panel.classList.add('relic-choice');
+  // The clear animation can finish after the auto-save at the end of battle.
+  if(trialMode==='random' && trialArrival()?.relicOffer)storeTrialRun();
 }
 function relicShelf(stop){
   if(!relicKit() || stop.relicSold)return [];
   const final=stop.kind==='prep',source=final?'final':stop.merchant?'merchant':'shop';
-  return relicDraw(source,stop.merchant?2:1).map(id=>{
+  // Scrapping long line can unlock echo, but must not reroll the current shelf.
+  if(!final && has(18))stop.excludeEcho=true;
+  return relicDraw(source,stop.merchant?2:1,stop.excludeEcho || has(18)).map(id=>{
     const price=relicDiscount(relicPrices[relicCatalog[id][1]],stop),member=hasRelic('club');
     return relicAction(stop,id,()=>{
       if(!final)useRelicDiscount(stop,member);

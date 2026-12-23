@@ -236,6 +236,7 @@ function shopHeader(shop,departments){
     input.onchange=()=>{
       if(!input.checked)return;
       shopPages.set(shop,key);
+      if(key==='relics')viewTrialRelics();
       instruments.panel.querySelector('.panel-actions').scrollTop=0;
     };
     const text={modules:'模块',relics:'遗物',services:'服务'}[key];
@@ -246,6 +247,7 @@ function shopHeader(shop,departments){
 }
 function shopService(button,label,meta,shop){
   const {badge,cost,contract}=meta;
+  button.dataset.shopAction=contract??badge;
   const [name,detail]=label.split('　');
   button.classList.add('shop-service');
   const text=reportNode('span','shop-service-text');
@@ -305,6 +307,7 @@ function styleShop(shop,shelf,actions){
   group.replaceChildren(...departments.map(d=>d.section),exit);
   shelf.forEach((item,i)=>{
     const button=buttons[i],card=moduleCatalog[item.id],available=eligible(item.id);
+    button.dataset.shelfIndex=i;
     button.classList.add('shelf-item');
     const upgrades=card.kind==='basic' && has(item.id) && !item.sold && available;
     const label=[item.held?'留货':'',item.sale?'特卖':item.price===discountShopPrice?'特价':''].filter(Boolean).join(' ');
@@ -332,4 +335,6 @@ function styleShop(shop,shelf,actions){
       else services.bin.append(button);
     }
   }
+  // Wide layouts present all shelves together. Narrow layouts use the tab change above.
+  if(relics && !shop.relicSold && trialMode==='random' && relics.section.getClientRects().length)viewTrialRelics(false);
 }

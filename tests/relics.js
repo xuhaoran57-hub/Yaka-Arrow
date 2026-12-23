@@ -24,6 +24,10 @@ function runRelicChecks(){
   const used=id=>relicKit().uses[id]??0;
   verify(relicKeys.length===24 && ['普通','稀有','传说','首领'].map(k=>relicKeys.filter(id=>relicCatalog[id][1]===k).length).join()==='8,8,4,4','品质分布');
   for(const id of relicKeys)verify(relicIcon(id).dataset.relic===id,'图标 '+id);
+  verify(relicCosts.size===relicKeys.length && relicKeys.every(id=>{
+    const [name,grade]=relicCatalog[id];
+    return relicCosts.get(name)===(relicPrices[grade]??0);
+  }),'导入与商店使用相同名称和原价');
   boardTimingTrial(3,0,[21],27);
   verify(voyagePoolVersion===7 && !relicKit() && relicSurvey(),'旧版模块继续生效');save();
   sail(['compass','cell','memory','bypass','listen'],[3]);
@@ -109,6 +113,25 @@ function runRelicChecks(){
   verify(stopGrowthUsed(pendingReward) && !button('button[data-relic]'),'补货不重置模块和遗物购买次数');
   setHealth(2);grant(17);verify(health===2 && capacity()===8,'加压服仅提升上限');
   verify(!has(63) && moduleCatalog[63].quality==='legendary','护盾独立');
+  for(const full of [false,true]){
+    newRun(3,undefined,0,true,28);
+    route=path.slice(0,path.indexOf(market.id));crystals=3;owned=[0,3];setHealth(2);
+    for(const k of full?['club','cell','gear','purse','parts']:['club'])equipRelic(k);
+    enterNode(market.id);save();
+    const first=shopTestAction('heal');
+    verify(first && tryShopHeal() && health===4 && !crystals && used('club')===1,'会员仅剩三晶币可修理');
+    first.click();save();
+    verify(!tryShopHeal() && !shopTestAction('heal') && health===4 && !crystals && used('club')===1,'修理不可重复扣费');
+  }
+  newRun(35,undefined,0,true,28);
+  const shop=chart.nodes.find(node=>node.type==='shop');
+  const trip=chartRoutes(chart).find(ids=>ids.includes(shop.id));
+  route=trip.slice(0,trip.indexOf(shop.id));owned=[0,18];crystals=25;
+  enterNode(shop.id);save();
+  verify(pick('sand') && relicDraw('shop',1,false)[0]==='ember','长线冲突过滤有独立复现种子');
+  shopTestAction('scrapped').click();
+  list().find(b=>b.textContent.startsWith('拆卸「失真 · 长线')).click();save();
+  verify(!has(18) && pick('sand') && !pick('ember'),'拆卸长线和读档均保留首次展示的遗物');
   for(let key=0;key<40;key++){
     newRun(key,undefined,0,true,28);
     const dock=chart.nodes.find(node=>node.type==='repair');

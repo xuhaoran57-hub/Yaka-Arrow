@@ -1,6 +1,7 @@
 // Usage: node tools/summarize-playtests.cjs [--as-of now|ISO8601] <JSON files or directories>
 const fs=require('node:fs');
 const path=require('node:path');
+const {relicCosts,validRelicDoor,validRelicTrail}=require('./playtest-counts.js');
 const {validSortieReport,evolutionNames,regionalNames,regionalAffixes,lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validBeaconOrders,validCoreCounts,validTactics}=require('./playtest-counts.js');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
 const finaleNames={twins:'双弦扫荡',fork:'星群分裂',relay:'星印连锁',trace:'回声复奏',counter:'截频震荡',rhythm:'重奏蓄能',silent:'静海贯星'};
@@ -453,7 +454,7 @@ function bossResponseGroup(name,d){
 }
 function tacticsReport(orderedRuns){
   const progress={active:0,saved:0,settled:0,replaced:0};
-  const forecast={spent:0,module:0,gift:0,merge:0,same:0,route:0,band:0,threat:0};
+  const forecast={spent:0,module:0,compass:0,legacy:0,gift:0,merge:0,same:0,route:0,band:0,threat:0};
   const blocked=[0,0,0,0],continued=[0,0],wait=[],pending=[];
   const bosses=new Map(),pairs=new Map(),deaths=new Map();
   const affix=name=>({静默:'断链',共鸣:'遗盾'}[name]??name);
@@ -477,7 +478,10 @@ function tacticsReport(orderedRuns){
           sectors.add(d.sector);
           sectors.add(arrivalSector(run,d));
         }
-        if(d.forecast){forecast[d.forecast]++;if(d.detail)forecast[d.detail]++;}
+        if(d.forecast){
+          forecast[d.forecast==='module' && run.bossRulesVersion>=28?'legacy':d.forecast]++;
+          if(d.detail)forecast[d.detail]++;
+        }
         if(d.wait!==undefined){
           doors++;
           (d.chosen===null?pending:wait).push(d.wait);
@@ -554,7 +558,7 @@ function tacticsReport(orderedRuns){
     (longPlayers?' · 中继站 '+rate(relay,longPlayers):'')+' · 按同版出航玩家去重');
   if(runs)lines.push('航次去向 · '+runs+' 趟 · 已结算 '+progress.settled+' · 保存返回 '+progress.saved+
     ' · 被新航次替换 '+progress.replaced+' · 进行中 '+progress.active+'（其中门前 '+open+'） · 累计保存返回 '+leaves+' 次 · 读档 '+resumes+' 次');
-  if(doors || Object.values(forecast).some(Boolean))lines.push('探路 · 航标消耗 '+forecast.spent+' 次 · 模块 '+forecast.module+' 次 · 免费探路 '+forecast.gift+
+  if(doors || Object.values(forecast).some(Boolean))lines.push('探路 · 航标消耗 '+forecast.spent+' 次 · 模块 '+forecast.module+' 次 · 星图罗盘 '+forecast.compass+' 次 · 旧版未区分 '+forecast.legacy+' 次 · 免费探路 '+forecast.gift+
     ' 次 · 汇合 '+forecast.merge+' 处 · 同类 '+forecast.same+' 处 · 可区分舱型 / 倾向 / 威胁 '+[forecast.route,forecast.band,forecast.threat].join('/')+
     ' · 已选分岔 '+wait.length+' 处（中位 '+median(wait)+' 秒） · 未选 '+pending.length+' 处（最后记录中位 '+median(pending)+' 秒）');
   if(fights){
@@ -810,26 +814,68 @@ function refitReport(orderedRuns){
 // Measure observed outcomes only. Previous builds do not report proc credits.
 // Door 1 is the first arrival. Rewards are collected after the door's fight.
 function relicReport(orderedRuns){
-  const ended=orderedRuns.flat().filter(r=>r.relics && r.endedAt!=null);
-  if(!ended.length)return [];
+  const runs=orderedRuns.flat().filter(r=>r.bossRulesVersion>=28);
+  if(!runs.length)return [];
+  const ended=runs.filter(r=>r.relics && r.endedAt!=null);
   const full=ended.filter(r=>r.completed);
   const mid=fn=>median(full.map(fn));
-  return ['遗物 · 结算 '+ended.length+' 趟 · 不灭余响救回 '+ended.filter(r=>r.relics.spent).length+' 趟',
+  const lines=['遗物 · 结算 '+ended.length+' 趟 · 不灭余响救回 '+ended.filter(r=>r.relics.spent).length+' 趟',
     '通关中位（'+full.length+' 趟） · 模块总等级 '+mid(r=>r.finalBuild.length)+' · 模块种类 '+mid(r=>new Set(r.finalBuild).size)+
     ' · 遗物装配 '+mid(r=>r.relics.equipped.length)+' · 累计获取 '+mid(r=>r.relics.found)];
+  const tracked=runs.filter(r=>r.relicTracked && r.doors && !r.doorsPartial);
+  lines.push('遗物选择 · 完整记录 '+tracked.length+' 趟 · 旧版或记录不全 '+(runs.length-tracked.length)+' 趟');
+  const sources=new Map();
+  for(const run of tracked)for(const {relicOffer:o} of run.doors){
+    if(!o)continue;
+    if(!sources.has(o.source))sources.set(o.source,[]);
+    sources.get(o.source).push(o);
+  }
+  for(const [source,offers] of sources){
+    const seen=offers.filter(o=>o.seen),can=seen.filter(o=>o.available.length);
+    const closed=can.filter(o=>o.choice!==null),fullSlots=closed.filter(o=>o.slots.length===5);
+    const chosen=closed.filter(o=>o.choice!=='放弃');
+    lines.push('遗物选择 · '+source+' · 提供 '+offers.length+' 次 · 已查看 '+seen.length+' 次 · 可选 '+can.length+
+      ' 次 · 待选 '+(can.length-closed.length)+' 次 · 放弃 '+(closed.length-chosen.length)+' 次 · 领取 '+rate(chosen.length,closed.length)+
+      ' · 满槽替换 '+rate(fullSlots.filter(o=>o.replaced).length,fullSlots.length)+
+      (source==='首领'?' · 专属选择 '+rate(chosen.filter(o=>o.choice===o.offered[0]).length,closed.length):''));
+  }
+  const standard=full.filter(r=>r.arrow==='标准' && r.silenceLevel===0 && !r.doorsPartial && r.doors?.length===34);
+  const levels=r=>r.finalBuild.length>=18 && r.finalBuild.length<=21;
+  const types=r=>{const n=new Set(r.finalBuild).size;return n>=14 && n<=17;};
+  if(standard.length)lines.push('模块减量 · 标准箭静默 0 直达通关 · 18–21 级 '+rate(standard.filter(levels).length,standard.length)+
+    ' · 14–17 种 '+rate(standard.filter(types).length,standard.length)+' · 同时达标 '+rate(standard.filter(r=>levels(r) && types(r)).length,standard.length));
+  const changes=standard.filter(r=>r.doors.every(d=>d.after?.upgrades!==undefined))
+    .map(r=>r.doors.reduce((a,{after,retune})=>[a[0]+after.gained.length-after.upgrades,a[1]+after.upgrades,
+      a[2]+after.removed.length,a[3]+Number(!!retune)],[0,0,0,0]));
+  if(changes.length)lines.push('模块变化 · '+changes.length+' 趟按离舱净变化统计 · 新增 / 重复升级 / 移除中位 '+
+    [0,1,2].map(i=>median(changes.map(a=>a[i]))).join('/')+' · 其中重调替换 '+changes.reduce((s,row)=>s+row[3],0)+' 次');
+  return lines;
 }
 function masteryReport(orderedRuns){
   let known=0,task=0,prep=0,late=0,relay=0,slow=0,elites=0,repeats=0,pairs=0,finals=0;
   const skills=new Map(),sourceNames=new Set(['task','prep','late']);
+  const arrivals={task:0,prep:0,none:0,unknown:0},battles=new Map();
+  let later=0,unawakened=0,unfinished=0;
   for(const runs of orderedRuns)for(const run of runs){
     if(!(run.bossRulesVersion>=27) || run.doorsPartial)continue;
-    let last,source;
+    let last,source,arrival;
     for(const d of run.doors??[]){
       const b=d.battle,m=b?.sortie?.mastery;
+      if(d.sector==='中继站' && d.options[d.chosen]?.kind==='首领'){
+        // Older settled battles are usable only with a recorded rank/source.
+        arrival=d.relayAwakening??(b?.refitStats?.rank===3 && ['task','prep'].includes(m?.source)?
+          m.source:b?.refitStats?.rank<3 || m?.source===null?'none':'unknown');
+      }
       if(!m)continue;
       const area=arrivalSector(run,d);
       if(area==='中继站' && b.sortie.mission==='首领战')relay++;
       if(sourceNames.has(m.source))source??=m.source;
+      const kind=d.options[d.chosen]?.kind;
+      if(b.won && ['中继站','内核'].includes(area) && ['首领','战斗','跃迁','精英'].includes(kind)){
+        const label=area+({首领:'首领战',精英:'精英战'}[kind]??'普通战');
+        if(!battles.has(label))battles.set(label,[]);
+        battles.get(label).push(b);
+      }
       if(b.won && b.sortie.mission==='精英战' && d.room!=='终局守卫'){
         elites++;slow+=Number(b.seconds>90);
       }
@@ -841,11 +887,30 @@ function masteryReport(orderedRuns){
     if(source==='task')task++;
     if(source==='prep')prep++;
     if(source==='late')late++;
+    if(arrival){
+      arrivals[arrival]++;
+      if(arrival==='none'){
+        if(source==='late')later++;
+        else if(run.endedAt==null)unfinished++;
+        else unawakened++;
+      }
+    }
   }
-  if(!known)return [];
+  const measured=arrivals.task+arrivals.prep+arrivals.none;
+  if(!known && !measured && !arrivals.unknown)return [];
   const lines=['觉醒记录 · 任务 '+task+' 趟 · 整备保底 '+prep+' 趟 · 后续补齐 '+late+' 趟 · 已结算中继站首领战 '+relay+' 趟',
+    '中继站首领入战 · 已觉醒 '+rate(arrivals.task+arrivals.prep,measured)+' · 任务 '+arrivals.task+' 趟 · 整备 '+arrivals.prep+
+      ' 趟 · 入战未觉醒 '+arrivals.none+' 趟 · 缺记录 '+arrivals.unknown+' 趟',
+    '入战未觉醒去向 · 后续补齐 '+later+' 趟 · 结束仍未觉醒 '+unawakened+' 趟 · 尚未结算 '+unfinished+' 趟',
     '战斗节奏 · 相邻两战同名 '+rate(repeats,pairs)+' · 精英胜场超 90 秒 '+rate(slow,elites)+' · 改装终极触发 '+finals+' 次'];
   if(skills.size)lines.push('进化触发 · '+[...skills].map(([key,n])=>key+' '+n+' 次').join(' · '));
+  for(const [label,group] of battles){
+    const times=group.map(b=>b.seconds).sort((a,b)=>a-b);
+    const sum=fn=>group.reduce((s,b)=>s+fn(b),0);
+    lines.push('分区战斗 · '+label+'胜场 '+times.length+' · 中位 '+median(times)+' 秒 · P90 '+times[Math.ceil(times.length*.9)-1]+
+      ' 秒 · 护盾抵挡 '+sum(b=>b.sortie.blocks)+' 次 · 终极触发 '+sum(b=>b.sortie.mastery.triggers)+' 次'+
+      (label.endsWith('精英战')?' · 超 90 秒 '+rate(times.filter(t=>t>90).length,times.length):''));
+  }
   return lines;
 }
 function growthReport(orderedRuns){
@@ -1029,9 +1094,10 @@ function parseSample(s){
   }
   const name=s=>typeof s==='string' && s.length>0 && s.length<=80;
   const names=(list,limit)=>Array.isArray(list) && list.length<=limit && list.every(name);
-  const validRelicReport=k=>k && names(k.equipped,5) && new Set(k.equipped).size===k.equipped.length &&
-    count(k.found) && k.found>=k.equipped.length && k.found<=80 && typeof k.spent==='boolean' &&
-    Array.isArray(k.uses) && k.uses.length<=24 && k.uses.every(u=>u && name(u.name) && count(u.count) && u.count>0) &&
+  const validRelicReport=k=>k && names(k.equipped,5) && k.equipped.every(n=>relicCosts.has(n)) && new Set(k.equipped).size===k.equipped.length &&
+    count(k.found) && Math.min(k.found,5)===k.equipped.length && k.found<=80 && typeof k.spent==='boolean' &&
+    Array.isArray(k.uses) && k.uses.length<=24 && k.uses.every(u=>u && relicCosts.has(u.name) && count(u.count) && u.count>0) &&
+    new Set([...k.equipped,...k.uses.map(u=>u.name)]).size<=k.found &&
     new Set(k.uses.map(u=>u.name)).size===k.uses.length && (k.uses.find(u=>u.name==='不灭余响')?.count??0)===Number(k.spent);
   const offer=(o,r)=>o && count(o.sector) && o.sector<=(r.bossRulesVersion>=25?4:3) && count(o.layer) && name(o.source) && typeof o.closed==='boolean' &&
     names(o.offered,4) && names(o.available,4) && names(o.picked,4) &&
@@ -1097,8 +1163,8 @@ function parseSample(s){
   const door=(d,run)=>d && typeof d.sector==='string' && count(d.layer) && count(d.hp) && Array.isArray(d.options) &&
     d.options.length>=1 && d.options.length<=3 && d.options.every(o=>o && typeof o.kind==='string' && (o.threat===null || typeof o.threat==='string') && (o.special===undefined || name(o.special))) &&
     (d.forecast===undefined || (run.bossRulesVersion>=22 && d.options.length>1 &&
-      ['merge','same','spent','module','gift'].includes(d.forecast))) &&
-    (d.detail===undefined || (['spent','module','gift'].includes(d.forecast) && ['route','band','threat'].includes(d.detail))) &&
+      (['merge','same','spent','module','gift'].includes(d.forecast) || run.bossRulesVersion>=28 && d.forecast==='compass'))) &&
+    (d.detail===undefined || (['spent','module','compass','gift'].includes(d.forecast) && ['route','band','threat'].includes(d.detail))) &&
     (d.wait===undefined || (run.bossRulesVersion>=22 && Number.isFinite(d.wait) && d.wait>=0 && d.options.length>1)) &&
     d.options.every(o=>(o.formation===undefined || (run.bossRulesVersion>=24 && ['战斗','精英'].includes(o.kind) && !o.threat &&
       regionalNames[['外环','船坞','内核'].indexOf(d.sector)]?.includes(o.formation))) &&
@@ -1152,6 +1218,9 @@ function parseSample(s){
       d.purchases.filter(p=>p.kind==='兑换残响').length<=1 && d.purchases.every(p=>p.kind!=='兑换残响' ||
         (run.bossRulesVersion>=23 && finalPrepDoor(d) && p.source==='整备' && p.amount===10 && p.module===undefined)))) &&
     (d.purchasesPartial===undefined || (d.purchasesPartial===true && Array.isArray(d.purchases))) &&
+    validRelicDoor(d,run.bossRulesVersion,d.options[d.chosen]?.kind,d.sector,finalPrepDoor(d)) &&
+    (d.retune===undefined || (run.bossRulesVersion>=28 && (d.options[d.chosen]?.kind==='整备' || finalPrepDoor(d)) &&
+      d.after && d.retune && name(d.retune.from) && name(d.retune.to) && d.retune.from!==d.retune.to)) &&
     (d.prepOffer===undefined ? !d.purchases || validBeaconOrders(d.purchases,
       (['外环','船坞'].includes(d.sector) && d.options[d.chosen]?.kind==='整备') || run.bossRulesVersion>=25 && relayPrepDoor(d)) :
       run.bossRulesVersion>=23 && !d.purchasesPartial &&
@@ -1163,7 +1232,9 @@ function parseSample(s){
     (d.recallWindows===undefined || validRecallWindows(d.recallWindows)) &&
     (d.battle===null || (d.battle && typeof d.battle.won==='boolean' && count(d.battle.hurt) && Number.isFinite(d.battle.seconds) && d.battle.seconds>=0 && typeof d.battle.reward==='string')) &&
     (d.after===null || (d.after && count(d.after.hp) && Number.isSafeInteger(d.after.crystals) && Number.isSafeInteger(d.after.echoes) &&
-      Array.isArray(d.after.gained) && d.after.gained.every(name=>typeof name==='string')));
+      Array.isArray(d.after.gained) && d.after.gained.every(name=>typeof name==='string') &&
+      (d.after.removed===undefined && d.after.upgrades===undefined || run.bossRulesVersion>=28 && names(d.after.removed,60) &&
+        count(d.after.upgrades) && d.after.upgrades<=d.after.gained.length)));
   const choices=c=>c && (c.legendBeforeBoss===null || typeof c.legendBeforeBoss==='boolean') &&
     [c.dualPicked,c.dualAvailable,c.threatTaken,c.threatOffered].every(count) && c.dualPicked<=c.dualAvailable && c.threatTaken<=c.threatOffered;
   const legacy=s?.format==='whistle-arrow-random-v1';
@@ -1191,6 +1262,7 @@ function parseSample(s){
       (r.evolutions===undefined || r.bossRulesVersion>=25 && names(r.evolutions,3) && new Set(r.evolutions).size===r.evolutions.length &&
         (r.bossRulesVersion<27 || r.evolutions.every((name,i)=>evolutionNames[i].includes(name)))) &&
       (r.relics===undefined || r.bossRulesVersion>=28 && r.endedAt!==null && validRelicReport(r.relics)) &&
+      (r.relicTracked===undefined || r.bossRulesVersion>=28 && r.relicTracked===true) &&
       (r.fusion==null || r.bossRulesVersion>=25 && ['熔芯','回流'].includes(r.fusion)) &&
       (r.guided===undefined || typeof r.guided==='boolean') &&
       (r.bands===undefined || (names(r.bands,3) && r.bands.every(b=>['跃频','标频','截频'].includes(b)) && new Set(r.bands).size===r.bands.length)) &&
@@ -1200,7 +1272,7 @@ function parseSample(s){
       (r.refit===undefined || name(r.refit)) &&
       (r.launchedAt===undefined || (r.launchedAt===null?r.endedAt===null:
         time(r.launchedAt) && r.launchedAt>=r.startedAt)) &&
-      (r.doors===undefined || (Array.isArray(r.doors) && r.doors.length<=(r.bossRulesVersion>=25?35:r.bossRulesVersion>=24?26:25) && r.doors.every(d=>door(d,r)) && typeof r.doorsPartial==='boolean' && validRefitChoice(r))) &&
+      (r.doors===undefined || (Array.isArray(r.doors) && r.doors.length<=(r.bossRulesVersion>=25?35:r.bossRulesVersion>=24?26:25) && r.doors.every(d=>door(d,r)) && typeof r.doorsPartial==='boolean' && validRefitChoice(r) && validRelicTrail(r))) &&
       r.recalls && ['active','passive','system'].every(k=>count(r.recalls[k])) && (r.choices===undefined || choices(r.choices)))){
     throw Error('文件格式不符合随机试玩导出格式');
   }

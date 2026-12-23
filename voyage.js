@@ -573,7 +573,7 @@ function openExits(saved){
   if(!saved && info==='different' && hasRelic('compass'))relicPulse('compass');
   const free=info==='merge' || info==='same'?info:undefined;
   const forecast=free??(info==='different' && echo?
-    (relicSurvey()?'module':node.title==='隐藏航线'?'gift':'spent'):undefined);
+    (hasRelic('compass')?'compass':has(21)?'module':node.title==='隐藏航线'?'gift':'spent'):undefined);
   resetSceneState();
   p=saved?saved.pilot:{x:keep.x,y:Math.max(keep.y,upperDoorY+1.4),hp:health};a={...p,state:'hand'};
   if(warp){
@@ -625,8 +625,8 @@ function enterNode(id){
   discover('soundtrack/'+gameMusic.zones[sector]);
   noteSpecial(node,'entered');
   if(sector===2 && node.layer===1)discover('arrival/core');
-  recordTrialRoom(node);
   if(bossRulesVersion>=27)checkAwakening();
+  recordTrialRoom(node);
   if(combatKinds.has(node.type)){
     startEncounter(node.room,{...node,threat:threatFor(node,seed,sector,threatVersion)});
   }else openNodeScene(node);
@@ -1038,6 +1038,8 @@ function showRetune(choice){
   rememberModules(targets);
   const actions=targets.map(id=>[moduleCatalog[id].name+'　'+moduleDescription(moduleCatalog[id]),()=>{
     if(!retuneTargets(choice.from).includes(id))return;
+    const door=trialArrival();
+    if(door && bossRulesVersion>=28)door.retune={from:choice.from,to:id};
     owned.splice(owned.indexOf(choice.from),1);setHealth(Math.min(health,capacity()));grant(id);afterReward();
   },{glyph:id}]);
   actions.push(['返回',()=>openSub({kind:'retune',back:choice.back})]);

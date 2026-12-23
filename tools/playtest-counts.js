@@ -29,6 +29,75 @@ function validCloseBonus(row,triggers,damage,kills){
     Number.isFinite(row.damage) && row.damage>=0 && row.damage<=damage+1e-8 &&
     row.damage<=1.5*row.hits+1e-8 && (row.damage>0)===(row.hits>0);
 }
+// The wire format uses display names. The browser suite checks this table against the game catalog.
+const relicCosts=new Map([
+  [7,'星图罗盘 应急推进器 自动维修器 启动电容 记忆晶体 磁性钱包 幸运齿轮 备用零件'],
+  [12,'消音线圈 引力核心 监听装置 断链破解器 折返飞轮 回收装置 黑市会员卡 棱镜碎片'],
+  [20,'时间沙漏 不灭余响 无限回廊 命运骰子'],
+  [0,'裂刃残片 蜂群核心 环流转子 镜面碎核']
+].flatMap(([cost,names])=>names.split(' ').map(name=>[name,cost])));
+const bossRelics={外环:'裂刃残片',船坞:'蜂群核心',中继站:'环流转子',内核:'镜面碎核'};
+function validRelicDoor(door,rules,kind,area,final){
+  const {purchases=[],relicOffer:o,relayAwakening}=door;
+  if(relayAwakening!==undefined && !(rules>=27 && area==='中继站' && kind==='首领' &&
+      ['task','prep','none'].includes(relayAwakening)))return false;
+  const orders=purchases.filter(p=>p.kind==='购买遗物');
+  if(o===undefined && !orders.length)return true;
+  if(!(rules>=28) || !kind || orders.length>1 || o===null)return false;
+  const [order]=orders,source=o?.source??(order?.source==='整备'?'终局整备':order?.source);
+  const paid=['商店','隐藏商人','终局整备'].includes(source);
+  const event=source==='隐藏商人' || source==='补给箱';
+  const premium=['隐藏商人','终局整备','精英','首领'].includes(source);
+  if(!paid && !['战斗','精英','首领','修理','补给箱'].includes(source))return false;
+  if(source==='终局整备'?!final:kind!==(event?'事件':source) && !(kind==='杂波' && source!=='首领'))return false;
+  if(event && door.room!==source && door.room!==(source==='隐藏商人'?'隐藏航线':'藏宝舱'))return false;
+  if(o!==undefined){
+    const list=(names,max)=>Array.isArray(names) && names.length<=max && new Set(names).size===names.length &&
+      names.every(name=>relicCosts.has(name));
+    const n=['战斗','精英','首领','隐藏商人'].includes(source)?2:1;
+    if(!o || !list(o.slots,5) || !list(o.offered,n) || o.offered.length!==n || !list(o.available,n) ||
+       o.available.some(name=>!o.offered.includes(name)) || typeof o.seen!=='boolean' ||
+       (!paid && o.available.length!==n) || (!o.seen && !['商店','隐藏商人'].includes(source)) ||
+       o.offered.some((name,i)=>o.slots.includes(name) || (source==='首领' && i===0?
+         name!==bossRelics[area]:relicCosts.get(name)<(premium?12:7))))return false;
+    const picked=o.choice!==null && o.choice!=='放弃';
+    if((picked && (!o.seen || !o.available.includes(o.choice))) || (door.after && o.choice===null) ||
+       (picked && o.slots.length===5?!o.slots.includes(o.replaced):o.replaced!==null) ||
+       !!order!==(paid && picked))return false;
+  }
+  if(!order)return true;
+  if(!paid || order.module!==undefined || order.source!==(final?'整备':source))return false;
+  const first=!final && !purchases.slice(0,purchases.indexOf(order)).some(p=>
+    ['购买模块','传说专柜','修理包'].includes(p.kind));
+  if(o){
+    const price=relicCosts.get(o.choice);
+    return order.amount===(first && o.slots.includes('黑市会员卡')?Math.round(price*.8):price);
+  }
+  // Prior builds recorded the amount but omitted the offer and membership.
+  return (premium?[12,20]:[7,12,20]).some(price=>order.amount===price || first && order.amount===Math.round(price*.8));
+}
+// A complete new-format voyage must explain each acquisition, including items
+// already replaced by the time the report is exported.
+function validRelicTrail(run){
+  if(!run.relicTracked || run.doorsPartial || !run.doors)return true;
+  const slots=[],found=[];
+  for(const d of run.doors){
+    const offer=d.relicOffer;
+    if(!offer){
+      if(d.purchases?.some(p=>p.kind==='购买遗物'))return false;
+      continue;
+    }
+    if(!run.relics)continue;
+    if(offer.slots.length!==slots.length || !slots.every((name,i)=>offer.slots[i]===name))return false;
+    if(!offer.choice || offer.choice==='放弃')continue;
+    found.push(offer.choice);
+    if(offer.replaced)slots[slots.indexOf(offer.replaced)]=offer.choice;
+    else slots.push(offer.choice);
+  }
+  const kit=run.relics;
+  return !kit || (kit.found===found.length && kit.equipped.length===slots.length &&
+    slots.every((name,i)=>kit.equipped[i]===name) && kit.uses.every(u=>found.includes(u.name)));
+}
 // Older outer/dock prep panels did not record an opening balance.
 function validBeaconOrders(purchases,allowed){
   const orders=purchases.filter(p=>p.kind==='预购航标');
@@ -45,7 +114,7 @@ function validPrepOffer(offer,purchases,final,relay=false){
   for(const p of purchases){
     if(p.source!=='整备')continue;
     if(p.kind==='购买遗物'){
-      if(!final || ![7,12,20].includes(p.amount) || p.module!==undefined || purchases.filter(v=>v.kind==='购买遗物').length!==1)return false;
+      if(!final || ![12,20].includes(p.amount) || p.module!==undefined || purchases.filter(v=>v.kind==='购买遗物').length!==1)return false;
     }else if(p.kind==='模块融合'){
       if(fused || p.amount!==6 || p.module!==undefined)return false;
       fused=true;
@@ -143,4 +212,4 @@ function validSortieReport(row,hurt=1e9,rules=25,seconds=1e9){
     Number.isSafeInteger(row.blocks) && row.blocks>=0 && (row.bonus===0 || row.mission==='悬赏战' && row.bonus===2);
 }
 if(typeof module!=='undefined' && module.exports)module.exports={validSortieReport,evolutionNames,regionalNames,regionalAffixes,newTactics,validTactics,lockBossNames,newLockCounts,
-  validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validBeaconOrders,validCoreCounts};
+  validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validBeaconOrders,validCoreCounts,relicCosts,validRelicDoor,validRelicTrail};
