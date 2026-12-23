@@ -58,8 +58,8 @@ function chainDescription(source){
   const state=chainFieldState(source);
   if(state==='incoming')return '入场后开启断链';
   if(!(bossRulesVersion>=20) || (source.elite!=='静默' && silenceLevel>=16))return '持续生效';
-  const offset=(t-(source.spawn??0)+1e-9)%chainPeriod;
-  return fieldWords[state]+' · '+(state==='active'?chainOn-offset:chainPeriod-offset).toFixed(1)+
+  const offset=(t-(source.spawn??0)+1e-9)%chainCycle();
+  return fieldWords[state]+' · '+(state==='active'?chainOn-offset:chainCycle()-offset).toFixed(1)+
     (state==='active'?' 秒后暂停':' 秒后开启');
 }
 function enemyReadout(e){
@@ -116,10 +116,24 @@ function showBattleGuide(){
     body.append(row);
   }
   if(m.sortie){
-    card(m.sortie.mission,'第 '+wave+' 波 · 护盾抵挡 '+m.sortie.blocks+' 次',missionTip(m.sortie.mission,sector));
-    card('回充护盾','剩余 '+m.sortie.plate+' 层','每舱两层。耗尽后有效命中 '+plateHits(sector)+' 次或进入下一波恢复一层，命中间隔至少 '+plateInterval()+' 秒。护盾抵挡不算受击。定点反击穿透护盾。'+(sector===2?'内核每波补至两层，击破蜂巢或信标也可补盾。':''));
+    const id=rewardHistory.refit;
+    if(bossRulesVersion>=27 && id){
+      const awake=awakened(id),last=m.finals?.[id];
+      const remaining=last?Math.ceil(last.at+awakeningTasks[id].cooldown-t):0;
+      const status=awake?(remaining>0?' · 终极冷却 '+remaining+' 秒':' · 终极就绪'):'';
+      card(refitStyle(id),growthLabel(id)+status,awake?refitPath(id).awake:taskText(id));
+    }
+    const shield=plateEnabled();
+    card(m.sortie.mission,'第 '+wave+' 波'+(shield?' · 护盾抵挡 '+m.sortie.blocks+' 次':''),missionTip(m.sortie.mission,sector));
+    if(bossRulesVersion===25){
+      card('回充护盾','剩余 '+m.sortie.plate+' 层','每舱两层。耗尽后有效命中 '+plateHits(sector)+' 次或进入下一波恢复一层，命中间隔至少 '+plateInterval()+' 秒。护盾抵挡不算受击。定点反击穿透护盾。'+(sector===2?'内核每波补至两层，击破蜂巢或信标也可补盾。':''));
+    }else if(shield){
+      const module=moduleCatalog[moduleEffects.shield];
+      card(module.name,m.sortie.plate?'剩余 1 层':'充能 '+m.sortie.charge+'/'+shieldCharges,
+        module.description+'本战充能间隔至少 '+plateInterval()+' 秒。换波和转阶段保留进度。');
+    }
     const pressure=m.sortie.pressure?.[wave-1];
-    if(pressure)card('内核近身预警','本波接触扣血 '+pressure.damage+' · 波内回盾 '+pressure.restored+' 层',
+    if(pressure)card('内核近身预警','本波接触扣血 '+pressure.damage+(shield?' · 波内回盾 '+pressure.restored+' 层':''),
       '红圈标出碰撞范围。无盾时按近处追兵的位置提示绕行方向，留意弹幕，收箭穿过追兵。'+
       (n===galleryRoom?'从镜墙的上端或下端绕到炮台一侧。':''));
     if(sector===relaySector)card('移动轨道','','沿亮轨的箭头方向漂移，横穿轨道可提前离开锁线。');
@@ -196,8 +210,8 @@ function drawFieldRing(source,radius,permanent=false){
   const state=permanent?'active':chainFieldState(source),{x,y}=source;
   const active=state==='active',incoming=state==='incoming';
   const warning=incoming || state==='warning';
-  const offset=(t-(source.spawn??0)+1e-9)%chainPeriod;
-  const progress=incoming?1-(source.spawn-t)/chainWarning:1-(chainPeriod-offset)/chainWarning;
+  const offset=(t-(source.spawn??0)+1e-9)%chainCycle();
+  const progress=incoming?1-(source.spawn-t)/chainWarning:1-(chainCycle()-offset)/chainWarning;
   const flash=chainFlashes.get(source);
   const lit=flash?.battle===m && flash.end>t;
   const spin=animateSignals(),tau=Math.PI*2;

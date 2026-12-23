@@ -20,6 +20,16 @@ const example={format:'whistle-arrow-random-v2',playerId:'A',build:'2026-12-12.4
   runs:[{id:'a',build:'2026-12-11.5',bossRulesVersion:4,startedAt:instant-1000,endedAt:instant,won:false,
     recalls:{active:1,passive:1,system:0}}]};
 
+test('遗物按通关航次统计，拒绝重复、越界和虚报复活',t=>{
+  const run={...example.runs[0],won:true,completed:true,launchedAt:instant-900,bossRulesVersion:28,
+    finalBuild:['跃频','穿甲尖','穿甲尖'],relics:{equipped:['不灭余响'],found:2,spent:true,uses:[{name:'不灭余响',count:1}]}};
+  const data={...example,build:run.build,runs:[run]};
+  assert.match(sampleReport(t,[data])(),/模块总等级 3 · 模块种类 2 · 遗物装配 1 · 累计获取 2/);
+  for(const diff of [{equipped:['a','a']},{spent:false},{found:0},{uses:[null]},{equipped:['a','b','c','d','e','f'],found:6}]){
+    assert.throws(()=>parseSample({...data,runs:[{...run,relics:{...run.relics,...diff}}]}),/格式/);
+  }
+});
+
 test('外环免费改装按航次去重，分开记录提前购买、跳过再买、未选择和不完整观察',t=>{
   const build='2026-12-15.1',name='标记连爆';
   const base={sector:'外环',layer:6,hp:4,chosen:0,purchases:[],after:null};
@@ -343,6 +353,40 @@ test('帧外模拟分组，计时矛盾隔离，逐局求前台与战斗差值�
   assert.match(artificial,/模拟 1 趟，前台时长不参与统计/);
   assert.doesNotMatch(artificial,/前台中位/);
   assert.throws(()=>parseSample({...sample,simulated:1}),/格式/);
+});
+test('规则 27 区分觉醒来源、战斗内时点和各阶段进化，报告与看板同步展示',t=>{
+  const {validSortieReport}=require('../tools/playtest-counts.js');
+  const mastery={fits:4,steps:3,source:'task',at:21.5,triggers:2,skills:{跃迁增幅:4}};
+  const sortie={mission:'精英战',waves:3,blocks:0,bonus:0,mastery};
+  assert.equal(validSortieReport(sortie,0,27,92),true);
+  assert.equal(validSortieReport(sortie,0,26,92),false);
+  for(const change of [{source:'prep'},{steps:2},{at:93},{triggers:-1},{skills:{虚构:1}},
+    {skills:{跃迁增幅:1,穿云回响:1}},{skills:{星核贯穿:0}}]){
+    assert.equal(validSortieReport({...sortie,mastery:{...mastery,...change}},0,27,92),false);
+  }
+  const pressure=[{hp:6,contacts:0,damage:0,blocks:0,restored:0}];
+  const core={...sortie,waves:1,pressure,evolutions:['跃迁增幅','跃标共振'],fusion:null};
+  assert.equal(validSortieReport(core,0,27,92),true);
+  for(const evolutions of [['跃标共振','跃迁增幅'],['穿云回响','跃标共振'],['跃迁增幅','星核贯穿']]){
+    assert.equal(validSortieReport({...core,evolutions},0,27,92),false);
+  }
+  const build='2026-12-23.2';
+  const door={sector:'中继站',layer:2,room:'分流变电所',hp:6,chosen:0,options:[{kind:'精英',threat:null}],after:null,
+    battle:{won:true,hurt:0,seconds:92,reward:'',sortie}};
+  const run={...example.runs[0],build,bossRulesVersion:27,launchedAt:instant-500,doorsPartial:false,doors:[door]};
+  const report=sampleReport(t,[{...example,build,runs:[run]}])();
+  assert.match(report,/觉醒记录 · 任务 1 趟/);
+  assert.match(report,/精英胜场超 90 秒 1\/1/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/<p>进化触发 · 跃迁增幅 4 次<\/p>/);
+});
+test('规则 26 单层护盾可以跨波恢复，仍检查可抵挡的累计次数',()=>{
+  const {validSortieReport}=require('../tools/playtest-counts.js');
+  const row=(blocks,restored)=>({hp:6,contacts:0,damage:0,blocks,restored});
+  const report={mission:'精英战',waves:2,blocks:1,bonus:0,pressure:[row(1,0),row(0,1)],evolutions:[],fusion:null};
+  assert.equal(validSortieReport(report,0,26),true);
+  assert.equal(validSortieReport(report,0,25),false);
+  assert.equal(validSortieReport({...report,blocks:2,pressure:[row(1,0),row(1,0)]},0,26),false);
+  assert.equal(validSortieReport({...report,pressure:[row(0,1),row(1,0)]},0,26),false);
 });
 test('内核按实际波次、入战血量、进化和融合统计，未结算、旧记录及首领不补值',t=>{
   const build='2026-12-22.3',pressure=[

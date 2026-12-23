@@ -153,7 +153,7 @@ function validVoyage(data) {
     if(data.node===null && (data.health!==6 || data.crystals!==0 || data.owned?.length!==(weeklyMode?1:0)))return false;
   }else if(data.dailyVersion!==undefined)return false;
   const {voyageArrow:type='标准',voyagePoolVersion:version=1}=data;
-  if(!between(version,1,currentPoolVersion))return false;
+  if(!between(version,1,currentPoolVersion) || (version>=7 && !(data.bossRulesVersion>=26)))return false;
   if((['共振','静默'].includes(type) && version<5) || !between(data.voyagePerfect??0,0,100))return false;
   if(!Object.keys(arrowTypes).includes(type) || (data.standardExclusives!==undefined && typeof data.standardExclusives!=='boolean'))return false;
   const allowed=id=>playableModuleIds.has(id) && inPoolVersion(id,version) && (type!=='静默' || !needsJumpTarget.has(id)) && (!moduleCatalog[id].arrow || moduleCatalog[id].arrow===type) &&
@@ -165,6 +165,8 @@ function validVoyage(data) {
     !list(data.logs,data.bossRulesVersion>=25?128:60,s=>typeof s==='string') || !uint(data.crystals) || !between(data.echoCharges,0,9) ||
     typeof data.exitsEcho!=='boolean' || !uint(data.runEchoes) || !between(data.room,-1,names.length-1) ||
     !point(data.pilot) || typeof data.facingLeft!=='boolean')return false;
+  if(!validRelics(data))return false;
+  if(data.owned.filter(id=>id===moduleEffects.shield).length>1)return false;
   if(!validMirror(data.voyageMirror??[]))return false;
   if(data.voyageStats!==undefined && !validVoyageStats(data.voyageStats))return false;
   if(['finals','moment','kills','precise','bossResults'].some(key=>data.voyageStats?.[key]!==undefined) && !(data.bossRulesVersion>=10))return false;
@@ -174,6 +176,7 @@ function validVoyage(data) {
   const order=voyageOrder(data.bossRulesVersion),relay=data.room>=relayRoom;
   if((long && (!data.bossRoster || savedDockLayout(data)!==2 || savedCoreLayout(data)!==2)) ||
     (relay && (!long || data.sector!==relaySector)))return false;
+  if(data.room>=dualRailRoom && !(data.bossRulesVersion>=27))return false;
   if(guard && (!(data.bossRulesVersion>=24) || data.sector!==finaleSector))return false;
   const composed=data.room>=templateRoomStart && !variant && !guard && !relay;
   if(!validBossRoster(data.bossRoster,data.seed) || (data.bossRoster && !versionedRooms))return false;
@@ -191,7 +194,7 @@ function validVoyage(data) {
   if(history!==undefined && (!history || !uint(history.screens) || typeof history.seenLegendary!=='boolean' ||
     typeof history.prepClaimed!=='boolean' || !list(history.activated,cards.filter(c=>c.quality==='legendary').length,id=>playableModuleIds.has(id) && inPoolVersion(id,version) && moduleCatalog[id].quality==='legendary') ||
     new Set(history.activated).size!==history.activated.length))return false;
-  if(!validEvolutions(data))return false;
+  if(!validEvolutions(data) || !validAwakening(data))return false;
   if(history?.version!==undefined && history.version!==1)return false;
   if(history?.contract!==undefined && (!(data.bossRulesVersion>=8) || !(data.bossRulesVersion>=9?
     Object.hasOwn(fieldDeals,history.contract):['lab','trader'].includes(history.contract))))return false;
@@ -250,16 +253,24 @@ function validVoyage(data) {
     between(e.density,0,Math.max(12,prior.reduce((sum,trail)=>sum+trail.length,chart.steps-1))) && Number.isFinite(e.hpScale) && e.hpScale>0 && e.hpScale<=3;
   const validChoice=c=>{
     if(!c || typeof c!=='object')return false;
+    if(c.relicDone!==undefined && (version!==8 || c.relicDone!==true || c.kind!=='notice' || node.type!=='boss' || data.sector===finaleSector))return false;
+    if(c.relicSold!==undefined && (version!==8 || c.relicSold!==true || !(c.kind==='shop' ||
+      (data.sector===finaleSector && (c.kind==='prep' || c.back==='prep')))))return false;
+    if([c.memberUsed,c.boughtModule].some(v=>v!==undefined && (version!==8 || v!==true || c.kind!=='shop')))return false;
+    if(version===8 && c.forged && (c.boughtModule || (node.type==='prep' && [0,finaleSector].includes(data.sector))))return false;
+    const offerLimit=version===8 && history.relics.diceAt===data.sector && c.kind==='module'?4:3;
     const visible=c.kind==='shop' && Array.isArray(c.stock)?c.stock.map(item=>item?.id):c.options;
     if(c.fresh!==undefined && (history?.version!==1 || !Array.isArray(visible) ||
-      !distinct(c.fresh,3,id=>visible.includes(id) && history.seen.includes(id))))return false;
+      !distinct(c.fresh,offerLimit,id=>visible.includes(id) && history.seen.includes(id))))return false;
     const available=id=>allowed(id) && !history?.banished?.includes(id);
     if(c.forged!==undefined && (!(data.bossRulesVersion>=6) || c.forged!==true ||
       !(c.kind==='shop' || c.kind==='prep' || c.back==='prep')))return false;
     if(c.prepExtra!==undefined && (!(data.bossRulesVersion>=23) || c.prepExtra!==true || data.sector<2 ||
       node.type!=='prep' || !(c.kind==='prep' || (c.back==='prep' && ['retune','upgrade'].includes(c.kind)))))return false;
     switch(c.kind){
-      case 'module':return distinct(c.options,3,available) && (c.note===undefined||typeof c.note==='string') &&
+      case 'relic':return version===8 && typeof c.note==='string' && data.encounter?.type===node.type &&
+        relicRoom(node,data.route,data.seed,data.sector,chart);
+      case 'module':return distinct(c.options,offerLimit,available) && (c.note===undefined||typeof c.note==='string') &&
         (c.eliteUsed===undefined || (c.eliteUsed===true && data.bossRulesVersion>=8 && node.type==='elite' && c.tier==='elite')) &&
         (c.peak===undefined || (history?.version===1 && offerGrades.legendary.includes(c.peak))) &&
         (history?.version===1 ? (Array.isArray(c.fresh) && c.options.every(id=>history.seen.includes(id)) &&
@@ -276,9 +287,11 @@ function validVoyage(data) {
             c.showcase.price===(data.sector===1?12:15) && typeof c.showcase.sold==='boolean')))) &&
         list(c.stock,3,item=>item && available(item.id) && between(item.price,1,20) && typeof item.sold==='boolean' &&
           ['sale','held'].every(k=>item[k]===undefined || (data.bossRulesVersion>=7 && item[k]===true))) &&
+        (version!==8 || c.stock.filter(item=>item.sold).length+Number(!!c.showcase?.sold)<=Number(!!c.boughtModule)) &&
         (c.released===undefined || (data.bossRulesVersion>=7 && c.released===true));
       case 'repair':case 'prep':return node.type===c.kind;
-      case 'upgrade':return c.back===node.type && ['repair','prep'].includes(c.back);
+      case 'upgrade':return c.back===node.type && ['repair','prep'].includes(c.back) &&
+        (version!==8 || (!c.forged && c.back==='prep' && freePrepUpgrade(data.sector,data.owned.length,version)));
       case 'retune':return c.back==='prep' && node.type==='prep' && (c.from===undefined||data.owned.includes(c.from));
       case 'story':return node.type==='event' && index(c.story,eventStories.length) &&
         (c.fragment===undefined || (c.story===2 && index(c.fragment,loreLines.length))) &&
@@ -299,9 +312,9 @@ function validVoyage(data) {
     if(data.sector===0)return true;
     const kind=data.reward.kind;
     if(guard)return kind==='notice' && data.encounter?.type==='elite';
-    if(data.encounter)return node.type==='boss'?kind==='notice':kind==='module' || (kind==='notice' && (node.type==='challenge' || legacyBerthNotice(data,node)));
+    if(data.encounter)return kind==='relic' || (node.type==='boss'?kind==='notice':kind==='module' || (kind==='notice' && (node.type==='challenge' || legacyBerthNotice(data,node))));
     if(node.title==='失真交易' && kind==='crate'){
-      const pool=sectorCards(data.sector,data.voyageTunings??[],type,version).filter(c=>inRewardPool(c,history));
+      const pool=sectorCards(data.sector,data.voyageTunings??[],type,version).filter(c=>inRewardPool(c,history,data.bossRulesVersion??0));
       return data.health<=2 || !canTradeDistortion(pool,data.owned,type);
     }
     if(node.type==='event')return kind==='notice' || kind===({story:'story',merchant:'shop',crate:'crate',ambush:'ambush'}[node.event.kind]);
@@ -528,6 +541,8 @@ function validVoyage(data) {
     if(!point(arrow) || !['hand','out','wait','held','back'].includes(arrow.state) ||
       !arrowTargets.every(k=>arrow[k]==null||enemyId(arrow[k])) ||
       !arrowGroups.every(k=>arrow[k]==null||list(arrow[k],b.enemies.length,enemyId)))return false;
+    if(arrow.wideRelic!==undefined && (version!==8 || arrow!==b.arrow || arrow.wideRelic!==true || !history.relics.slots.includes('wheel')))return false;
+    if(arrow.relicEcho!==undefined && (version!==8 || arrow.relicEcho!==true || !history.relics.slots.includes('echo')))return false;
     if(arrow.observedWindows!==undefined && (!b.metrics.recallWindows || arrow!==b.arrow || !between(arrow.observedWindows,0,3)))return false;
     if(arrow.tideCue!==undefined && (!tideCueStages.includes(arrow.tideCue) || !b.metrics.recallWindows?.tide?.[arrow.tideCue]))return false;
     if(arrow.sweepCue!==undefined && (arrow!==b.arrow || !['shown','released','hit'].includes(arrow.sweepCue) ||
@@ -571,6 +586,7 @@ function validVoyage(data) {
         if(!tethered.includes(first) || tethered.some(e=>e.hp<=0 || e.spawn>data.time) ||
           !flights.some(f=>f.state==='out' || f.state==='wait' || f.state==='held') ||
           !point(strike) || !Number.isFinite(strike.amount) || strike.amount<1 ||
+          (strike.incidental!==undefined && (!(data.bossRulesVersion>=27) || strike.incidental!==true)) ||
           typeof strike.boost!=='boolean' || typeof strike.secondary!=='boolean' || (strike.secondary && type!=='双生'))return false;
       }
     }
@@ -627,7 +643,7 @@ function validVoyage(data) {
       const seen=Math.min(3,b.arrow.recallTargets?.length??0);
       // With twins one arrow can auto-recall before the other lands its next hit.
       let count=type==='双生'?0:seen;
-      while(count<=seen && arrow.returnRadius!==recallRadius(data.owned,type,count,form))count++;
+      while(count<=seen && arrow.returnRadius!==recallRadius(data.owned,type,count,form)*(b.arrow.wideRelic?2:1))count++;
       if(count>seen)return false;
     }
     const bend=arrow.bend;

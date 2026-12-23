@@ -2,6 +2,7 @@
 function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossRules,refitPolicy='free',prepFirst=false){
   const trail=[],rank=[17,15,26,27,12,24,22,5,3,6,0,33,39,51,47,38,35,41,45,37,14,16];
   const shops=[],preps=[];
+  const useCharge=rules>=27 && new URLSearchParams(location.search).has('charged');
   const viaGuard=!doorPolicy && new URLSearchParams(location.search).has('guard');
   let stop;
   function checkPrep(ok,message){
@@ -80,9 +81,10 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
       installed=rewardHistory.refit;skipped=!free;
       return;
     }
+    if(kind==='relic')choice=relicKit().slots.length<relicLimit?options[0]:options.at(-1);
     if(kind==='module')choice=options.filter(b=>b.hasAttribute('data-module')).sort((a,b)=>cardScore(Number(b.dataset.module))-cardScore(Number(a.dataset.module)))[0]??options[0];
     if(kind==='shop'){
-      const shelf=marketShelf(pendingReward).map((item,i)=>({...item,i})).filter(item=>!item.sold && crystals>=shopPrice(item.price) && eligible(item.id));
+      const shelf=marketShelf(pendingReward).map((item,i)=>({...item,i})).filter(item=>!stopGrowthUsed(pendingReward) && !item.sold && crystals>=shopPrice(item.price) && eligible(item.id));
       if(doorPolicy){
         visit=shops.at(-1);
         if(!visit || visit.sector!==sector || visit.layer!==currentNode().layer){
@@ -105,9 +107,10 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
       }
     }
     if(kind==='notice')choice=byName('前往')??byName('开启内核')??options[0];
-    if(kind==='repair' || kind==='prep')choice=byName(health<capacity()?'回复':'强化');
-    if(doorPolicy && (kind==='prep' || (kind==='shop' && !choice)) && byName('精炼')){
-      byName('精炼').click();
+    if(kind==='repair' || kind==='prep')choice=options.find(b=>b.textContent.startsWith(health<capacity()?'回复':'强化模块'));
+    if(!choice && kind==='repair' && relicKit()?.slots.length<relicLimit)choice=options.find(b=>b.dataset.relic);
+    if(doorPolicy && (kind==='prep' || (kind==='shop' && !choice)) && options.some(b=>b.textContent.startsWith('精炼'))){
+      options.find(b=>b.textContent.startsWith('精炼')).click();
       const choices=[...instruments.panel.querySelectorAll('button:enabled')];
       choice=choices.find(b=>b.textContent.startsWith('加压服'))??choices.find(b=>b.textContent.startsWith('返刃'))??choices[0];
       forges++;
@@ -136,7 +139,8 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
     for(let step=0;step<240*(rules>=25?480:120) && phase==='play';step++){
       let x=side(Math.floor(step/650)%2?3.3:12.7),y=8.1;
       const state=volleyState();
-      let release=state==='held' || state==='wait' || (state==='out' && (a.hops??0)>=3);
+      const hops=useCharge && (evolved('spark') || evolved('jump'))?4:3;
+      let release=state==='held' || state==='wait' || (state==='out' && (a.hops??0)>=hops);
       if(difficulty && bossRulesVersion>=3 && n===3){
         // Circle the guard and recall over its body when a mark can actually be detonated.
         const [sx,sy]=perimeterStops[nextStop];x=side(sx);y=sy;
@@ -152,7 +156,11 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
         if(difficulty && bossRulesVersion>=3 && far && boss.phase>=2)y=5.65; // Approach the pillar below the relocated core.
         release=volleyState()==='wait' || (a.hops??0)>=1;
       }
-      input('a',p.x>x+.08);input('d',p.x<x-.08);input('w',p.y>y+.08);input('s',p.y<y-.08);
+      if(rules>=26){
+        if(step%24===0)steerTrial(x,y);
+      }else{
+        input('a',p.x>x+.08);input('d',p.x<x-.08);input('w',p.y>y+.08);input('s',p.y<y-.08);
+      }
       if(arrowsHome())input(' ',true);
       if(release)input(' ',false);
       tick(simulationStep);
@@ -244,7 +252,7 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
         sample.doors.some((d,i)=>d.options[d.chosen]?.kind!==nodeKinds[doors[i].options.find(o=>o.key===doors[i].chosen).kind].label) ||
         sample.doors.reduce((sum,d)=>sum+d.after.echoes,0)!==entry.earned)throw Error('试玩 JSON 的实选门与整趟结算不符');
       if(rules>=25 && (!(sample.activeSeconds>0) || sample.evolutions?.length!==3 || new Set(sample.evolutions).size!==3 ||
-        sample.doors.some(d=>d.battle && !validSortieReport(d.battle.sortie)) ||
+        sample.doors.some(d=>d.battle && !validSortieReport(d.battle.sortie,d.battle.hurt,rules,d.battle.seconds)) ||
         !sample.doors.some(d=>d.sector==='中继站' && d.battle?.phase===3) || sample.doors.at(-1).battle?.phase!==4))
         throw Error('长航程的前台用时、进化或阶段采集不完整');
       if(rules>=24){
@@ -291,7 +299,8 @@ function runFullVoyage(difficulty=0,doorPolicy=null,runSeed=3,rules=currentBossR
       throw Error('最佳记录的对照、迁移或战报滚动保留失败');
   }
   if(!document.getElementById('journal-summary').textContent.includes(totals))throw Error('结算统计与主菜单回看不同');
-  return [trail.length+' 舱全部通关 · 种子 3'+(difficulty?' · 静默 '+difficulty:'')+' · 中途读档 '+resumes+' 次 · 战斗 '+entry.elapsed+' 秒 · 航迹 '+order.length+' 张',totals,...trail].join('\n');
+  return [trail.length+' 舱全部通关 · 种子 '+runSeed+(difficulty?' · 静默 '+difficulty:'')+' · 中途读档 '+resumes+' 次 · 战斗 '+entry.elapsed+' 秒 · 航迹 '+order.length+' 张',totals,
+    ...(relicKit()?['模块总等级 '+owned.length+' · 种类 '+new Set(owned).size+' · 遗物 '+relicKit().slots.length+'/5 · 累计获取 '+relicKit().found]:[]),...trail].join('\n');
 }
 
 function runShopComparison(){

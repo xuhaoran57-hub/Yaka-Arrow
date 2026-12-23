@@ -1,10 +1,13 @@
 async function runEnemyMotionRegressions(){
-  await Promise.all([actors,hullArt,partArt,deviceArt,guardianArt].map(image=>image.decode()));
+  await Promise.all([actors,hullArt,partArt,deviceArt,guardianArt,regionalArt,relayArt].map(image=>image.decode()));
   function check(ok,label){if(!ok)throw Error(label);}
   check(hullArt.naturalWidth===384 && hullArt.naturalHeight===612 && hullRigs.length===rotationBosses.length,'首领图集与关卡匹配');
   check(partArt.naturalWidth===320 && partArt.naturalHeight===240,'机关图集完整');
   check(deviceArt.naturalWidth===400 && deviceArt.naturalHeight===300,'特殊敌人与装置图集完整');
   check(guardianArt.naturalWidth===400 && guardianArt.naturalHeight===400,'四区首领图集完整');
+  check(regionalArt.naturalWidth===400 && regionalArt.naturalHeight===300,'区域图集完整');
+  check(relayArt.naturalWidth===512 && relayArt.naturalHeight===256,'中继站图集完整');
+  check(regionalFrames.length===regionalUnits.length+relayUnits.length,'新单位都有机体');
   // Canvas readback is unavailable in some browsers when opening an offline file.
   function checkTiles(sheet,columns,rows,label){
     if(location.protocol==='file:')return;
@@ -19,11 +22,19 @@ async function runEnemyMotionRegressions(){
   for(const flash of [false,true])checkTiles(bossPartSheet(flash),4,3,'机关');
   const units=[12,13,14,15,16,17,18,9,{type:9,pillar:1},{type:9,prism:true},
     {type:9,prism:true,relayPost:true},7,6,10,11,8];
-  for(const [i,unit] of units.entries()){
+  const added=regionalFrames.map((_,i)=>guideBee+i);
+  for(const [i,unit] of [...units,...added].entries()){
     check(encounterFrame(typeof unit==='number'?{type:unit}:unit)===i,'战斗图块映射 '+i);
     const normal=encounterSheet(i),lit=encounterSheet(i,true);
     check(normal!==lit && normal===encounterSheet(i) && lit===encounterSheet(i,true),'机体和受击缓存 '+i);
-    for(const sheet of [normal,lit])checkTiles(sheet,1+(encounterFrames[i].parts?.length??0),1,'机体与关节 '+i);
+    for(const sheet of [normal,lit])checkTiles(sheet,1+(encounterRig(i).parts?.length??0),1,'机体与关节 '+i);
+    if(i>=regionalFrameStart){
+      const {art,id}=atlasTiles[i],isRelay=unit>=feeder;
+      check(art===(isRelay?relayArt:regionalArt) && id===unit-(isRelay?feeder:guideBee),'分区图格 '+labels[unit]);
+      const larger=encounterSheet(i,false,true);
+      check(normal.height===Math.round(enemySize({type:unit})*pixelsPerUnit) &&
+        larger.height===Math.round(enemySize({type:unit,elite:'加固'})*pixelsPerUnit),'精英机体尺寸 '+labels[unit]);
+    }
   }
   for(const [zone,type] of guardianTypes.entries()){
     const room=sectorPlans[zone].bossRoom;
@@ -32,7 +43,9 @@ async function runEnemyMotionRegressions(){
     paintBossPortrait(portrait.getContext('2d'),room,zone);
     checkTiles(portrait,1,1,'星区首领 '+labels[type]);
   }
-  for(let type=0;type<rigPartType;type++){
+  check(bossPortraitReady(relayBossRoom) && !!bossStamp(relayBossRoom,relaySector),'调度官出场剪影');
+  for(let type=0;type<=capacitor;type++){
+    if(type===rigPartType)continue;
     const portrait=bossSurface(80,44);
     paintEnemyPortrait(portrait.getContext('2d'),type);checkTiles(portrait,1,1,labels[type]+' 图鉴头像');
   }
@@ -55,13 +68,37 @@ async function runEnemyMotionRegressions(){
     check(drawing(es[i])===before,'相同时刻恢复完全相同的部件姿态');return es[i];
   }
   newRun(3);enterNode(chart.start);es=[];boss=null;
-  for(const unit of units){
+  for(const unit of [...units,...added]){
     const e={x:8,y:4,angle:0,spawn:0,hp:5,maxHp:10,...(typeof unit==='number'?{type:unit}:unit)};
     const state=JSON.stringify(e),rest=drawing(e);
     check(rest!==drawing(e,true),'独立机体已接入战斗 '+labels[e.type]);
     check(rest===drawing(e) && state===JSON.stringify(e),'绘制结果稳定且不改战斗数据 '+labels[e.type]);
     if(!e.prism && !e.pillar)checkTiles(encounterPortrait(e.type),1,1,'战报头像 '+labels[e.type]);
   }
+  const fixture=type=>({type,x:8,y:4,angle:Math.PI/2,spawn:0,hp:10,maxHp:10,region:{}});
+  for(const [type,action] of [[medicDrone,'维修'],[railGun,'磁轨'],[echoGun,'回声炮'],[pulseNode,'共振'],
+    [sentinel,'突进'],[executor,'执行'],[tramGun,'轨道'],[anchorUnit,'牵引'],[arcGuard,'电弧'],
+    [rebuilder,'重构'],[dispatcher,'轨道'],[dispatcher,'牵引'],[dispatcher,'电弧'],[capacitor,'轨道']]){
+    const e=fixture(type);
+    const rest=drawing(e);
+    const wind=drawing({...e,action,charge:true,until:t+.1,region:{cast:action}});
+    const fire=drawing({...e,firedAt:t});
+    check(wind!==rest && wind!==fire,labels[type]+' 蓄力与释放 '+action);
+    if(type===dispatcher)check(drawing({...e,phase:1})!==drawing({...e,phase:3}),'调度官引擎随阶段展开');
+  }
+  for(const type of [warper,phaseUnit]){
+    const e=fixture(type);
+    check(drawing(e)!==drawing({...e,region:{shift:{at:t+.1}}}),labels[type]+' 转移前收臂');
+  }
+  const effects=preferences.effects,clock=t;
+  try{
+    preferences.effects=0;
+    for(const type of added){
+      const e=fixture(type),rest=drawing(e);
+      t+=.45;
+      check(rest===drawing(e),'关闭特效后停止待机动作 '+labels[type]);
+    }
+  }finally{preferences.effects=effects;t=clock;}
   const hive={type:hiveType,x:8,y:4,angle:0,spawn:0,hp:6,maxHp:6};
   check(drawing(hive)!==drawing({...hive,hp:1}),'蜂房随耐久下降向外分离');
   const linked={type:tetherType,x:8,y:4,angle:0,spawn:0,hp:5,maxHp:5};
@@ -196,5 +233,16 @@ async function runEnemyMotionRegressions(){
     check(state===JSON.stringify(es),'绘制首领和机关不推进战斗 '+labels[boss.type]);
     breakup({...boss,x:8,y:4,hp:0},room===firstRotationRoom);
   }
-  return '通过 · 16 组新机体、27 个图鉴头像、六种普通敌人、五种精英装甲、十二位首领解体、蓄力、出招、截频、步态、机关和续档';
+  // End the synthetic rotation fixtures on a real route for the journal and exit snapshot.
+  sector=chart.sector;
+  if(!trialMode || trialMode==='random'){
+    boardTimingTrial(3,null,[],27,relaySector);
+    for(let i=0;i<1000 && !boss.charge;i++)tick(simulationStep);
+    check(boss.type===dispatcher && boss.region.cast==='轨道','中继站首领真实蓄力');
+    for(let i=0;i<120;i++)tick(simulationStep);
+    checkpoint(boss);
+    checkTiles(encounterPortrait(dispatcher),1,1,'调度官战报');
+    breakup({...boss,x:8,y:4,hp:0});
+  }
+  return '通过 · 36 组机体、47 个图鉴头像、六种普通敌人、五种精英装甲、十三位首领解体、蓄力、出招、截频、步态、机关和续档';
 }

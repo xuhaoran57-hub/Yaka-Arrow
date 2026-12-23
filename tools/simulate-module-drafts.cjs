@@ -19,7 +19,7 @@ function voyageDeck(arrow,tunings,version){
 }
 const livePool=sectorCards(0,[],null,1),expandedPool=voyageDeck(null,[],1),tunedPool=voyageDeck(null,tuningIds,1);
 const arrowDecks=[];
-for(const version of [1,2,3,4,5,currentPoolVersion]){
+for(const version of [1,2,3,4,5,6,7,currentPoolVersion]){
   const loadouts=version===3 || version===4?[['标准',tuningIds]]:[['重鸣',tuningIds],['双生',tuningIds],['标准',[]],['标准',tuningIds]];
   if(version>=5)loadouts.push(['共振',tuningIds],['静默',tuningIds]);
   for(const [arrow,tunings] of loadouts){

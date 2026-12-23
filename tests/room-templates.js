@@ -522,7 +522,7 @@ function runRoomTemplateRegressions(){
   function terrainCase(index){return samples[0].get('0,'+index);}
   function fixture(sample,type='标准'){
     board(sample);es=es.filter(e=>e.relayPost);wave=2;waveReserve=[];t=1;
-    voyageArrow=type;voyagePoolVersion=currentPoolVersion;twinArrow=type==='双生'?{...p,state:'hand'}:null;
+    voyageArrow=type;voyagePoolVersion=6;twinArrow=type==='双生'?{...p,state:'hand'}:null;
   }
   function gun(x,y){const e=spawn(2,x,y,0,true);e.hp=e.maxHp=60;e.next=99;return e;}
   function until(test,msg){for(let i=0;i<1000 && !test();i++)tick(simulationStep);check(test(),msg);}
@@ -575,7 +575,7 @@ function runRoomTemplateRegressions(){
     }
   }
   const sample=samples[0].get('0,0');
-  newRun(sample.seed);roomVersion=0;bossRoster=null;bossRulesVersion=0;chart=voyageChart(0);
+  newRun(sample.seed,undefined,0,false,0);roomVersion=0;bossRoster=null;bossRulesVersion=0;voyagePoolVersion=launchPoolVersion();chart=voyageChart(0);
   const path=chartRoutes(chart).find(trail=>trail.includes(sample.id)),oldRoom=chart.nodes[sample.id].room;
   route=path.slice(0,path.indexOf(sample.id));enterNode(sample.id);
   const legacy=JSON.parse(readVoyage().raw);delete legacy.roomVersion;

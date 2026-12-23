@@ -1,8 +1,11 @@
 // The small silhouettes are read at 36 pixels per grid unit. Work in a
-// 100-unit square for both atlases, then cache articulated parts at deck scale.
+// 100-unit square in each atlas, then cache articulated parts at deck scale.
 const deviceArt=new Image(),guardianArt=new Image();
 deviceArt.src=new URL('devices.png',arcadeRoot).href;
 guardianArt.src=new URL('guardians.png',arcadeRoot).href;
+const regionalArt=new Image(),relayArt=new Image();
+regionalArt.src=new URL('regions.png',arcadeRoot).href;
+relayArt.src=new URL('relay.png',arcadeRoot).href;
 const guardianTypes=[6,carrierType,regentType,8];
 const encounterFrames=[
   // Tile order in tools/pack-enemy-atlas.ps1. Each cut lists its pivot,
@@ -64,7 +67,15 @@ const encounterFrames=[
     [74,69,'M100 62H76L71 66 67 71V100H100Z',4,4]
   ]}
 ];
+const regionalFrameStart=encounterFrames.length;
+const atlasTiles=[
+  [deviceArt,4,3],[guardianArt,2,2],[regionalArt,4,3],[relayArt,4,2]
+].flatMap(([art,cols,rows])=>Array.from({length:cols*rows},(_,id)=>({art,cols,id})));
+function encounterRig(index){
+  return index<regionalFrameStart?encounterFrames[index]:regionalFrames[index-regionalFrameStart];
+}
 function encounterFrame(e){
+  if(e.type>=guideBee)return regionalFrameStart+e.type-guideBee;
   if(e.type===9)return e.pillar?8:e.relayPost?10:e.prism?9:7;
   if(e.type===7)return 11;
   if(e.type>=hiveType && e.type<=mirrorMachineType)return e.type-hiveType;
@@ -72,23 +83,25 @@ function encounterFrame(e){
   return guardian<0?-1:12+guardian;
 }
 function paintEncounterTile(g,index,x,y,size){
-  const large=index>=12,art=large?guardianArt:deviceArt;
+  const {art,cols,id}=atlasTiles[index];
   if(!art.naturalWidth)return false;
-  const id=large?index-12:index,cell=large?200:100,cols=large?2:4;
+  const cell=art.naturalWidth/cols;
   g.save();g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
   g.drawImage(art,id%cols*cell,Math.floor(id/cols)*cell,cell,cell,x,y,size,size);
   g.restore();return true;
 }
 const encounterSheets=new Map();
-function encounterSheet(index,flash=false){
-  const key=index*2+Number(flash);
+function encounterSheet(index,flash=false,elite=false){
+  const key=index*4+Number(flash)+2*Number(elite);
   if(encounterSheets.has(key))return encounterSheets.get(key);
-  if(!(index>=12?guardianArt:deviceArt).naturalWidth)return null;
+  if(!atlasTiles[index].art.naturalWidth)return null;
   if(flash){
-    const lit=litBossSheet(encounterSheet(index));
+    const lit=litBossSheet(encounterSheet(index,false,elite));
     encounterSheets.set(key,lit);return lit;
   }
-  const {width,parts=[]}=encounterFrames[index],edge=Math.round(width*pixelsPerUnit);
+  const {width,parts=[]}=encounterRig(index);
+  const size=width??enemySize({type:guideBee+index-regionalFrameStart,elite});
+  const edge=Math.round(size*pixelsPerUnit);
   const sheet=bossSurface(edge*(1+parts.length),edge),g=sheet.getContext('2d');
   paintEncounterTile(g,index,0,0,edge);
   g.scale(edge/100,edge/100);
@@ -107,20 +120,21 @@ function encounterSheet(index,flash=false){
   encounterSheets.set(key,sheet);return sheet;
 }
 function drawEncounterBody(e,pose,now,index,sheet){
-  const {x,y}=e,{parts,dy=0}=encounterFrames[index];
+  const {x,y}=e,{parts,dy=0}=encounterRig(index),regional=index>=regionalFrameStart;
   const {load,kick,wind,cut}=pose,idle=preferences.effects?pose.idle:0;
   const flash=e.flashUntil>now,edge=sheet.height;
   const held=e.type===catcherType?arrowHeldBy(e):null;
   const block=motionPulse(now-(e.shieldFlash-.23),.23);
   // Snap translations to the same battle grid as the original actors.
   ctx.save();ctx.translate(snap(x),snap(y+dy));
+  if(regional)orientRegionalUnit(e,pose,now);
   const scale=edge/pixelsPerUnit/100;
   ctx.scale(scale,scale);ctx.translate(-50,-50);
   function part(i,dx=0,dy=0,angle=0){
     const px=i?parts[i-1][0]:50,py=i?parts[i-1][1]:50;
     const shiftX=Math.round(dx*edge/100)*100/edge,shiftY=Math.round(dy*edge/100)*100/edge;
     ctx.save();ctx.translate(px,py);
-    if(index>=12 && (shiftX || shiftY)){
+    if((index>=12 && !regional || e.type===dispatcher) && (shiftX || shiftY)){
       const length=Math.hypot(shiftX,shiftY),r=e.type===8?2.5:3;
       ctx.save();ctx.rotate(Math.atan2(shiftY,shiftX));
       ctx.fillStyle=flash?'#f7dfc6':'#291a39';ctx.fillRect(-3,-r,length+6,2*r);
@@ -140,7 +154,9 @@ function drawEncounterBody(e,pose,now,index,sheet){
     ctx.closePath();ctx.fill();ctx.restore();
   }
   part(0);
-  if(e.pillar){
+  if(regional){
+    drawRegionalParts(e,pose,now,part,light);
+  }else if(e.pillar){
     const ring=motionPulse(now-(e.rangAt??-Infinity),.4);
     part(1,0,-6*ring-1.4*idle);
     light(50,33-6*ring,7,'#fffbd0',ring);
@@ -238,7 +254,7 @@ function paintGuardianPortrait(g,sectorIndex){
   return paintEncounterTile(g,12+sectorIndex,40-size/2,22-size/2,size);
 }
 function paintEnemyPortrait(g,type){
-  if(type>=28){paintRegionalUnit(g,type,40,22,40,0,false);return;}
+  if(type>=guideBee)return paintRegionalPortrait(g,type);
   if(type>=firstRotationType && type<rigPartType){
     paintBossGlyph(g,type-firstRotationType,40,22,3);return;
   }

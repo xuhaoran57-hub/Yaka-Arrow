@@ -131,7 +131,7 @@ function roomWaves(room,formation){
   return room<templateRoomStart?waves[room]:formationAt(room,formation).waves;
 }
 function battleWaveCount(room,formation,node,rules=bossRulesVersion){
-  if(rules>=25 && node)return sortieWaves(room,formation,node);
+  if(rules>=25 && node)return sortieWaves(room,formation,node,rules);
   return node?.resupply?1:roomWaves(room,formation).length;
 }
 function roomMirrored(seed,room){

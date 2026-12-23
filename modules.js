@@ -1,5 +1,6 @@
 // The row index is the permanent save ID. Draft pools contain only implemented cards.
 const piercingTipPercent=20;
+const shieldCharges=10;
 const moduleCatalog = [
   ['跃频','common','root',[0],'连续命中 3 个不同敌人，下一跳双速、双伤。'],
   ['远渡','common','branch',[0],'强化跳搜索半径增至 8 格。'],
@@ -63,7 +64,8 @@ const moduleCatalog = [
   ['无声折线','rare','exclusive',[],'去程穿透两名不同敌人后，本趟回程伤害 +3。','静默'],
   ['三叠音','common','branch',[0],'每趟去程第 3 跳直击伤害 +2。'],
   ['归潮','rare','branch',[3],'每趟回程首次引爆标记，清除自己 2 格内最多 3 枚敌弹。'],
-  ['幕间','rare','branch',[6],'每舱首次打断蓄力后，获得 1 秒无敌。']
+  ['幕间','rare','branch',[6],'每舱首次打断蓄力后，获得 1 秒无敌。'],
+  ['回充护盾','legendary','utility',[],'每战获得 1 层护盾，抵挡一次伤害，保留无伤，不附加无敌。破盾后有效命中或完美接箭充能 '+shieldCharges+' 次恢复。定点反击穿盾。']
 ].map(([name,quality,kind,roots,description,arrow],id)=>({id,name,quality,kind,roots,description,arrow}));
 
 const sealCutTip='标频＋截频 · 内核起每发首次回程引爆 +1，目标刚被打断或处于破绽时改为 +2。';
@@ -76,6 +78,7 @@ function moduleDescription(card,catalog=false){
     if(card.id===moduleEffects.silence)return '打断清弹强化至 2.5 格内最多 4 枚。';
     if(card.id===moduleEffects.split && (catalog || !silenceLevel))return card.description+'常规航次的余音首击也能分裂，副箭造成七成伤害。';
   }
+  if(card.id===17 && (catalog || voyagePoolVersion>=8))return '体力上限 +2。';
   if(card.id===21 && (catalog?currentBossRules:bossRulesVersion)>=22)return '预告下一层的出口类型、战斗倾向与附加威胁。杂波仍然隐藏。';
   if(catalog)return card.description;
   if(card.id===moduleEffects.silentLine)return card.description+finaleHint('silent');
@@ -86,7 +89,7 @@ const moduleEffects={jumpMark:22,cutJump:23,markCut:24,split:25,avalanche:26,tun
   pursuit:29,hoverBoost:31,longChain:32,sideMark:36,rewrite:37,pairedMark:38,releaseEnergy:41,silence:42,lateBeat:44,
   rebound:30,everring:33,etch:35,aftermark:39,quickdraw:40,bell:45,
   openingBeat:28,longMark:34,returnCut:43,wideTrack:46,starRecall:47,chase:48,stealBeat:49,seal:50,rest:51,momentum:52,swap:53,cross:54,merge:55,ballast:56,crush:57,harmony:58,silentLine:59,
-  thirdBeat:60,homeTide:61,interlude:62};
+  thirdBeat:60,homeTide:61,interlude:62,shield:63};
 const advancedTunings={60:{sector:0,cost:60},61:{sector:1,cost:120},62:{sector:2,cost:150}};
 const tuningIds=[28,34,43,50,51,...Object.keys(advancedTunings).map(Number)];
 const tuningPrice={common:30,rare:60,legendary:120};
@@ -94,11 +97,13 @@ const validTunings=ids=>Array.isArray(ids) && ids.length<=tuningIds.length &&
   new Set(ids).size===ids.length && ids.every(id=>tuningIds.includes(id));
 const cards=moduleCatalog.filter(card=>card.id<22 || Object.values(moduleEffects).includes(card.id));
 const dockUnlocks=new Set([30,33,35,39,40,45]);
-const currentPoolVersion=6;
-const introducedIn={46:2,47:2,32:3,38:3,44:3,48:4,49:4,58:5,59:5,60:6,61:6,62:6};
+const currentPoolVersion=8;
+// Keep the old IDs in the catalog so archived runs still resolve their builds.
+const movedToRelics=new Set([7,21,28,34,42,44,62]);
+const introducedIn={46:2,47:2,32:3,38:3,44:3,48:4,49:4,58:5,59:5,60:6,61:6,62:6,63:7};
 const needsJumpTarget=new Set([1,2,9,18,29,30,32,48,60]);
 function inPoolVersion(id,version){
-  return version>=(introducedIn[id]??1);
+  return version>=(introducedIn[id]??1) && (version<8 || !movedToRelics.has(id));
 }
 function sectorCards(sector,tunings=[],arrow='标准',version=currentPoolVersion){
   return cards.filter(card=>inPoolVersion(card.id,version) && (!card.arrow || card.arrow===arrow) && (arrow!=='静默' || !needsJumpTarget.has(card.id)) && (sector!==0 || !dockUnlocks.has(card.id)) &&
@@ -184,7 +189,7 @@ function pickOfferCard(options,chosen,build,quality,rand,band,prefer,avoid=[]){
     return weighted[Math.floor(rand()*weighted.length)];
   }
 }
-function drawModuleOffer(pool,build,source,rand,history,band=null,arrow='标准',previous=[],locked=null){
+function drawModuleOffer(pool,build,source,rand,history,band=null,arrow='标准',previous=[],locked=null,size=3){
   if(source==='roots')return {options:[...moduleRoots],peak:'common'};
   const options=moduleOptions(pool,build,arrow),chosen=locked===null?[]:[moduleCatalog[locked]];
   const roll=rand();
@@ -199,7 +204,7 @@ function drawModuleOffer(pool,build,source,rand,history,band=null,arrow='标准'
   if(source==='challenge'){gold=1;silver=0;}
   const peak=roll<gold?'legendary':roll<gold+silver?'rare':'common';
   function take(quality,prefer){
-    if(chosen.length===3)return;
+    if(chosen.length===size)return;
     const card=pickOfferCard(options,chosen,build,quality,rand,band,prefer,previous);
     if(card)chosen.push(card);
   }
@@ -211,7 +216,7 @@ function drawModuleOffer(pool,build,source,rand,history,band=null,arrow='标准'
   else take(sideQuality(),card=>card.roots.some(id=>build.includes(id)));
   take(sideQuality(),card=>card.kind==='root' || !card.roots.length);
   if(history.version===1){
-    while(chosen.length<3){
+    while(chosen.length<size){
       const card=pickOfferCard(options,chosen,build,peak,rand,band,null,previous);
       if(!card)break;
       chosen.push(card);

@@ -44,7 +44,9 @@ function validPrepOffer(offer,purchases,final,relay=false){
   let balance=offer.balance,extra=false,forged=false,fused=false;
   for(const p of purchases){
     if(p.source!=='整备')continue;
-    if(p.kind==='模块融合'){
+    if(p.kind==='购买遗物'){
+      if(!final || ![7,12,20].includes(p.amount) || p.module!==undefined || purchases.filter(v=>v.kind==='购买遗物').length!==1)return false;
+    }else if(p.kind==='模块融合'){
       if(fused || p.amount!==6 || p.module!==undefined)return false;
       fused=true;
     }else if(p.kind==='精炼'){
@@ -96,22 +98,49 @@ function validTactics(row){
       return count(row[k]);
     });
 }
-function validWavePressure(rows,waves,blocks,hurt){
+function validWavePressure(rows,waves,blocks,hurt,rules=25){
   const count=n=>Number.isSafeInteger(n) && n>=0 && n<=1e9;
-  return Array.isArray(rows) && rows.length===waves && waves>=1 && waves<=4 &&
-    rows.every(r=>r && [r.hp,r.contacts,r.damage,r.blocks,r.restored].every(count) &&
-      r.hp>0 && r.damage>=r.contacts && r.damage<=2*r.contacts && r.blocks>=r.restored && r.blocks<=r.restored+2) &&
-    rows.reduce((n,r)=>n+r.blocks,0)===blocks && rows.reduce((n,r)=>n+r.contacts,0)<=hurt;
+  if(!Array.isArray(rows) || rows.length!==waves || waves<1 || waves>4)return false;
+  let spent=0,total=0,contacts=0;
+  for(const r of rows){
+    if(!r || ![r.hp,r.contacts,r.damage,r.blocks,r.restored].every(count) ||
+       !r.hp || r.damage<r.contacts || r.damage>2*r.contacts)return false;
+    // Rule 26 carries the shield across waves. A later wave can recharge a prior block.
+    if(rules>=26){
+      spent+=r.blocks-r.restored;
+      if(spent<0 || spent>1)return false;
+    }else if(r.blocks<r.restored || r.blocks>r.restored+2)return false;
+    total+=r.blocks;contacts+=r.contacts;
+  }
+  return total===blocks && contacts<=hurt;
 }
-function validSortieReport(row,hurt=1e9){
-  return !!row && ['歼灭战','突破战','追猎战','拆解战','悬赏战','防守战','生存战','精英战','首领战'].includes(row.mission) &&
+const evolutionNames=[
+  ['穿云回响','印记共振','跃迁增幅','趁隙追击','保险回路','精准回路','直线穿击'],
+  ['跃标共振','长链脉冲','余印追袭','截频接力','交错回响','并弦','共鸣追击','回航加速','共鸣掩护'],
+  ['星核贯穿','破绽回斩','破阵追击','穿甲锁定','终曲屏障']
+];
+function validMastery(m,rules,seconds){
+  if(m===undefined)return true;
+  const count=n=>Number.isSafeInteger(n) && n>=0 && n<=1e6;
+  const names=Object.keys(m?.skills??{});
+  const stages=names.map(name=>evolutionNames.findIndex(list=>list.includes(name)));
+  return rules>=27 && !!m && count(m.fits) && m.fits<=64 && count(m.steps) && m.steps<=8 &&
+    [null,'task','prep','late'].includes(m.source) && (m.source==='task'?[3,8].includes(m.steps):m.steps<8) && count(m.triggers) &&
+    (m.at===undefined || m.source==='task' && Number.isFinite(m.at) && m.at>=0 && m.at<=seconds) &&
+    !!m.skills && typeof m.skills==='object' && !Array.isArray(m.skills) &&
+    !stages.includes(-1) && new Set(stages).size===names.length && Object.values(m.skills).every(n=>count(n) && n>0);
+}
+function validSortieReport(row,hurt=1e9,rules=25,seconds=1e9){
+  return !!row && validMastery(row.mastery,rules,seconds) && ['歼灭战','突破战','追猎战','拆解战','悬赏战','防守战','生存战','精英战','首领战'].includes(row.mission) &&
     Number.isInteger(row.waves) && row.waves>=1 && row.waves<=4 &&
     (row.pressure===undefined ? row.evolutions===undefined && row.fusion===undefined :
-      row.mission!=='首领战' && validWavePressure(row.pressure,row.waves,row.blocks,hurt) &&
+      row.mission!=='首领战' && validWavePressure(row.pressure,row.waves,row.blocks,hurt,rules) &&
       Array.isArray(row.evolutions) && row.evolutions.length<=2 && new Set(row.evolutions).size===row.evolutions.length &&
-      row.evolutions.every(name=>['穿云回响','印记共振','跃迁增幅','趁隙追击','保险回路','精准回路'].includes(name)) &&
+      row.evolutions.every((name,i)=>rules>=27?evolutionNames[i].includes(name):
+        ['穿云回响','印记共振','跃迁增幅','趁隙追击','保险回路','精准回路'].includes(name)) &&
+      (!row.mastery || Object.keys(row.mastery.skills).every(name=>row.evolutions.includes(name))) &&
       [null,'熔芯','回流'].includes(row.fusion)) &&
     Number.isSafeInteger(row.blocks) && row.blocks>=0 && (row.bonus===0 || row.mission==='悬赏战' && row.bonus===2);
 }
-if(typeof module!=='undefined' && module.exports)module.exports={validSortieReport,regionalNames,regionalAffixes,newTactics,validTactics,lockBossNames,newLockCounts,
+if(typeof module!=='undefined' && module.exports)module.exports={validSortieReport,evolutionNames,regionalNames,regionalAffixes,newTactics,validTactics,lockBossNames,newLockCounts,
   validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validBeaconOrders,validCoreCounts};

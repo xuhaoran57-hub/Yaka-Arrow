@@ -1,5 +1,131 @@
-// One pixel-art painter is shared by the combat deck and the encounter journal.
-function paintRegionalUnit(g,type,x,y,size,now,flash){
+// Same 100-unit pivots, cached joints and hit lighting as the device atlas.
+// Mirror only the cut, keeping the painted bevels and light direction on each side.
+function pairedRegionalParts(x,y,points,w,h){
+  return [false,true].map(right=>{
+    const flip=u=>right?100-u:u;
+    const path='M'+points.map(([u,v])=>flip(u)+' '+v).join('L')+'Z';
+    return [flip(x),y,path,w,h];
+  });
+}
+const regionalFrames=[
+  {dy:-.055,parts:pairedRegionalParts(38,47,[[0,0],[32,0],[32,34],[38,42],[38,50],[34,55],[36,71],[0,71]],5,6)}, // 引航蜂
+  {dy:-.04,parts:pairedRegionalParts(33,43,[[0,0],[25,0],[32,30],[34,38],[31,47],[25,52],[24,71],[0,71]],5,7)}, // 爆裂蜂
+  {parts:pairedRegionalParts(26,49,[[0,42],[29,42],[33,49],[29,59],[31,70],[40,79],[40,100],[0,100]],6,6)}, // 维修无人机
+  {parts:pairedRegionalParts(40,47,[[34,43],[46,43],[47,59],[48,100],[32,100],[33,58]],7,9)}, // 磁轨炮
+  {}, // 过载吸收器
+  {parts:pairedRegionalParts(33,48,[[0,0],[36,0],[36,36],[32,44],[34,50],[37,60],[36,100],[0,100]],5,7)}, // 相位机
+  {parts:pairedRegionalParts(29,39,[[0,0],[37,0],[37,30],[29,38],[27,47],[19,55],[0,52]],7,8)}, // 护盾发生器
+  {parts:pairedRegionalParts(32,41,[[0,0],[33,0],[33,43],[26,53],[23,68],[0,68]],6,9)}, // 回声炮台
+  {parts:pairedRegionalParts(27,62,[[0,0],[47,0],[47,45],[40,45],[40,54],[33,60],[32,66],[18,66],[0,58]],7,9)}, // 共振节点
+  {parts:pairedRegionalParts(23,50,[[0,42],[28,42],[35,54],[31,62],[30,100],[0,100]],8,8)}, // 核心守卫
+  {parts:pairedRegionalParts(32,48,[[0,0],[39,0],[39,42],[35,50],[36,100],[0,100]],7,8)}, // 执行者
+  {}, // 能量棱镜
+  {parts:pairedRegionalParts(29,57,[[0,0],[27,0],[27,45],[34,52],[34,69],[25,78],[0,78]],7,7)}, // 能量输送机
+  {dy:-.04,parts:pairedRegionalParts(31,34,[[0,0],[35,0],[37,34],[30,42],[30,60],[39,100],[0,100]],6,6)}, // 折跃机
+  {parts:[[50,54,'M44 48H56L58 91H42Z',8,10]]}, // 轨道炮台
+  {parts:[[50,59,'M50 44L60 48 64 59 60 69 50 73 40 69 36 59 40 48Z',14,14]]}, // 重力锚点
+  {parts:pairedRegionalParts(27,45,[[0,0],[42,0],[42,26],[36,40],[32,46],[18,46],[0,43]],8,5)}, // 电弧守卫
+  {dy:-.06,parts:pairedRegionalParts(29,48,[[0,0],[36,0],[36,30],[31,37],[31,53],[25,63],[0,65]],5,7)}, // 重构无人机
+  {parts:pairedRegionalParts(27,48,[[0,0],[29,0],[29,38],[27,45],[27,56],[29,60],[26,71],[26,100],[0,100]],7,6)}, // 环流调度官
+  {parts:pairedRegionalParts(32,50,[[0,8],[36,8],[36,33],[31,45],[36,63],[34,72],[0,72]],5,9)} // 相位电容
+];
+function orientRegionalUnit(e,pose,now){
+  if(e.type===railGun || e.type===echoGun || e.type===tramGun){
+    ctx.rotate((e.angle??Math.PI/2)-Math.PI/2);
+  }else if(e.type===absorber){
+    // The six outside warning segments stay fixed as the rotor accelerates.
+    if(animateSignals())ctx.rotate(Math.floor((now-e.spawn)*8)*Math.PI/48+pose.wind*.48);
+  }else if(e.type===phaseUnit || e.type===warper || e.type===energyPrism || e.type===dispatcher){
+    if(animateSignals())ctx.translate(0,snap(.045*pose.idle));
+  }
+}
+function drawRegionalParts(e,pose,now,part,light){
+  const r=e.region,motion=animateSignals(),idle=motion?pose.idle:0;
+  const {load,wind,kick}=pose,lit=.34+idle*.22;
+  const shift=r?.shift?clampUnit(1-(r.shift.at-now)/1.1):0;
+  const pair=(dx,dy,turn=0)=>{part(1,-dx,dy,turn);part(2,dx,dy,-turn);};
+  switch(e.type){
+    case guideBee:case blastBee:case rebuilder:{
+      const beat=motion?Math.sin(Math.floor((now-e.spawn)*24)/24*21+e.x):0;
+      const repair=e.type===rebuilder,blast=e.type===blastBee;
+      pair(0,-beat,beat*(repair?.16:.24)+load*.26);
+      if(repair)light(50,49,5+5*wind,'#e0ffbb',lit+wind);
+      else if(blast)light(50,61,6,'#fff1a4',lit+pose.death);
+      else light(50,45,4,'#cdfff4',lit);
+      break;}
+    case medicDrone:
+      pair(0,4*load-3*kick,.07*idle-.37*load+.23*kick);
+      light(50,46,4+4*wind,'#efffde',wind+kick);break;
+    case railGun:{
+      const travel=4*load-10*kick;
+      pair(0,travel);
+      for(const x of [39,61])light(x,75+travel,4+3*wind,'#fff6bc',wind+kick);
+      break;}
+    case absorber:
+      light(50,50,6+7*wind,'#fffad1',Math.max((r?.hits??0)/7,wind,kick));break;
+    case phaseUnit:
+      pair(shift*4,-shift*4,.04*idle+.33*shift);
+      light(50,50,7,'#ffe8ff',lit+shift);break;
+    case shieldUnit:
+      pair(0,-2*idle,.07*idle);
+      light(50,48,7,'#bbeaff',lit);break;
+    case echoGun:
+      pair(3*load-2*kick,0,.16*load-.13*kick);
+      light(50,69,6+8*wind,'#ffe7fe',wind+kick);break;
+    case pulseNode:
+      pair(0,-load*5+kick*3,.14*load);
+      light(50,68,5+5*wind,'#fffdc9',lit+wind+kick);break;
+    case sentinel:
+      pair(load*4,pose.dash?6:4*kick-6*load,.36*load-.26*kick);
+      light(50,40,4,'#fffac1',wind+kick);break;
+    case executor:
+      pair(2*load,-4*load+6*kick,.11*load);
+      light(50,56,5+3*wind,'#fff0a2',wind+kick);break;
+    case energyPrism:
+      light(50,54-idle*8,5,'#e1ffff',lit+.2);break;
+    case feeder:
+      pair(0,2*idle,.055*idle);
+      light(50,46+idle*9,4,'#d5fff0',lit);break;
+    case warper:
+      pair(0,-3*shift,.08*idle-.43*shift);
+      light(50,52,5+5*shift,'#ffe8ff',lit+shift);break;
+    case tramGun:{
+      const travel=4*load-10*kick;
+      part(1,0,travel);
+      light(50,78+travel,5,'#fff2bb',wind+kick);break;}
+    case anchorUnit:
+      part(1,0,-3*load,wind*Math.PI);
+      light(50,59-3*load,5+5*wind,'#fff5ff',wind+kick);break;
+    case arcGuard:
+      pair(0,-5*load+4*kick);
+      for(const x of [27,73])light(x,17-5*load+4*kick,4,'#fff1b2',wind+kick);
+      break;
+    case dispatcher:{
+      const stage=(e.phase??1)-1,arc=r?.cast==='电弧',pull=r?.cast==='牵引';
+      pair(stage*1.4+load*(arc?7:3),1.3*idle+4*kick-(pull?7:3)*load,
+        .025*idle+stage*.04+(pull?-.32:arc?.32:.12)*load-.1*kick);
+      light(50,47,4+6*wind,pull?'#e8ceff':arc?'#ffbc97':'#defffe',lit+wind+kick);break;}
+    case capacitor:
+      pair(3*load,0,.1*load);
+      light(50,44+idle*6,4+4*wind,'#d8ffff',lit+wind+kick);break;
+  }
+}
+function paintRegionalPortrait(g,type){
+  const index=encounterFrame({type}),{art}=atlasTiles[index];
+  const draw=()=>{
+    const size=type===dispatcher?52:46;
+    if(!paintEncounterTile(g,index,40-size/2,22-size/2,size))
+      paintRegionalFallback(g,type,40,22,40,0,false);
+  };
+  if(art.complete)draw();
+  else{
+    art.addEventListener('load',draw,{once:true});
+    art.addEventListener('error',draw,{once:true});
+  }
+}
+
+// The original silhouettes remain available during loading and for the gallery.
+function paintRegionalFallback(g,type,x,y,size,now,flash){
   const accent=flash?'#fffbd9':regionalUnit(type)[3],edge='#21162f',steel=flash?'#ffdcb6':'#9881b1';
   const shade='#49385f',lamp='#fff2bb',dark='#17152d',idle=Math.sin(now*5);
   g.save();g.translate(x,y);g.scale(size/26,size/26);
@@ -95,12 +221,11 @@ function paintRegionalUnit(g,type,x,y,size,now,flash){
   }
   g.restore();
 }
-function drawRegionalUnit(e,now,flash){
+function drawRegionalFallback(e,now,flash){
   const size=enemySize(e),clock=animateSignals()?now:0;
-  groundShadow(e.x,e.y+size*.35,size*.31,.07);
   ctx.save();ctx.translate(snap(e.x),snap(e.y));
   if(e.type===railGun || e.type===echoGun || e.type===tramGun)ctx.rotate(e.angle-Math.PI/2);
-  paintRegionalUnit(ctx,e.type,0,0,size,clock,flash);
+  paintRegionalFallback(ctx,e.type,0,0,size,clock,flash);
   ctx.restore();
 }
 function drawRegionalWarnings(){
@@ -114,8 +239,14 @@ function drawRegionalWarnings(){
   }
   if(m.sortie){
     const s=m.sortie;
-    if(sector===relaySector){
-      const {on,lane,dir}=relayRail();
+    if(bossRulesVersion>=27){drawAwakening();drawEvolutions();}
+    if(s.transport && es[s.transport.source].hp>0 && s.transport.sent<2){
+      const source=es[s.transport.source];
+      dial(source.x,source.y,.95,gold);
+      const left=s.started+5*(s.transport.sent+1)-t;
+      if(left<1.5)for(const y of [3,5])dial(s.transport.sent?14:2,y,.35+Math.max(0,left)*.4,red);
+    }
+    if(sector===relaySector)for(const {on,lane,dir} of relayLanes()){
       ctx.save();ctx.globalAlpha=on<2?.32:on<6?.75:.1;
       for(const dy of [-.72,.72])line(0,lane+dy,16,lane+dy,'#68eec5',.04);
       for(let j=0;j<9;j++){
@@ -163,7 +294,7 @@ function drawRegionalWarnings(){
     }
     if(!r.cast)continue;
     const u=chargeProgress(e,t);
-    signalArc(e.x,e.y,.84,-Math.PI/2,u*2*Math.PI-Math.PI/2,showInterruptCue(e)?gold:red,3);
+    signalArc(e.x,e.y,Math.max(.84,enemySize(e)*.52),-Math.PI/2,u*2*Math.PI-Math.PI/2,showInterruptCue(e)?gold:red,3);
     ctx.save();ctx.setLineDash([.18,.11]);
     switch(r.cast){
       case '维修':case '修复':{
@@ -209,7 +340,7 @@ function regionalReadouts(){
     if(e.hp<=0 || e.spawn>t)continue;
     if(e.supply)signalLabel(e,'护盾 '+Math.ceil(e.supply.hp),'#85dcff');
     if(!r)continue;
-    if(r.cast)signalLabel(e,r.cast+' '+Math.max(0,e.until-t).toFixed(1)+(showInterruptCue(e)?' · 可断':''),'#ffe6ae',1.1,true);
+    if(r.cast)signalLabel(e,r.cast+' '+Math.max(0,e.until-t).toFixed(1)+(showInterruptCue(e)?' · 可断':''),'#ffe6ae',Math.max(1.1,enemySize(e)*.62),true);
     else if(r.shift)signalLabel(r.shift,'转移','#dfa5ff',.88,true);
     else if(e.type===absorber)signalLabel(e,t<r.ready?'冷却':'过载 '+r.hits+'/6','#ffb478',1.1,true);
     else if(regionalUnit(e.type) && t<e.spawn+2)signalLabel(e,labels[e.type],regionalUnit(e.type)[3]);

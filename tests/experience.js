@@ -90,6 +90,10 @@ async function runControlLayoutChecks(){
     openExits();passDoor(findDoor(chart.boss));
     for(const e of es)e.hp=0;
     tick(simulationStep);
+    if(relicKit()){
+      const relic=instruments.panel.querySelector('[data-relic="blade"]');
+      check(!!relic,'外环首领遗物');relic.click();
+    }
     const prize=instruments.panel.cloneNode(true);
     prize.classList.add('dialog','metal');doc.querySelector('.console').append(prize);
     for(const [width,height] of [[568,320],[640,320],[812,375],[1024,768]]){
@@ -110,7 +114,66 @@ async function runControlLayoutChecks(){
         rect(buttons.at(-1)).bottom<=rect(prize).bottom+1,'展开后可滑到跳过且无横向溢出 '+width);
       toggle.click();prize.scrollTop=0;
     }
-    return checks+' 项通过 · 小屏、旋转、平板、换边、摇杆大小、透明度、三门避让、委托、连战与外环改装';
+    prize.remove();
+    if(archiveEnabled){
+      newRun(3,undefined,0,true,currentBossRules);
+      completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(1);
+      const node=chart.nodes.find(n=>n.type==='shop' && n.layer>2);
+      const path=chartRoutes(chart).find(ids=>ids.includes(node.id));
+      route=path.slice(0,path.indexOf(node.id));owned=[0,3,6,15,5,13,2];rewardHistory.refit='fork';
+      crystals=18;setHealth(4);enterNode(node.id);
+      function measureMarket(kind,stock){
+        const shop=instruments.panel.cloneNode(true);
+        shop.classList.add('dialog','metal');doc.querySelector('.console').append(shop);
+        const head=shop.querySelector('.shop-head'),exit=shop.querySelector('.shop-exit');
+        const tabs=shop.querySelector('.shop-tabs'),items=shop.querySelector('.panel-actions');
+        for(const [width,height] of [[568,320],[667,375],[844,390],[1024,768],[1280,720]]){
+          frame.width=width;frame.height=height;body.dataset.input=width<=844?'touch':'keyboard';void frame.offsetWidth;
+          const mobile=width<=844;
+          const label=kind+width+'×'+height,top=rect(head).top;
+          check((rect(tabs).height>0)===mobile && rect(shop).bottom<=height-36 &&
+            rect(shop).top>=0 && rect(exit).height>=36 && apart(rect(exit),rect(head.querySelector('.shop-wallet'))),'商店导航尺寸 '+label);
+          for(const radio of tabs.querySelectorAll('input')){
+            if(mobile)radio.click();
+            const group=shop.querySelector('#'+radio.getAttribute('aria-controls'));
+            check(rect(group).width>0 && items.scrollWidth<=items.clientWidth+1 && rect(head).top===top &&
+              rect(exit).bottom<=rect(items).top+1,'分区与离店入口不重叠 '+label+' '+radio.value);
+            const goods=[...group.querySelectorAll('.shop-option')];
+            check(goods.every(b=>b.scrollWidth<=b.clientWidth+1 && rect(b).height>=36),'商品无横向溢出 '+label+' '+radio.value);
+            if(radio.value==='modules'){
+              check(goods.length===stock && goods.every(b=>rect(b).bottom<=rect(items).bottom+1),
+                '全部货位直接可见 '+label+' '+[items.clientHeight,items.scrollHeight]);
+              const receipt=group.querySelector('.shop-receipt'),reroll=group.querySelector('.shop-service');
+              receipt.textContent='已购入「群星归线」　−12 晶币';
+              check(receipt.scrollWidth<=receipt.clientWidth+1 && apart(rect(receipt),rect(reroll)) &&
+                apart(rect(receipt),rect(head.querySelector('.shop-wallet'))) && apart(rect(receipt),rect(head.querySelector('.shop-title'))) &&
+                (!mobile || !rect(group.querySelector('.shop-info')).width),'购买回执不遮挡操作 '+label);
+              receipt.textContent='';
+            }
+            if(radio.value==='services' && mobile){
+              const serviceButtons=[...group.querySelectorAll('button')];
+              check(serviceButtons.every(b=>rect(b).bottom<=rect(items).bottom+1 && rect(b).height>=36 &&
+                b.scrollWidth<=b.clientWidth+1),'服务和签约操作全部可见 '+label+' '+[items.clientHeight,items.scrollHeight]);
+            }
+            items.scrollTop=items.scrollHeight;
+            check(rect(exit).top>=top && rect(exit).bottom<=rect(items).top,'滚动后离开仍可用 '+label);
+            items.scrollTop=0;
+          }
+        }
+        shop.remove();
+      }
+      measureMarket('普通商店',4);
+      crystals=4;showReward();measureMarket('晶币不足',4);
+      // The merchant can offer two relics, plus both contracts on a hidden route.
+      crystals=18;node.title='隐藏航线';pendingReward.merchant=true;showReward();
+      check(instruments.panel.querySelector('.station-window').dataset.scene==='trader' &&
+        instruments.panel.querySelectorAll('.shop-deal').length===2 &&
+        instruments.panel.querySelectorAll('.shop-relics button').length===2,'隐藏商人与合约');
+      measureMarket('隐藏商人',4);
+      delete pendingReward.merchant;node.title='流动商店';pendingReward.showcase=null;
+      showReward();measureMarket('三件货架',3);
+    }
+    return checks+' 项通过 · 小屏、旋转、平板、换边、摇杆大小、透明度、三门避让、委托、连战、商店与外环改装';
   }finally{frame.remove();}
 }
 
@@ -246,8 +309,24 @@ function runExperienceChecks(){
     check(shelf()[1].textContent.includes('购后余 5 晶币'),'首购优惠');
     shelf()[1].click();
     equal([crystals,level(55),buildLinks().ready.length],[5,1,1],'实际成交且联动成型');
-    check(shelf()[0].textContent.includes('购后余 1 晶币'),'首购后按原价刷新');
+    check(shelf()[0].querySelector('.shelf-price').textContent.includes('4 晶币'),'首购后按原价刷新');
+    if(relicKit()){
+      check(shelf().every(b=>b.disabled && !b.querySelector('.shelf-match') && !b.textContent.includes('购后余')) &&
+        shelf()[0].textContent.includes('已达限购'),'本店限购后停用推荐和购后余额');
+      check(instruments.panel.querySelector('.shop-receipt').textContent.includes('合流') &&
+        instruments.panel.querySelector('.shop-wallet strong').textContent==='5','购买回执和余额同步');
+    }else check(shelf()[0].textContent.includes('购后余 1 晶币'),'旧版商店仍可继续购买');
     check(!shelf()[1].querySelector('.shelf-match') && shelf()[1].disabled,'已售出不推荐');
+    if(relicKit()){
+      const original=pendingReward,state=rng,funds=crystals,stockSnapshot=JSON.stringify(original);
+      for(const key of ['services','relics','modules','services']){
+        instruments.panel.querySelector('.shop-tabs [value="'+key+'"]').click();
+      }
+      showReward();
+      check(instruments.panel.querySelector('.shop-tabs :checked').value==='services' && !instruments.panel.querySelector('.shop-receipt').textContent,
+        '重绘保留当前商店分区，回执不重播');
+      equal([pendingReward===original,JSON.stringify(original),rng,crystals],[true,stockSnapshot,state,funds],'切换商店分区不重抽、不消费、不写入存档');
+    }
     const toast=$('#link-earned');check(toast?.textContent.includes('扩幅 ＋ 合流'),'成型即时反馈');
     showReward();check(toast===$('#link-earned'),'刷新不重新弹出');
     clearLinkNotice();grant(15);check(!$('#link-earned'),'重复升级不弹出');
@@ -276,6 +355,8 @@ function runExperienceChecks(){
     check($('#archive-codex').textContent.includes('合流'),'清除筛选');
     choose('state','unknown');check($('#archive-codex').children.length===1 && !$('#archive-codex').textContent.includes('合流'),'未遇见的模块合并为提示');
     choose('state','locked');check(!$('#archive-codex').textContent.includes('跃标'),'解锁状态过滤');
+    choose('kind','relic');
+    check($('#archive-codex').children.length===24 && $('#archive-codex').textContent.includes('中继站首领奖励'),'遗物图鉴展示获取渠道和效果');
     choose('kind','phase');check($('#codex-filters').hidden,'离开模块时隐藏筛选');
     for(const [key,title,kind,hp] of [[0,'隐藏航线','shop'],[1,'藏宝舱','crate'],[6,'传说试炼','challenge'],
       [18,'失真交易','story'],[18,'失真交易','crate',2]]){

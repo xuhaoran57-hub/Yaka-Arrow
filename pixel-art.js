@@ -90,28 +90,55 @@ function paintStationWindow(canvas,kind){
         }
       }
       beam(32,0,44,15);beam(44,15,59,3);wheel(44,15,5);break;
-    case 'trader':
+    case 'trader':{
+      // Twin lanterns and a hooded vendor at the unmarked dock.
       for(const s of [-1,1]){
-        const x=100+s*45;
-        chest(x-12,24,metal);line(x,4,x,15,edge);
-        disc(x,17,7,ink);disc(x,17,5,color);disc(x-1,16,3,light);
-        for(let j=0;j<3;j++)line(x-6+j*5,23,x-6+j*5,29,color);
+        const x=100+s*42;
+        chest(x-12,25,metal);line(x,0,x,14,edge);
+        for(let j=0;j<3;j++)rect(x-1,3+j*3,3,1,color);
+        disc(x,19,11,'#c968fb33');disc(x,19,8,ink);disc(x,19,6,'#a65beb');
+        disc(x,19,4,'#efadff');disc(x-1,18,3,light);
+        box(x-5,10,11,5,color);rect(x-4,25,9,2,ink);
+        for(let j=0;j<3;j++)line(x-5+j*5,27,x-5+j*5,31-j%2*2,color);
+        for(const [dx,y] of [[-10,11],[8,27],[12,16]])rect(x+dx,y,2,2,light);
       }
-      for(let j=0;j<32;j++){
-        const w=5+Math.floor(j*.65);
-        rect(99-w,4+j,2*w,1,ink);rect(101-w,5+j,2*w-5,1,j<12?color:'#744798');
+      for(let j=0;j<35;j++){
+        const w=Math.min(23,4+Math.floor(j*.72));
+        rect(98-w,j+1,2*w+4,1,ink);
+        if(j>1)rect(100-w,j+1,2*w,1,j<8?'#ad74d9':'#6941a3');
+        if(j>3)rect(104-w,j+1,2*w-5,1,'#442a70');
+        if(j>7 && j<25)rect(99-Math.min(12,j-8),j+1,Math.min(24,(j-8)*2)+2,1,'#100f27');
       }
-      disc(99,21,12,ink);eye(99,19,13);rect(98,26,3,2,color);
+      for(const s of [-1,1]){
+        line(100+s*4,6,100+s*18,27,color);
+        line(100+s*17,26,100+s*2,33,'#a469d6',2);
+        rect(99+s*5,18,3,4,glass);rect(100+s*5,18,1,2,'#ffffff');
+      }
+      disc(100,8,3,ink);disc(100,8,2,'#ffbd70');rect(99,7,2,2,light);
       box(70,33,60,12);vents(75,37,4);vents(111,37,4);wheel(100,37,7,color);break;
-    case 'shop':
-      chest(41,21,metal);chest(60,26,color);chest(129,22,color);
-      pilot(100,13,'#f86a53');box(77,34,51,13);vents(82,38,4);eye(115,38,12);
-      for(let x=44;x<145;x+=9)box(x,0,10,8,x%2?color:'#d36156');
-      for(const x of [48,138]){
-        line(x,7,x,11,ink,2);box(x-5,11,12,8,shadow);rect(x-3,13,7,3,light);
+    }
+    case 'shop':{
+      // Striped awning, amber underlighting and a lit visor.
+      chest(39,22,metal);chest(57,26,color);chest(130,22,color);
+      pilot(100,15,'#f86a53');
+      rect(95,16,15,8,'#171c38');rect(95,16,15,1,'#4488ae');
+      for(const x of [98,105]){rect(x,18,3,4,glass);rect(x,18,3,1,'#ffffff');}
+      line(87,16,85,9,metal,2);disc(85,9,2,ink);disc(85,9,1,'#ff826c');
+      box(76,34,51,12);vents(81,38,4);eye(114,37,12);
+      for(let x=38;x<156;x+=10){
+        const stripe=x%20===18;
+        rect(x,0,11,7,ink);rect(x+1,0,9,5,stripe?'#ea6855':color);
+        rect(x+1,1,9,1,stripe?'#ffa562':light);
+        rect(x+2,5,7,2,stripe?'#9d394b':'#c66c45');
       }
-      for(let j=0;j<4;j++)rect(66+j%2,24-j*2,8,1,j%2?light:color);
+      for(const x of [52,141]){
+        line(x,7,x,12,ink,2);box(x-5,11,12,8,shadow);
+        rect(x-3,13,7,3,light);rect(x-8,15,17,6,'#ffa6622e');
+      }
+      for(let j=0;j<5;j++)rect(64+j%2,24-j*2,9,1,j%2?light:color);
+      for(let j=0;j<3;j++)rect(129+j*4,37,2,3,j%2?glass:color);
       break;
+    }
     case 'story2':
       box(48,30,49,12);pilot(89,14,'#bf6b9c');box(111,27,21,16);disc(121,34,6,ink);disc(121,34,4,color);
       rect(113,24,17,3,light);break;
@@ -150,7 +177,7 @@ function decorateStation(choice){
   let kind=choice.kind==='story'?'story'+choice.story:choice.kind;
   if(bossRulesVersion>=8){
     if(kind==='crate' && currentNode()?.title==='藏宝舱')kind='lab';
-    if(kind==='shop' && currentNode()?.title==='隐藏航线')kind='trader';
+    if(kind==='shop' && (choice.merchant || currentNode()?.title==='隐藏航线'))kind='trader';
   }
   if(!Object.hasOwn(sceneColors,kind))return;
   const host=instruments.panel,windowArt=document.createElement('canvas');
@@ -158,7 +185,8 @@ function decorateStation(choice){
   windowArt.dataset.scene=kind;
   windowArt.setAttribute('aria-hidden','true');
   paintStationWindow(windowArt,kind);
-  host.classList.add('station-scene');host.prepend(windowArt);
+  host.classList.add('station-scene');
+  (host.querySelector('.shop-head')??host).prepend(windowArt);
 }
 // Entry only. Redrawing the stock, buying a card and restoring the panel are silent.
 function announceEvent(node){

@@ -65,7 +65,7 @@ async function runThirdChecks(){
   a.goal=es[0];hit(p);a.goal=es[1];hit(es[0]);
   check(m.finals?.silent.damage===3 && !a.chargedLine,'满蓄贯穿第二目标');
   const icons=moduleCatalog.map(card=>moduleIcon(card).toDataURL());
-  check(new Set(icons).size===moduleCatalog.length,'63 件模块独立图标');
+  check(new Set(icons).size===moduleCatalog.length,'64 件模块独立图标');
   check(Object.keys(serviceGlyphs).every(key=>serviceIcon(key).getAttribute('aria-hidden')==='true'),'操作图标保留文本语义');
   for(const [i,room] of medalRooms.entries()){
     const zone=Math.floor(i/3);

@@ -95,6 +95,45 @@ function regionalChart(map,key,silence){
     if(escort && random()<.5)replace(escort,3);
   }
 }
+// Resolve all incoming paths after the last shortcut. Room choices have their own
+// seed stream, so combat, rewards and the routes themselves keep their original RNG.
+function chamberFight(node){
+  if(node.type==='event')return node.event.kind==='ambush' || node.event.story===1?node.event:null;
+  return ['battle','challenge','elite'].includes(node.type)?node:null;
+}
+function chamberKey(fight){
+  return fight.formation===undefined?fight.room:formationAt(fight.room,fight.formation).name;
+}
+function separateChambers(map,key){
+  const {nodes,sector:area}=map,prior=[],assigned=new Map();
+  const relay=area===relaySector;
+  for(const node of [...nodes].sort((a,b)=>a.layer-b.layer || a.id-b.id)){
+    const previous=new Map();
+    for(const id of node.parents)for(const [name,distance] of prior[id]){
+      previous.set(name,Math.min(distance,previous.get(name)??2));
+    }
+    const fight=chamberFight(node);
+    if(!fight){prior[node.id]=previous;continue;}
+    const siblings=node.parents.flatMap(id=>nodes[id].exits).map(id=>assigned.get(id));
+    const blocked=name=>siblings.includes(name) || previous.get(name)===1;
+    const random=chartRandom(key^0x216fb901,area,node.id);
+    const original=chamberKey(fight);
+    if(node.layer>1 && !(area===1 && node.layer===2) &&
+       (relay || blocked(original) || (previous.has(original) && random()<.8))){
+      const pool=relay
+        ?[37,38,39,40,41,dualRailRoom,splitPowerRoom,transportRoom].map(room=>({room}))
+        :sectorFormations[area].map((_,formation)=>({room:templateRoomStart+area,formation,terrain:0}));
+      const choices=shuffledBy(random,pool).filter(f=>!blocked(chamberKey(f)));
+      const fresh=choices.filter(f=>!previous.has(chamberKey(f)));
+      Object.assign(fight,(fresh.length?fresh:choices)[0]);
+    }
+    const name=chamberKey(fight);
+    assigned.set(node.id,name);
+    const history=new Map([...previous].filter(([,d])=>d===1).map(([k])=>[k,2]));
+    history.set(name,1);prior[node.id]=history;
+  }
+  return map;
+}
 function optionalFinale(map){
   map.steps=3;map.guardian=2;
   map.nodes[0].exits.push(2);
@@ -102,6 +141,7 @@ function optionalFinale(map){
   map.nodes.push({id:2,layer:2,col:1,type:'elite',room:sentinelRoom,title:'终局守卫',parents:[0],exits:[1]});
 }
 function regionalAdvice(node,area){
+  if(area===relaySector && node?.room>=dualRailRoom)return relayRoomTips[node.room-dualRailRoom];
   if(area===relaySector && node?.room>=relayRoom && node.room<relayBossRoom)
     return relayUnits[node.room-relayRoom][2];
   if(node?.room===sentinelRoom)return '可跳过。战败结束航次。横移躲冲刺，离开执行者红圈，留意棱镜折线。';

@@ -28,7 +28,7 @@ function flyDockBattle(useSwap=false,recallAfter=4){
 function enterMirrorTrial(battleSeed,build,room,arrow='标准'){
   authoredBossRun(battleSeed);
   voyageArrow=arrow;
-  if(arrow==='共振' || arrow==='静默')voyagePoolVersion=currentPoolVersion;
+  if(arrow==='共振' || arrow==='静默')voyagePoolVersion=6;
   completedRoutes=[chartRoutes(chart)[0],chartRoutes(voyageChart(1))[0]];
   sector=2;chart=voyageChart(sector);owned=[...build];
   const node=room===regentRoom?chart.nodes[chart.boss]:chart.nodes.find(item=>item.room===room);

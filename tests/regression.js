@@ -42,8 +42,8 @@ function runCombatRegressions() {
       for(let i=0;i<fps*4 && phase==='hub';i++)frames();
       syncClock();
     }
-    function launchVoyage() {
-      newRun(runSeed);syncClock();
+    function launchVoyage(rules=currentBossRules) {
+      newRun(runSeed,undefined,0,true,rules);syncClock();
       equal([phase,doorway.kind,hallDoors.map(d=>d.key)],['hub','base',['launch']],'中转舱只有出航门');
       hallDoors[0].button.click();arrive();
       equal([phase,n,t,route],['play',sectorPlans[0].openingRoom,0,[chart.start]],'仅在穿过出航门后进入 L1 战斗');
@@ -936,7 +936,7 @@ function runCombatRegressions() {
       equal(exitSpec(target,false).status,fixed?'持有 1 晶币 · 普通模块 5':
         (runSeed===0?'特卖':'模块')+' '+price+' 起 · 差 '+(price-1)+' 晶币','静默价位与新版首件特卖差额');
       target.type='repair';setHealth(capacity());
-      equal(exitSpec(target,false).status,fixed?'满血 · 可强化模块':'满血 · 可免费强化','满血时的维修门提示');
+      equal(exitSpec(target,false).status,fixed?'满血 · 可强化模块':'维修 / 领取遗物','满血时的维修门提示');
       equal(rng,before,'查看商店和维修门后随机状态不变');
       target.type='shop';
       equal(Math.min(...shopArrival(target).stock.map(i=>shopPrice(i.price))),price,'进店首批货架与预告一致');
@@ -1062,7 +1062,7 @@ function runCombatRegressions() {
     });
 
     check('试玩选牌记录随航次恢复，购买、重绘和同牌补货分别计数',()=>withExampleChart(()=>{
-      newRun(runSeed);
+      newRun(runSeed,undefined,0,true,27);
       owned=[0,3];crystals=12;route=[chart.start,2];nodeId=2;
       const originalRoll=rollStock;
       try{
@@ -1142,7 +1142,7 @@ function runCombatRegressions() {
     }));
 
     check('修理与整备：回复与强化', () => withExampleChart(() => {
-      newRun(runSeed);
+      newRun(runSeed,undefined,0,true,27);
       route=[chart.start,1,3];nodeId=3;setHealth(3);
       enterNode(6);
       equal(pendingReward.kind,'repair','维修站');
@@ -1204,7 +1204,7 @@ function runCombatRegressions() {
     });
 
     check('旧 v2 首领奖励只领取一次，四十残响随航次跃迁',()=>{
-      newRun(runSeed);
+      legacyRun(runSeed);
       rewardHistory=newRewardHistory();
       route=chartRoutes(chart)[0].slice(0,-1);nodeId=route.at(-1);
       runEchoes=13;
@@ -1239,15 +1239,15 @@ function runCombatRegressions() {
 
     check('模块图鉴、品质上限、箭型与失真门槛',()=>{
       const tally=(pool,field,values)=>values.map(value=>pool.filter(c=>c[field]===value).length);
-      equal(tally(moduleCatalog,'quality',['common','rare','legendary']),[25,29,9],'完整品质预算');
+      equal(tally(moduleCatalog,'quality',['common','rare','legendary']),[25,29,10],'完整品质预算');
       equal(moduleRoots.map(root=>moduleCatalog.filter(c=>c.roots.length===1 && c.roots[0]===root).length),[12,12,12],'三个单频各十二张');
-      equal([cards.length,...tally(moduleCatalog,'kind',['dual','basic','utility','distortion','exclusive'])],[63,9,6,1,3,8],'实装与完整名额');
+      equal([cards.length,...tally(moduleCatalog,'kind',['dual','basic','utility','distortion','exclusive'])],[64,9,6,2,3,8],'实装与完整名额');
       equal(moduleCatalog.every((card,id)=>card.id===id) && cards.every(card=>moduleCatalog[card.id]===card),true,'扩池后仍使用永久编号');
-      equal(tally(sectorCards(1),'quality',['common','rare','legendary']),[20,21,8],'初始船坞品质名额');
-      equal(tally(cards,'quality',['common','rare','legendary']),[25,29,9],'全解锁品质名额');
+      equal(tally(sectorCards(1),'quality',['common','rare','legendary']),[19,18,9],'初始船坞品质名额');
+      equal(tally(cards,'quality',['common','rare','legendary']),[25,29,10],'全解锁品质名额');
       equal(['标准','重鸣','双生'].flatMap(type=>[[],tuningIds].flatMap(tunings=>[0,1].map(s=>sectorCards(s,tunings,type).length))),
-        [43,49,51,57,43,49,51,57,43,49,51,57],'三种箭在外环与船坞的初始及全解锁牌池');
-      equal(tally(sectorCards(0),'quality',['common','rare','legendary']),[18,20,5],'标准箭初始外环品质名额');
+        [40,46,45,51,40,46,45,51,40,46,45,51],'三种箭在外环与船坞的初始及全解锁牌池');
+      equal(tally(sectorCards(0),'quality',['common','rare','legendary']),[17,17,6],'标准箭初始外环品质名额');
       equal(moduleRoots.map(root=>cards.filter(c=>c.roots.length===1 && c.roots[0]===root).length),[12,12,12],'全解锁每系十二张');
       equal([canTakeModule(moduleCatalog[31],[0,20]),canTakeModule(moduleCatalog[20],[0,31])],[false,false],'悬停强化与立即召回双向互斥');
       equal([canTakeModule(moduleCatalog[22],[0]),canTakeModule(moduleCatalog[22],[0,3]),canTakeModule(moduleCatalog[22],[0,3,22])],[false,true,false],'双根解锁且不重复');
@@ -1437,8 +1437,9 @@ function runCombatRegressions() {
       equal([sides.size,affixes.size],[2,3],'精英门两侧及三个词缀均能出现');
       newRun(runSeed);route=chartRoutes(chart)[0].slice(0,-1);nodeId=route.at(-1);
       runEchoes=13;rewardHistory.prepClaimed=true;
-      enterNode(chart.boss);syncClock();boss.hp=0;frames();panelButtons()[0].click();
-      hallDoors[0].button.click();arrive();
+      enterNode(chart.boss);syncClock();boss.hp=0;frames();
+      if(relicKit())instruments.panel.querySelector('[data-relic="blade"]').click();
+      panelButtons()[0].click();hallDoors[0].button.click();arrive();
       const balance=meta.echoes;setHealth(1);inv=0;if(m.sortie)m.sortie.plate=0;hurt();tick(simulationStep);
       equal([sector,meta.echoes-balance,runEchoes,readVoyage().state],[1,26,53,'empty'],'船坞落败按全程已赚 53 残响折半');
       equal(document.querySelectorAll('#route-map svg').length,2,'战败也保留外环和船坞航迹');
@@ -1589,7 +1590,7 @@ function runCombatRegressions() {
       }
     });
     check('全卡表版本、长链五跳和并印的单层引爆',()=>{
-      equal([1,2,3,4,5].map(version=>cards.filter(c=>inPoolVersion(c.id,version)).length),[51,53,56,58,60],'历史扩池各自固定');
+      equal([1,2,3,4,5,6,7].map(version=>cards.filter(c=>inPoolVersion(c.id,version)).length),[51,53,56,58,60,63,64],'历史扩池各自固定');
       const spawnGun=shotFixture([0,32]);voyagePoolVersion=5;const gun=spawnGun(6);
       input(' ',true);a.hops=4;strikeOutbound(gun,true,p);strikeOutbound(gun,true,p);
       equal([50-gun.hp,a.hops,m.firstUse[32]],[6,6,t],'第五主命中四伤，第六主命中两伤');
@@ -1628,7 +1629,7 @@ function runCombatRegressions() {
       equal([a.hops,a.piercedCount,...es.map(e=>e.hp)],[1,2,48,48,50],'不续跳和转弯，直线两靶各一次');
       input(' ',false);writeVoyage();restoreVoyage(readVoyage());tickUntil(()=>a.state==='hand','同趟召回');
       equal([es[0].hp,es[1].hp,es[2].hp,Number.isFinite(m.firstUse[59])],[42,42,50,true],'两段独立续档保留 +3 回程和频能');
-      equal([sectorCards(0,[],'共振').some(c=>c.id===58),sectorCards(0,[],'静默').some(c=>c.id===59),sectorCards(0).some(c=>c.id>=58)],[true,true,false],'专属按装备的箭型入池');
+      equal([sectorCards(0,[],'共振').some(c=>c.id===58),sectorCards(0,[],'静默').some(c=>c.id===59),sectorCards(0).some(c=>[58,59].includes(c.id))],[true,true,false],'专属按装备的箭型入池');
       equal(sectorCards(1,tuningIds,'静默').some(c=>needsJumpTarget.has(c.id)),false,'直线箭的奖励与货架排除纯续跳卡');
       const bank=shotFixture([0]);voyagePoolVersion=5;voyageArrow='静默';
       [4,6,8,10].forEach(bank);input(' ',true);tickUntil(()=>a.piercedCount===4,'同一直线四靶');
@@ -1746,7 +1747,7 @@ function runCombatRegressions() {
     });
 
     check('已出航的 51 张版保留原货架和抽卡序列，新牌需要两个根',()=>{
-      newRun(runSeed);owned=[0,3];route=[chart.start];
+      legacyRun(runSeed);owned=[0,3];route=[chart.start];
       voyagePoolVersion=1;
       enterNode(chart.nodes.find(node=>node.type==='shop').id);
       const old=JSON.parse(readVoyage().raw);delete old.voyagePoolVersion;
@@ -1755,7 +1756,7 @@ function runCombatRegressions() {
       equal([voyagePoolVersion,pendingReward.stock,rng,offers()],[1,old.reward.stock,old.rng,expected],'旧货架、随后六十屏奖励与货架顺序一致');
       equal(expected.flat().some(id=>id===46||id===47),false,'历史序列没有新模块');
       old.owned.push(47);equal(validVoyage(old),false,'51 张航次不能夹带新传说');
-      newRun(runSeed);const berth=readVoyage().data;delete berth.voyagePoolVersion;
+      legacyRun(runSeed);const berth=readVoyage().data;delete berth.voyagePoolVersion;
       restoreVoyage(savedSlot(JSON.stringify(berth)));hallDoors[0].button.click();arrive();
       equal(voyagePoolVersion,launchPoolVersion(),'停在中转舱的旧档从本次出航使用本入口的牌池');
       for(const roots of [[0],[3],[0,3]]){
@@ -2133,7 +2134,7 @@ function runCombatRegressions() {
       legacyRun(s);voyageArrow=arrow;
       // Match restoreVoyage: an unversioned roster cannot emit new battle metrics.
       if(legacy){roomVersion=0;bossRoster=null;bossRulesVersion=0;chart=voyageChart(0);}
-      if(arrow==='静默' || arrow==='共振')voyagePoolVersion=currentPoolVersion;
+      if(arrow==='静默' || arrow==='共振')voyagePoolVersion=6;
       completedRoutes=[chartRoutes(chart)[0]];sector=1;chart=voyageChart(sector);
       owned=[...build];route=[chart.start];nodeId=chart.start;
     }
@@ -2681,12 +2682,14 @@ function runCombatRegressions() {
         equal([...offers].sort(),sector?[30,33,35,39,40,45]:[],'普通、救援、精英和整备选卡遵守星区门槛');
         equal([...shelf].sort(),sector?[30,35,40]:[],'含重新进货的商店沿用相同门槛，只售普通和稀有');
       }
+      authoredBossRun(runSeed);sector=2;
+      const mirrorPool=voyagePool();
       for(const [root,mate,legend] of [[0,30,33],[3,37,39],[6,40,45]]){
         const build=[root,mate];
         let match;
         for(let sample=1;sample<=128 && match===undefined;sample++){
           const candidate=Math.imul(sample+runSeed,0x9e3779b1)>>>0;rng=candidate;
-          if(drawModules(cards,build,'normal',random,newRewardHistory(),1).includes(legend))match=candidate;
+          if(drawModules(mirrorPool,build,'normal',random,newRewardHistory(),1).includes(legend))match=candidate;
         }
         equal(match!==undefined,true,'存在能正常翻出这张传说的种子');
         enterMirrorTrial(match,build,galleryRoom);flyMirrorBattle();restoreVoyage(readVoyage());
@@ -3069,7 +3072,7 @@ function runCombatRegressions() {
       equal([has(53),crystals,pendingReward.stock[index].sold],[true,0,true],'购入后续档保留价格和已售标记');
       equal([canTakeModule(moduleCatalog[20],[53]),canTakeModule(moduleCatalog[53],[20])],[false,false],'失真静默与换位双向互斥');
 
-      launchVoyage();owned=[3];standardExclusives=false;rewardHistory=newRewardHistory();
+      launchVoyage(24);owned=[3];standardExclusives=false;rewardHistory=newRewardHistory();
       pendingReward=moduleReward('normal','舱室已清');phase='end';showReward();writeVoyage();
       const old=JSON.parse(readVoyage().raw);delete old.standardExclusives;
       const expected=pulls();const slot=savedSlot(JSON.stringify(old));equal(slot.state,'ready','旧版待选牌面可读');restoreVoyage(slot);
@@ -3215,7 +3218,7 @@ function runCombatRegressions() {
         panelButtons()[0].click();
         equal([meta.echoes,meta.unlocked,readVoyage().state],[120+earned,[],'empty'],'旧余额和返航收入都可使用');
         requestNewVoyage(runSeed);instruments['tuning-open'].click();
-        equal([phase,panelButtons().length,owned,route],['tuning',expandedGrowth()?9:6,[],[]],'自愿进入调音台，仅新规则开放进阶模块');
+        equal([phase,panelButtons().length,owned,route],['tuning',expandedGrowth() && voyagePoolVersion===6?9:6,[],[]],'自愿进入调音台，仅新规则开放进阶模块');
         const restButton=()=>instruments.panel.querySelector('[data-module="51"]');
         const stale=restButton(),before=readMeta(),save=localStorage.setItem;
         localStorage.setItem=(key,value)=>{if(key===metaKey)throw Error('quota');save(key,value);};

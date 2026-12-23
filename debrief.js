@@ -189,7 +189,11 @@ function reportBuild(){
     item.append(moduleIcon(card),card.name+(level(id)>1?' ×'+level(id):''));
     build.append(item);
   }
-  for(const id of rewardHistory.evolutions??[])build.append(reportNode('span','loadout-item','进化 · '+evolutions[id][0]));
+  for(const id of relicKit()?.slots??[]){
+    const item=reportNode('span','loadout-item');
+    item.title=relicCatalog[id][2];item.append(relicIcon(id),relicCatalog[id][0]);build.append(item);
+  }
+  for(const id of rewardHistory.evolutions??[])build.append(reportNode('span','loadout-item','进化 · '+evolutionInfo(id)[0]));
   if(rewardHistory.fusion)build.append(reportNode('span','loadout-item','融合 · '+fusionNames[rewardHistory.fusion]));
   return build;
 }

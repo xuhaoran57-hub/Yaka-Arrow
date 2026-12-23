@@ -26,7 +26,7 @@ function previewRewardReroll(choice,locked=choice.locked){
     return state/4294967296;
   };
   const pool=voyagePool(),previous=choice.options,tier=voyageDraftTier(choice.tier,true);
-  const {options,peak}=drawModuleOffer(pool,owned,tier,rand,rewardHistory,choice.band,voyageArrow,previous,locked??null);
+  const {options,peak}=drawModuleOffer(pool,owned,tier,rand,rewardHistory,choice.band,voyageArrow,previous,locked??null,previous.length===4?4:3);
   let changed=options.some(id=>!previous.includes(id));
   if(!changed){
     // Try one fresh card within the new roll, keeping any guaranteed challenge legend.
@@ -51,7 +51,7 @@ function eliteRedraw(choice){
 function changeReward(choice,action,id,offer){
   if(pendingReward!==choice || choice.tier==='roots' || !choice.tier || rewardHistory.version!==1)return;
   const elite=action==='reroll' && eliteRedraw(choice);
-  const free=elite || (action==='reroll' && mirrorAvailable('redraw'));
+  const free=elite || (action==='reroll' && (freeGear() || mirrorAvailable('redraw')));
   const cost=free?0:rewardPrices[action]??0,index=choice.options.indexOf(id),locked=choice.locked;
   if(crystals<cost || (action!=='reroll' && index===-1))return;
   if(action==='lock'){
@@ -90,6 +90,7 @@ function changeReward(choice,action,id,offer){
   }
   const keyboard=instruments.panel.contains(document.activeElement) && document.activeElement.matches(':focus-visible');
   if(elite)choice.eliteUsed=true;
+  else if(free && freeGear()){relicKit().gearAt=sector;relicPulse('gear');}
   else if(free)rewardHistory.redrawAt=sector;
   if(cost)spendCrystals(cost,({lock:'锁定',reroll:'重抽',banish:'放逐'})[action],id);
   sound.play('coin');showReward();updateBattleHud();writeVoyage();
@@ -116,7 +117,7 @@ function rewardToolbar(choice,mode,offer){
     const prompt=document.createElement('span');prompt.textContent=mode==='lock'?'选择一张重抽时保留的牌':'选择一张牌，本航次将停止提供';
     bar.append(prompt);button('cancel','返回选卡',()=>showModules(choice));
   }else{
-    const elite=eliteRedraw(choice),cost=elite || mirrorAvailable('redraw')?0:rewardPrices.reroll;
+    const elite=eliteRedraw(choice),cost=elite || freeGear() || mirrorAvailable('redraw')?0:rewardPrices.reroll;
     button('reroll','重抽 · '+(elite?'精英免费':cost || '免费'),()=>changeReward(choice,'reroll',null,offer),crystals<cost || !previewRewardReroll(choice));
     if(choice.locked!==undefined)button('unlock','解除锁定',()=>changeReward(choice,'unlock',choice.locked,offer));
     else button('lock','锁定 · '+rewardPrices.lock,()=>selectMode('lock'),crystals<rewardPrices.lock || choice.options.length<2 || !choice.options.some(id=>previewRewardReroll(choice,id)));

@@ -2,6 +2,8 @@ using namespace System.Drawing
 using namespace System.Drawing.Drawing2D
 using namespace System.Drawing.Imaging
 
+param([switch]$RegionalOnly)
+
 # Run from any directory. Crop at the actual gutters in the generated sheets.
 # Keep the aspect ratio and centre of each hull, leaving 5% for transparent edges.
 $ErrorActionPreference = 'Stop'
@@ -45,11 +47,23 @@ function Write-EnemyAtlas([string]$Name, [int]$Columns, [int]$Edge, [array]$Fram
         $source.Dispose()
     }
 }
-Write-EnemyAtlas 'devices' 4 100 @(
-    @(42,34,324,301), @(417,26,264,313), @(730,54,333,282), @(1105,29,301,310),
-    @(61,432,286,193), @(390,364,310,308), @(716,375,362,294), @(1148,359,227,310),
-    @(34,689,328,341), @(392,710,294,306), @(702,765,338,240), @(1068,717,376,301)
+if (!$RegionalOnly) {
+    Write-EnemyAtlas 'devices' 4 100 @(
+        @(42,34,324,301), @(417,26,264,313), @(730,54,333,282), @(1105,29,301,310),
+        @(61,432,286,193), @(390,364,310,308), @(716,375,362,294), @(1148,359,227,310),
+        @(34,689,328,341), @(392,710,294,306), @(702,765,338,240), @(1068,717,376,301)
+    )
+    Write-EnemyAtlas 'guardians' 2 200 @(
+        @(12,97,604,405), @(619,116,634,346), @(5,665,618,541), @(646,663,584,525)
+    )
+}
+# Slots 28-39, then 40-47, in the same order as the encounter journal.
+Write-EnemyAtlas 'regions' 4 100 @(
+    @(8,37,343,280), @(374,28,339,291), @(747,46,307,283), @(1092,42,349,288),
+    @(28,377,306,313), @(363,383,355,320), @(730,384,347,304), @(1090,406,349,284),
+    @(22,763,317,275), @(356,748,369,306), @(762,741,290,325), @(1106,751,326,287)
 )
-Write-EnemyAtlas 'guardians' 2 200 @(
-    @(12,97,604,405), @(619,116,634,346), @(5,665,618,541), @(646,663,584,525)
+Write-EnemyAtlas 'relay' 4 128 @(
+    @(24,27,403,358), @(468,42,395,354), @(900,68,414,341), @(1364,27,385,393),
+    @(14,470,412,388), @(463,509,403,321), @(880,456,451,391), @(1410,452,285,406)
 )

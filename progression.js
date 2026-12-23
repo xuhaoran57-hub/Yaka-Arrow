@@ -176,7 +176,7 @@ function recordBossClear(){
   if(discover('sector/'+sector)){
     titles.push((sector===relaySector?relayStory:sectorStories[sector])[0]);
     const tuning=Object.keys(advancedTunings).find(id=>advancedTunings[id].sector===sector);
-    if(tuning && expandedGrowth())medals.push('调音台开放「'+moduleCatalog[tuning].name+'」');
+    if(tuning && expandedGrowth() && inPoolVersion(Number(tuning),voyagePoolVersion))medals.push('调音台开放「'+moduleCatalog[tuning].name+'」');
   }
   for(const id of ['boss'+n,'pilot'+voyageArrow]){
     if(discover('achievement/'+id))medals.push(achievements[id][0]);
@@ -217,7 +217,16 @@ function discoverEnemy(enemy){
   discover('enemy/'+enemy.type);
   if(enemy.boss)discover(rotationActor(enemy)?'boss-phase/'+enemy.type+'/'+enemy.phase:'phase/'+sector+'/'+enemy.phase);
 }
-function countReturnMarks(amount){
+function countReturnMarks(amount,source=a){
+  if(amount && bossRulesVersion>=27 && activeRefit('relay')){
+    const before=a.relayMarks??0;
+    a.relayMarks=before+amount;
+    if(before<2 && a.relayMarks>=2)practiceRefit('relay');
+    if(before<3 && a.relayMarks>=3 && awakened('relay') && finaleReady('relay')){
+      const targets=finaleTargets(source,4).slice(0,3);
+      if(targets.length)relayFinale([source,...targets]);
+    }
+  }
   if(amount)recordCommission('mark');
   if(!archiveEnabled || training || !amount || archiveFacts.has('achievement/marks'))return;
   a.archiveMarks=(a.archiveMarks??0)+amount;

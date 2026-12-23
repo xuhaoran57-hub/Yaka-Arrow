@@ -90,10 +90,11 @@ const moduleGlyphs=[
   [1,3,39,12,24,48,0],[2,127,2,0,32,127,32],[99,54,28,8,28,54,99],
   [65,34,20,8,8,28,8],[8,28,8,73,73,42,28],[62,65,93,93,93,65,62],
   [7,5,5,5,29,59,16],[1,3,4,127,16,96,64],
-  [1,3,16,56,16,96,64],[8,28,8,85,42,85,42],[8,62,65,73,65,34,28]
+  [1,3,16,56,16,96,64],[8,28,8,85,42,85,42],[8,62,65,73,65,34,28],
+  [8,62,99,73,65,34,28] // 回充护盾
 ];
 const serviceGlyphs={
-  crystal:[28,54,107,107,54,28,8],heal:[28,28,127,127,127,28,28],
+  contract:[126,66,90,66,90,66,126],crystal:[28,54,107,107,54,28,8],heal:[28,28,127,127,127,28,28],
   reroll:[29,35,71,0,113,98,92],lock:[28,34,34,127,119,119,127],
   unlock:[28,34,32,127,119,119,127],banish:[28,34,69,73,81,34,28],
   forged:[8,28,62,8,28,62,8],scrapped:[32,112,57,20,14,31,4],
@@ -154,7 +155,7 @@ function renderModuleCard(button,card,options){
         const id=rewardHistory.refit,rank=refitRank(id);
         const path=refitPath(id);
         const awakens=rank===2 && growthCards(id).length+1===awakeningCost();
-        const upgrade=awakens?path.awake:rank===1?path.core:'';
+        const upgrade=awakens?(bossRulesVersion>=27 && !canAwaken()?taskText(id):path.awake):rank===1?path.core:'';
         button.title=upgrade||path.guide;
         button.append(reportNode('small','growth-stat',tip+(upgrade?' · '+upgrade:'')));
         if(!upgrade)button.setAttribute('aria-description',button.title);
@@ -180,7 +181,7 @@ function readableReport(rows){
 }
 function panel(message,actions=[]) {
   stopCardDemo?.();
-  instruments.panel.classList.remove('voyage-result','boss-prize','refit-prize','station-shop','station-scene','commission-board','station-service','station-prep','loadout');
+  instruments.panel.classList.remove('relic-choice','relic-swap','voyage-result','boss-prize','refit-prize','station-shop','station-scene','commission-board','station-service','station-prep','loadout');
   if(['menu','paused','play'].includes(phase))clearLinkNotice();
   instruments.panel.removeAttribute('data-outcome');
   instruments.panel.setAttribute('aria-label','舱段操作');
@@ -202,6 +203,11 @@ function panel(message,actions=[]) {
     else {
       const description=document.createElement('span'); description.textContent=label.slice(split+1);
       button.append(label.slice(0,split)+'　',description);
+    }
+    if(options.relic){
+      button.dataset.relic=options.relic;
+      button.style.setProperty('--relic',relicTints[relicCatalog[options.relic][1]]);
+      button.prepend(relicIcon(options.relic));
     }
     if(options.badge)button.prepend(serviceIcon(options.badge));
     if(options.glyph!==undefined)button.prepend(moduleIcon(moduleCatalog[options.glyph]));
@@ -236,7 +242,7 @@ function updateRoomHud() {
   pixelLabel('room-number',training?(training.step+1)+'/'+trainingTitles.length:sparring?.rush?(sparring.zone+1)+'/4':sparring?'练习':comparisonMode?'对照':progress?progress.step+'/'+progress.total:'');
   pixelLabel('life-caption','体力');
   const modules=[...new Set(owned)].map(i=>qualityNames[moduleCatalog[i].quality]+'·'+moduleCatalog[i].name+(level(i)>1?' ×'+level(i):''));
-  for(const id of rewardHistory.evolutions??[])modules.push('进化·'+evolutions[id][0]);
+  for(const id of rewardHistory.evolutions??[])modules.push('进化·'+evolutionInfo(id)[0]);
   if(rewardHistory.fusion)modules.push('融合·'+fusionNames[rewardHistory.fusion]);
   hudText('build',equippedArrowName()+' · 调音模块　'+(modules.join(' / ')||'无'));
 }
@@ -251,11 +257,12 @@ const bossSilhouettes=[
   [[5,9,12,27],[5,44,12,27],[9,23,2,34]],[[9,17,0,46]]
 ];
 function bossPortraitReady(room){
+  if(room===relayBossRoom)return relayArt.complete;
   if(rotationRoom(room))return !!hullArt.naturalWidth;
   return !!guardianArt.naturalWidth || (guardianArt.complete && !!actors.naturalWidth);
 }
 function paintBossPortrait(g,room,s){
-  if(room===relayBossRoom)return paintRegionalUnit(g,dispatcher,40,22,42,0,false);
+  if(room===relayBossRoom)return paintRegionalPortrait(g,dispatcher);
   if(rotationRoom(room))return paintBossGlyph(g,room-firstRotationRoom,40,22,3);
   if(paintGuardianPortrait(g,s))return;
   if(!guardianArt.complete){
@@ -317,6 +324,7 @@ function updateSwapTarget(){
   if(button.firstElementChild.textContent!==label)button.firstElementChild.textContent=label;
 }
 function updateBattleHud() {
+  updateRelicStrip();
   updateSwapTarget();
   updateSectorIntel();
   const threat=!training && !doorway && n>=0 && encounter?.threat;
@@ -353,7 +361,7 @@ function updateBattleHud() {
     }));
   }
   const atBase=doorway?.kind==='base';
-  hudText('crystals',sortie?(sortie.plate?'护盾 ×'+sortie.plate:'充能 '+sortie.charge+'/'+plateHits(sector)):atBase?'残响 '+meta.echoes:'晶币 '+crystals);
+  hudText('crystals',sortie && plateEnabled()?(sortie.plate?'护盾 ×'+sortie.plate:'充能 '+sortie.charge+'/'+plateHits(sector)):atBase?'残响 '+meta.echoes:'晶币 '+crystals);
   const showBase=atBase && phase==='hub' && !dailyMode;
   facilityToggle.hidden=!showBase || facilityToggle.getAttribute('aria-expanded')==='true';
   for(const facility of Object.keys(baseFacilities)){
@@ -379,7 +387,8 @@ function updateBattleHud() {
   const energy=a.energy??0,second=twinArrow?.energy??0,high=Math.max(energy,second)>=6,state=volleyState();
   instruments.frequency.dataset.high=String(high);
   const energyText=twinArrow?'红'+energy+' / 青'+second:energy+'/'+maxEnergy;
-  const cue=training?.step===3?'横移躲弹':inCatchWindow()?'再按共鸣':inEchoWindow()?'再按余音':high && (state==='out' || state==='wait')?'高频 · 松开召回':arrowCues[state];
+  const enhanced=bossRulesVersion>=27 && m.sortie && (state==='out' || state==='wait') && recallCharged();
+  const cue=training?.step===3?'横移躲弹':enhanced?'松手强化收箭':inCatchWindow()?'再按共鸣':inEchoWindow()?'再按余音':high && (state==='out' || state==='wait')?'高频 · 松开召回':arrowCues[state];
   const touchCue=usingTouchInput()?' · '+(cue===arrowCues.hand?'按住发箭，松手召回':cue):'';
   hudText('frequency',(voyageArrow==='标准'?'':voyageArrow+' · ')+'频能 '+energyText+(resonanceUntil>t?' · 三连共鸣':'')+touchCue);
   pixelLabel('cast-tip',cue);

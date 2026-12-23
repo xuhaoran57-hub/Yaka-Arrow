@@ -66,6 +66,9 @@ function stopRegionalCast(e,cut=false){
 }
 function supplyShield(e){
   const r=e.region;
+  if(bossRulesVersion>=27 && sector===1 && es.some(o=>o.supply || o.region?.cast==='维修')){
+    r.ready=t+.5;return;
+  }
   const target=es.find(o=>regionalAlly(e,o) && !o.supply && o.type===7) ??
     es.find(o=>regionalAlly(e,o) && !o.supply);
   if(!target)return;
@@ -201,6 +204,9 @@ function stepRegional(e,dt){
     switch(e.type){
       case medicDrone:{
         if(r.repairs>=2)break;
+        if(bossRulesVersion>=27 && sector===1 && es.some(o=>o.supply || o.region?.cast==='维修')){
+          r.ready=t+.5;break;
+        }
         const i=es.findIndex(other=>regionalAlly(e,other) && other.hp<other.maxHp);
         r.ready=t+.4;
         if(i>=0){r.repairs=(r.repairs??0)+1;r.ready=t+6;r.link=i;regionalCast(e,'维修',es[i]);}

@@ -7,7 +7,7 @@ function boardTimingTrial(runSeed,door,modules,rules=currentBossRules,region=0,a
   voyageArrow=arrow;
   if(refit)rewardHistory.refit=refit;
   completedRoutes=voyageOrder(rules).slice(0,voyageOrder(rules).indexOf(region)).map(i=>chartRoutes(voyageChart(i))[0]);
-  if(rules>=25)rewardHistory.evolutions=['armor','tempo','cut'].slice(0,Math.max(0,completedRoutes.length-1));
+  if(rules>=25)rewardHistory.evolutions=(rules>=27?['armor','beat','hunt']:['armor','tempo','cut']).slice(0,Math.max(0,completedRoutes.length-1));
   sector=region;chart=voyageChart(region);
   const id=door??chart.boss,trail=chartRoutes(chart).find(path=>path.includes(id));
   if(!trail)throw Error('种子 '+runSeed+' 缺少对照舱门');

@@ -20,7 +20,8 @@ const rewardDemos=[
   ['interrupt','2 秒内打断 8 · 到期 4'],['chain','直击击破 → 下跳 +2 格'],['swap','换位无敌 0.2 秒 · 冷却 4 秒'],
   ['twins','两箭直击同敌 · 第二击 +1'],['twins','两条回程扫中同敌 +3'],['return','主动召回速度 +25%'],
   ['wide','本趟第 2 个回程目标起 +2'],['mark','共鸣首击 · 3 格内再标 1 敌'],['pierce','去程穿过 2 敌 → 回程 +3'],
-  ['chain','第 3 跳直击 +2'],['clear','回程首爆 · 清身边 3 弹'],['interrupt','每舱首断 · 无敌 1 秒']
+  ['chain','第 3 跳直击 +2'],['clear','回程首爆 · 清身边 3 弹'],['interrupt','每舱首断 · 无敌 1 秒'],
+  ['shield','挡 1 次 · 充能 '+shieldCharges+' 次恢复']
 ];
 function rewardMagnitude(card){
   if(bossRulesVersion>=11){
@@ -38,7 +39,7 @@ function rewardMagnitude(card){
   return caption+'加成 +'+level(card.id)*amount+unit+' → +'+(level(card.id)+1)*amount+unit;
 }
 function drawRewardDemo(canvas,card,progress){
-  const g=canvas.getContext('2d'),kind=card.refit?null:rewardDemos[card.id][0];
+  const g=canvas.getContext('2d'),kind=card.refit || card.perk?null:rewardDemos[card.id][0];
   const mint='#89f0d7',gold='#ffcf70',rose='#f59ab9',dim='#5e647d';
   const player=[10,23],near=[42,17],middle=kind==='pierce'?[74,11]:[72,9],far=[104,19];
   function line(a,b,color,width=1){
@@ -57,6 +58,39 @@ function drawRewardDemo(canvas,card,progress){
   g.fillStyle='#171729';g.fillRect(0,0,116,32);
   line([5,27],[111,27],'#39384f');
   const q=Math.min(1,progress/.85);
+  if(card.perk){
+    const id=card.perk,style=evolvedSkills[id][2],base=[10,17],tip=[102,17];
+    const ratio=(start,end)=>Math.min(1,Math.max(0,(q-start)/(end-start)));
+    const out=[base,[35,8],[52,21],[78,8],tip],back=[tip,base];
+    dot(base,6,mint);
+    if(style==='armor' || style==='rhythm'){
+      const center=[54,15];
+      dot(center,7,mint);
+      if(style==='rhythm')for(let i=0;i<3;i++)dot([38+16*i,4],4,q>(i+1)*.18?gold:dim);
+      if(q<.58)for(const sign of [-1,1])dot([54+sign*(41-48*q),15],5,rose);
+      else ring(center,4+20*ratio(.58,1),gold);
+      if(['armor','dash'].includes(id))trace([center,tip],ratio(.58,1),mint);
+    }else if(style==='relay'){
+      const top=[63,5],bottom=[63,26];
+      for(const p of [top,bottom]){dot(p,5,rose);ring(p,q<.58?4:8,gold);}
+      line(top,bottom,'#cd9bff',2);trace(back,q,mint,2);
+    }else if(style==='counter'){
+      dot(tip,7,rose);
+      if(q<.42)line(tip,base,rose,1);
+      trace([base,tip],ratio(0,.42),mint);
+      if(q>.42){ring(tip,4+10*ratio(.42,.8),gold);trace(back,ratio(.42,1),gold,2);}
+    }else if(style==='trace'){
+      for(const target of [[42,17],[72,17]])dot(target,7,rose);
+      trace(back,ratio(0,.58),mint);
+      if(q>.62)trace(back,ratio(.62,1),gold,3);
+    }else{
+      for(const target of out.slice(1))dot(target,5,rose);
+      trace(out,ratio(0,.63),mint);
+      if(style==='twins')trace([base,[55,6],tip],ratio(0,.63),gold);
+      if(q>.61){ring(tip,8,gold);trace(back,ratio(.65,1),gold,2);}
+    }
+    return;
+  }
   if(card.refit){
     const id=card.refit,ink=bossRulesVersion>=18 && id==='relay'?'#cd9bff':refitArt[id][0],base=[10,16],low=[71,24],up=[71,8],target=[90,16];
     const step=(from,to)=>Math.min(1,Math.max(0,(q-from)/(to-from)));
@@ -120,6 +154,15 @@ function drawRewardDemo(canvas,card,progress){
     if(q>.8){trace(path.slice(3),(q-.8)/.2,mint,3);if(q>.95)ring(path[4],6,gold);}
     return;
   }
+  if(kind==='shield'){
+    const pilot=[18,16],impact=[27,16],fill=Math.floor(Math.max(0,(q-.35)/.65)*shieldCharges+1e-8);
+    dot(pilot,6,mint);
+    if(q<.3)dot(between([98,16],impact,q/.3),4,rose);
+    if(q<.3 || fill===shieldCharges)ring(pilot,9,mint);
+    else if(q<.42)ring(impact,3+(q-.3)*42,gold);
+    for(let i=0;i<shieldCharges;i++)dot([41+7*i,16],4,i<fill?gold:dim);
+    return;
+  }
   if(kind==='doors'){
     for(const [i,point] of [[30,16],[73,8],[73,23]].entries()){
       if(!i || q>.32){if(i)line([30,16],point,dim);g.strokeStyle=i?mint:gold;g.strokeRect(point[0]-4,point[1]-5,8,10);}
@@ -175,7 +218,17 @@ function drawRewardDemo(canvas,card,progress){
 let stopCardDemo=null;
 // One animation clock per panel. These diagrams are independent of combat,
 // input state and the voyage RNG, including in reduced-motion mode.
-function previewRefits(group,ids){
+function previewEvolutions(ids){
+  const group=instruments.panel.querySelector('.panel-actions');
+  for(const [i,button] of [...group.querySelectorAll('button')].entries()){
+    button.dataset.evolution=ids[i];
+    button.classList.add('evolution-pick');
+    const tag=reportNode('small','',['流派','联动','应对'][i]);
+    button.prepend(tag);
+  }
+  previewRefits(group,ids,true);
+}
+function previewRefits(group,ids,perks=false){
   stopCardDemo?.();
   const scenes=[];
   const buttons=[...group.querySelectorAll('button')];
@@ -195,7 +248,7 @@ function previewRefits(group,ids){
   function render(now){
     if(!group.isConnected || phase!=='end'){stop();return;}
     if(now-last>45){
-      for(const [canvas,id] of scenes)drawRewardDemo(canvas,{refit:id},still?.65:((now-start)%2100)/2100);
+      for(const [canvas,id] of scenes)drawRewardDemo(canvas,perks?{perk:id}:{refit:id},still?.65:((now-start)%2100)/2100);
       last=now;
     }
     if(!still)handle=requestAnimationFrame(render);

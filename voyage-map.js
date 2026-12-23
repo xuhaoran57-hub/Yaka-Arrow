@@ -170,7 +170,10 @@ function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence
     const shuffled=shuffledBy(chartRandom(seed^0xabd3147,sector,0),candidates);
     for(const node of shuffled.slice(0,2))node.scrambled=true;
   }
-  if(sector===relaySector)return dressRelayChart(map,seed);
+  if(sector===relaySector){
+    dressRelayChart(map,seed);
+    return rules>=27?separateChambers(map,seed):map;
+  }
   const authored=new Set();
   for(const node of map.nodes){
     const roll=chartRandom(seed^0x713ac40b,sector,node.id);
@@ -195,7 +198,7 @@ function generateChart(seed,sector=0,dockLayout=2,coreLayout=2,version=0,silence
   if(rules>=11 && sector===0 && !silence)addOpeningBattle(map,seed);
   if(rules>=21 && sector===2)offerOverload(map,seed);
   if(rules>=24)regionalChart(map,seed,silence);
-  return map;
+  return rules>=27?separateChambers(map,seed):map;
 }
 // Append only after every seeded fork. Old node IDs and all existing paths stay intact.
 function addOpeningBattle(map,seed){

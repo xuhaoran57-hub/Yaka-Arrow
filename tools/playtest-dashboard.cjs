@@ -22,7 +22,7 @@ function dashboard(reports){
     const timing=lines.find(line=>line.startsWith('免费改装首次触发'));
     const impact=charts(/^(商店改装打开|商店打开后购买|改装有效触发|安装首战产生收益|航程中曾强化|航程中曾觉醒) /);
     const paragraphs=pattern=>lines.filter(s=>pattern.test(s)).map(s=>'<p>'+esc(s)+'</p>').join('');
-    const gains=paragraphs(/^(成长 · |改装收益 · |改装首次收益 · |改装加伤 · )/);
+    const gains=paragraphs(/^(成长 · |改装收益 · |改装首次收益 · |改装加伤 · |觉醒记录 · |战斗节奏 · |进化触发 · )/);
     const first=paragraphs(/^(首战对照|旧版首战) · /),locks=paragraphs(/^定点反击 · /);
     const duration=paragraphs(/^(航次用时|战斗用时|任务用时) · /);
     const regions=paragraphs(/^(区域编队|区域词缀|终局守卫) · /);

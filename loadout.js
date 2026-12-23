@@ -78,7 +78,7 @@ function showLoadout(){
     row.append(reportNode('small','',key),reportNode('strong','',String(value)));stats.append(row);
   }
   area.append(stats,reportNode('p','loadout-note','单箭 · 零频能 · 主动回程。距离按格，速度按格/秒，未计临时增益和敌方防御。'));
-  for(const id of rewardHistory.evolutions??[])area.append(reportNode('p','loadout-note','进化 · '+evolutions[id].join('　')));
+  for(const id of rewardHistory.evolutions??[])area.append(reportNode('p','loadout-note','进化 · '+evolutionInfo(id).slice(0,2).join('　')));
   const fusion=rewardHistory.fusion;
   if(fusion)area.append(reportNode('p','loadout-note','融合 · '+fusionNames[fusion]+'　'+fusionEffects[fusion]));
   if(rewardHistory.refit){
@@ -94,15 +94,18 @@ function showLoadout(){
       const equipped=growthCards(id),rank=refitRank(id),path=refitPath(id);
       const next=moduleOptions(voyagePool(),owned,voyageArrow).filter(card=>growthTip(card)).slice(0,3);
       const remaining=(rank===2?awakeningCost():2)-equipped.length;
-      const hint=rank===3?path.guide:('再装 '+remaining+' 件不同的适配模块，'+(rank===2?path.awake:path.core));
+      const hint=bossRulesVersion>=27 && rank===2?
+        (equipped.length>=4?taskText(id):'再装 '+remaining+' 件进入觉醒准备。'+taskText(id)):
+        rank===3?(bossRulesVersion>=27?path.awake:path.guide):('再装 '+remaining+' 件不同的适配模块，'+(rank===2?path.awake:path.core));
       const summary=growthLabel(id)+(equipped.length?' · '+equipped.map(key=>moduleCatalog[key].name).join('、'):'');
-      area.append(reportNode('p','loadout-note',summary+'。'+hint+'。'+(next.length?'本区可找 '+next.map(card=>card.name).join('、')+'。':'')));
+      area.append(reportNode('p','loadout-note',summary+'。'+hint+(hint.endsWith('。')?'':'。')+(next.length?'本区可找 '+next.map(card=>card.name).join('、')+'。':'')));
     }
   }
   if(voyageArrow==='静默' && has(moduleEffects.silentLine) && finaleHint('silent'))
     area.append(reportNode('p','loadout-note',finaleHint('silent')+' 三格亮满后发箭。'));
   if(encounter && m?.finals)area.append(reportNode('p','loadout-note','本舱终极 · '+finaleReport(m.finals)));
   if(rewardHistory.reserved!==undefined)area.append(reportNode('p','loadout-note','下家流动商店留货 · '+moduleCatalog[rewardHistory.reserved].name));
+  appendRelicRack(area);
   const rack=reportNode('div','loadout-rack');
   for(const id of new Set(owned)){
     const card=moduleCatalog[id],item=reportNode('details',''),label=reportNode('summary','');
@@ -135,10 +138,11 @@ function announceRefit(id,upgrade=false,pairs=[]){
   icon.width=icon.height=32;icon.getContext('2d').drawImage(refitTile(id),0,0);
   box.id='link-earned';box.setAttribute('role','status');box.style.borderColor=refitArt[id][0];
   const modern=bossRulesVersion>=13,rank=modern?refitRank(id):0;
-  const title=upgrade?(rank===3?'流派觉醒':'改装强化'):'改装成型';
+  const ready=bossRulesVersion>=27 && rank===2 && growthCards(id).length>=4;
+  const title=ready?'觉醒准备':upgrade?(rank===3?'流派觉醒':'改装强化'):'改装成型';
   const name=refitStyle(id)+(modern?' · '+growthLabel(id):'');
   const path=modern && refitPath(id);
-  const detail=modern?(rank===3?path.awake:rank===2?path.core:path.base):refits[id][0]+' · 每舱重置';
+  const detail=ready?taskText(id):modern?(rank===3?path.awake:rank===2?path.core:path.base):refits[id][0]+' · 每舱重置';
   box.append(icon,reportNode('small','',title),reportNode('b','',name),reportNode('span','',detail));
   if(pairs.length)box.append(reportNode('span','','联动 · '+pairs.map(pairName).join('、')));
   instruments.panel.parentNode.append(box);
@@ -168,7 +172,7 @@ function shelfSuggestion(item){
   if(item.sold || !eligible(item.id) || shopPrice(item.price)>crystals)return null;
   const card=moduleCatalog[item.id],links=combosWith(item.id,owned);
   if(links.length)return {score:10+links.length,reason:'补齐 '+links.map(pairName).join('、')};
-  if(item.id===17 && health<=2)return {score:8,reason:'体力偏低，立即回复 2 点'};
+  if(item.id===17 && voyagePoolVersion<8 && health<=2)return {score:8,reason:'体力偏低，立即回复 2 点'};
   const tip=growthTip(card);
   if(tip)return {score:refitRank(rewardHistory.refit)>0?9:7,reason:tip};
   if(card.arrow===voyageArrow)return {score:6,reason:voyageArrow+'箭专属'};

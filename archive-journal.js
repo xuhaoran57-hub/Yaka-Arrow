@@ -118,7 +118,7 @@ function createModuleFilters(list,refresh){
   const wallet=readMeta()??meta;
   const arrowReady={标准:true,双生:knowsTwinArrow(),重鸣:knowsHeavyArrow(),共振:catchProgress().total>=100,静默:knowsSilentArrow()};
   function unlocked(card){
-    return (!card.arrow || arrowReady[card.arrow]) && (!tuningIds.includes(card.id) || wallet.unlocked.includes(card.id));
+    return inPoolVersion(card.id,currentPoolVersion) && (!card.arrow || arrowReady[card.arrow]) && (!tuningIds.includes(card.id) || wallet.unlocked.includes(card.id));
   }
   function matches(card){
     const {quality,arrow,band,state}=fields,known=archiveFacts.has('module/'+card.id);
@@ -161,15 +161,25 @@ function renderArchive(entries){
   const filters=createModuleFilters(list,()=>select.onchange());
   select.onchange=()=>{
     const isModule=select.value==='module';filters.box.hidden=!isModule;
+    if(select.value==='relic'){
+      document.getElementById('codex-count').textContent=relicKeys.length+' 件 · 每航次最多 '+relicLimit+' 件 · 自动生效';
+      list.replaceChildren();
+      for(const id of relicKeys){
+        const [name,grade,description]=relicCatalog[id],row=archiveRow(list,name+' · '+grade,description);
+        const icon=relicIcon(id);row.querySelector('strong').prepend(icon);
+        if(grade==='首领')row.append(reportNode('small','',planFor(zoneRelic.indexOf(id)).name+'首领奖励'));
+      }
+      return;
+    }
     if(isModule){
-      const matching=moduleCatalog.filter(filters.matches);
+      const matching=moduleCatalog.filter(card=>!movedToRelics.has(card.id) || archiveFacts.has('module/'+card.id)).filter(filters.matches);
       const count=matching.filter(card=>archiveFacts.has('module/'+card.id)).length;
       document.getElementById('codex-count').textContent='符合 '+matching.length+' 件 · 已收录 '+count;
       list.replaceChildren();
       const unseen=new Map();
       for(const card of matching){
         const [key,name,text]=codex.module[card.id],known=archiveFacts.has(key);
-        const detail=filters.unlocked(card)?'已解锁':card.arrow?'需解锁'+card.arrow+'箭':'调音台待解锁';
+        const detail=movedToRelics.has(card.id)?'旧版航次限定':filters.unlocked(card)?'已解锁':card.arrow?'需解锁'+card.arrow+'箭':'调音台待解锁';
         if(!known){
           const group=detail==='已解锁'?'可在航程中发现':detail;
           unseen.set(group,(unseen.get(group)??0)+1);

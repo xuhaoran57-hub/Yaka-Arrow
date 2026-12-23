@@ -372,6 +372,7 @@ function runRefitChecks(){
     for(const e of es)e.hp=0;
     tick(simulationStep);
     check(pendingReward?.kind==='notice','外环首领奖励');
+    if(relicKit())instruments.panel.querySelector('[data-relic="blade"]').click();
   }
   const picks=()=>[...instruments.panel.querySelectorAll('[data-refit]')];
   {

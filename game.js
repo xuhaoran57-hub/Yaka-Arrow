@@ -202,6 +202,7 @@ function startEncounter(room,spec){
   const post=spawn(9,tile.x,tile.y,0,true);
   post.prism=true;post.relayPost=true;post.hp=post.maxHp=1;
  }
+ if(m.sortie)startRelicBattle();
  if(has(moduleEffects.stealBeat))m.stealCharges=1;
  if(trialMode==='random' && trialDraft?.startedAt && trialBuildAtLeast(trialDraft.build,'2026-12-09.1'))m.recallWindows=newRecallWindows(activeRoomTitle(),layer);
  if(m.recallWindows && measureTrialActions()){
@@ -224,7 +225,7 @@ function startEncounter(room,spec){
  draw();writeVoyage();
 }
 function encounterHint(){
- if(m.sortie)return missionTip(m.sortie.mission,sector)+(sector===relaySector?'亮轨顺箭头推移。':'')+roomAdvice();
+ if(m.sortie)return (bossRulesVersion>=27?taskHint():'')+missionTip(m.sortie.mission,sector)+(sector===relaySector?'亮轨顺箭头推移。':'')+roomAdvice();
  return roomAdvice();
 }
 function roomAdvice(){
@@ -306,9 +307,14 @@ function grant(i){
  if(i===moduleEffects.silentLine && voyageArrow==='静默' && !has(i))recordTrialStyle('silent');
  const style=bossRulesVersion>=13 && rewardHistory.refit;
  const before=style && refitRank(style);
- owned.push(i);if(i===17)setHealth(Math.min(capacity(),health+2));
+ const fitsBefore=bossRulesVersion>=27 && style && growthCards(style).length;
+ owned.push(i);if(i===17 && !relicKit())setHealth(Math.min(capacity(),health+2));
+ if(style && fitsBefore===3 && growthCards(style).length===4 && refitRank(style)===2){
+   announceRefit(style,true,pairs);sound.play('chord3');
+ }
  if(style && refitRank(style)>before && before>=1){
   const rank=refitRank(style);
+  if(bossRulesVersion>=27 && rank===3 && !rewardHistory.awakenedBy)rewardHistory.awakenedBy=sector===relaySector?'prep':'late';
   recordTrialGrowth();
   announceRefit(style,true,pairs);
   logs.push(refitStyle(style)+' · '+growthLabel(style)+' · '+moduleCatalog[i].name);
@@ -440,6 +446,7 @@ function launch(){
  const other=twinArrow && firstTarget(goal),resonant=!!a.resonant,echo=a.echo;
  a=launchedArrow(goal,resonant,!!a.storedCutBoost);
  if(echo){a.echo=true;a.energy=1;}
+ if(m.sortie?.relic)relicLaunch();
  if(m.recallWindows){m.recallWindows.casts++;a.observedWindows=0;}
  if(voyageArrow==='静默'){
   const aim=silentAim(goal,a);
@@ -497,6 +504,7 @@ function pressCast(){
  if(inCatchWindow()){
   a.resonant=true;catchStreak++;
   registerPerfectCatch();
+  if(m.sortie?.relic)relicPerfect();
   if(m.sortie)chargePlate();
   const third=catchStreak===3;
   if(third){catchStreak=0;resonanceUntil=t+3;}
@@ -571,13 +579,14 @@ function centralSilence(){
 }
 // Spawn and battle time already survive checkpoints, including hit stops and pauses.
 const chainPeriod=5,chainOn=3.6,chainWarning=.8,eliteChainRadius=1.5;
+function chainCycle(){return m?.sortie?.relic?.period??chainPeriod;}
 function chainFieldState(source,now=t){
  const central=source===deckSilenceCenter || source===escortSilenceCenter;
  const age=now-(central?0:source.spawn);
  if(age<0)return 'incoming';
  if(!(bossRulesVersion>=20) || (central && silenceLevel>=16))return 'active';
- const offset=(age+1e-9)%chainPeriod;
- return offset<chainOn?'active':offset<chainPeriod-chainWarning?'open':'warning';
+ const offset=(age+1e-9)%chainCycle();
+ return offset<chainOn?'active':offset<chainCycle()-chainWarning?'open':'warning';
 }
 function silenceSource(point){
  // A permanent field always wins in an overlap, even during a moving field's downtime.
@@ -647,7 +656,7 @@ function recall(manual=true,only=null){
  if(manual)answerBossBeat(flights);
  if(manual && bossRulesVersion>=13){
   leaveRecallTrace(flights[0]);
-  if(flights.length===2 && flights.every(f=>f.hops>0))twinFinale();
+  if(flights.length===2 && flights.every(f=>f.hops>0) && !(bossRulesVersion>=27 && awakened('twins')))twinFinale();
  }
  sound.play('recall');
  const firstRecall=!twinArrow || a.knots===undefined;
@@ -663,12 +672,13 @@ function recall(manual=true,only=null){
   delete arrow.waitSince;
   delete arrow.chasing;
   arrow.deliberate=manual && !!(holder||arrow.goal||next(arrow)||((arrow.silentEnd || arrow.plateEnd || arrow.deflectTo) && arrow.state==='out'));
+  if(bossRulesVersion>=27 && m.sortie)evolutionRecall(arrow);
   if(bossRulesVersion>=24 && firstRecall && arrow===flights[0] && arrow.deliberate)ventAbsorber();
   delete arrow.plateEnd;
   delete arrow.deflectTo;delete arrow.momentum;arrow.state='back';arrow.bend=null;arrow.quick=has(8)&&fast>t;arrow.hit=new Set();
   if(((n===galleryRoom || bossRulesVersion>=24) && es.some(e=>echoCarrier(e) && e.hp>0)) || boss?.type===scribeBoss)arrow.mirrorTrace=[{x:arrow.x,y:arrow.y}];
   if(manual && has(moduleEffects.ballast)){arrow.ballast=true;recordModuleUse(moduleEffects.ballast);}
-  arrow.returnRadius=recallRadius();
+  arrow.returnRadius=recallRadius()*(a.wideRelic?2:1);
   arrow.block=new Set(live().filter(enemy=>dist(enemy.type===regentType?regentCore(enemy):enemy,arrow)<arrow.returnRadius));
   if(holder){
    holder.firedAt=t;
@@ -683,6 +693,7 @@ function recall(manual=true,only=null){
  }
  if(a.tetherFirst && ![a,twinArrow].some(f=>f && (f.state==='out' || f.state==='wait' || f.state==='held')))resetTether();
  if(has(moduleEffects.wideTrack) && a.recallTargets?.size)recordModuleUse(moduleEffects.wideTrack);
+ if(manual && bossRulesVersion>=27 && evolved('core'))releaseCore();
  if(manual && has(moduleEffects.starRecall) && !has(18))recallStars(flights[0]);
  const kind=manual?(flights.some(arrow=>arrow.deliberate)?'active':'passive'):'system';
  // Count one volley. A later player release takes precedence over its automatic half.
@@ -690,6 +701,7 @@ function recall(manual=true,only=null){
   if(prior)m[prior]=Math.max(0,(m[prior]??0)-1);
   m[kind]=(m[kind]??0)+1;
   a.recallKind=kind;
+  if(kind==='active' && m.sortie?.relic)relicRecall(flights);
   if(kind==='active' && m.recallWindows?.cue)releaseTrialSweep();
  }
 }
@@ -719,7 +731,7 @@ function recallStars(origin){
   detonated++;
  }
  (m.starBursts??=[0,0,0,0])[detonated-1]++;
- countReturnMarks(detonated);
+ countReturnMarks(detonated,from);
  playLegend(moduleEffects.starRecall,first,' · 去程命中 '+a.recallTargets.size+' 个不同目标，收箭引爆 '+detonated+' 枚标记');
  sound.play('knot');hitstopRemaining=Math.max(hitstopRemaining,.04);
 }
@@ -744,11 +756,13 @@ function closeRecallTarget(enemy){
  return !enemy.bay && [0,1,3,4].includes(enemy.type) && dist(enemy,p)<=2;
 }
 function hitReturningEnemies(fromX, fromY, arrow=a) {
+ if(m.sortie?.relic)relicSweep({x:fromX,y:fromY},arrow);
  if(arrow.mirrorTrace)appendMirrorPoint(arrow.mirrorTrace,arrow);
  const longLine=has(18);
  const cutReady=has(moduleEffects.returnCut) && !a.returnCutUsed;
  if(longLine && !cutReady && n!==reflectorRoom && !rotationRoom(n) && !es.some(reflectsArrow))return;
  const from={x:fromX,y:fromY},radius = arrow.returnRadius;
+ if(bossRulesVersion>=27 && m.sortie)evolutionSweep(from,arrow);
  const contacts = [];
  for (const enemy of live()) {
   if(longLine && !cutReady && !reflectsArrow(enemy) && !enemy.part && !rotationActor(enemy))continue;
@@ -790,6 +804,7 @@ function hitReturningEnemies(fromX, fromY, arrow=a) {
      if(m.sortie)chargePlate();
      if(m.effectiveRecalls!==undefined)recordTrialReturn(second);
     }
+    if(m.sortie?.relic)relicReturn(enemy,arrow,amount,second);
     if(sweeping && !a.sweepFirst)a.sweepFirst=enemy;
     if(close){
      m.closeReturns=(m.closeReturns??0)+1;
@@ -878,6 +893,7 @@ function interruptCharge(enemy,fromMark,fromReturn=false,arrow=a){
  if(fromMark)recordModuleUse(moduleEffects.markCut);
  if(has(moduleEffects.cutJump))recordModuleUse(moduleEffects.cutJump);
  enemy.charge=false;enemy.immune=t+3;fast=t+1;m.breaks++;
+ if(bossRulesVersion>=27 && m.sortie){practiceRefit('counter');evolutionCut();}
  if(m.tactics){m.tactics.cuts++;if(enemy.boss)m.tactics.bossCuts++;}
  recordCommission('break');
  if(m.breaks===1 && has(moduleEffects.interlude)){
@@ -948,6 +964,7 @@ function markNeighbours(origin,radius){
 }
 function markEnemy(enemy,main=false,duration=has(moduleEffects.longMark)?8:5){
  if(duration===8)recordModuleUse(moduleEffects.longMark);
+ else if(duration===5 && m.sortie?.relic && hasRelic('memory')){duration=8;relicTrigger('memory');}
  const profile=arrowProfile();
  duration+=profile.markExtension??0;
  writeMark(enemy,main,duration);
@@ -975,12 +992,12 @@ function detonateMark(enemy,returning,arrow=a){
    dist(e,enemy)<=2 && (e.type!==regentType || behindRegent(e,enemy))));
   if(other){
    const marks=consumeMark(other);loseEnemyHealth(other,2+marks);arrowImpact(other,'detonate');
-   if(returning)countReturnMarks(1);
+   if(returning)countReturnMarks(1,other);
    recordModuleUse(moduleEffects.pairedMark);
   }
  }
  if(returning){
-  a.knots++;countReturnMarks(1);
+  a.knots++;countReturnMarks(1,enemy);
   if(a.knots===1 && has(moduleEffects.homeTide)){
    const cleared=clearNearbyShots(p,2,3);
    if(cleared.length){
@@ -1006,7 +1023,7 @@ function detonateMark(enemy,returning,arrow=a){
  fx.push({x:enemy.x,y:enemy.y,msg:accent && enemy.hp<before?'标频＋截频 · 引爆 +'+accent:'引爆标记',end:t+.55});
  if(bossRulesVersion>=13)resolveRelay(enemy,transmission);
  else refitBurst('relay',enemy);
- if(links)relayFinale(links);
+ if(links && !(bossRulesVersion>=27 && awakened('relay')))relayFinale(links);
  if(has(4)){
   for(const other of live()){
    if(other===enemy || other.prism || dist(other,enemy)>2 || other.shieldUntil>t || (other.type===regentType && !behindRegent(other,enemy)))continue;
@@ -1063,18 +1080,19 @@ function resetTether(){
 }
 // The first physical outbound contact is held until the other member is struck in this cast.
 // Both shafts share the volley on a; splash, delayed damage and recalls cannot open the link.
-function hitTether(enemy,amount,x,y,kind,arrow){
+function hitTether(enemy,amount,x,y,kind,arrow,primary){
  if(!arrow || arrow.state!=='out' || (kind!=='hit' && kind!=='boost'))return false;
  if(!a.tetherFirst){
   a.tetherFirst=enemy;
   a.tetherStrike={amount,x,y,boost:kind==='boost',secondary:arrow===twinArrow};
+  if(bossRulesVersion>=27 && !primary)a.tetherStrike.incidental=true;
   fx.push({x:enemy.x,y:enemy.y-.35,kind:'tether',msg:'系链 1/2',end:t+.55});
   return false;
  }
  if(a.tetherFirst===enemy)return false;
  const first=a.tetherFirst,strike=a.tetherStrike,firstArrow=strike.secondary?twinArrow:a;
  resetTether();a.tetherOpen=true;
- damage(first,strike.amount,strike.x,strike.y,strike.boost?'boost':'hit',firstArrow);
+ damage(first,strike.amount,strike.x,strike.y,strike.boost?'boost':'hit',firstArrow,0,!strike.incidental);
  if(first.hp<=0 && has(moduleEffects.momentum))firstArrow.momentum=true;
  fx.push({x:(first.x+enemy.x)/2,y:(first.y+enemy.y)/2-.45,kind:'tether',msg:'破链',end:t+.55});
  return true;
@@ -1176,6 +1194,7 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
  if(m.sortie && enemy.boss && enemy.hp>0 && dealt>0)advanceBossStage();
  if(enemy.hp<=0){
   enemy.defeatedAt=t;
+  if(m.sortie?.relic)relicDefeat(enemy);
   breakCoreLink(enemy);
   if(enemy.boss)enemy.finalHeading=Number.isFinite(arrow?.heading)?arrow.heading:Math.atan2(enemy.y-p.y,enemy.x-p.x);
   recordDefeatRun(enemy,archiveEnabled && !sparring?voyageStats:null);
@@ -1206,14 +1225,14 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
   }
  }
 }
-function damage(e,d,x,y,kind='hit',arrow=null,bonus=0){
+function damage(e,d,x,y,kind='hit',arrow=null,bonus=0,primary=true){
  if(reflectsArrow(e) && kind!=='return'){arrowImpact(e,'echo',arrow??a);return;}
  if(e.prism || e.pillar){arrowImpact(e,'echo');return;}
  if(e.type===regentType && kind!=='return' && !behindRegent(e,{x,y})){
   e.shieldFlash=t+.23;arrowImpact({x:e.x,y:e.y+.67,type:regentType},'echo');return;
  }
  if(e.shieldUntil>t){arrowImpact(e,'echo');return}
- if(tetherProtected(e) && !hitTether(e,d,x,y,kind,arrow)){arrowImpact(e,'echo',arrow??a);return}
+ if(tetherProtected(e) && !hitTether(e,d,x,y,kind,arrow,primary)){arrowImpact(e,'echo',arrow??a);return}
  if(e.type===regentType && kind!=='split'){
   const returning=kind==='return',metric=returning?'coreReturns':'coreShots';
   d+=returning?5:2;m[metric]=(m[metric]??0)+1;
@@ -1236,6 +1255,8 @@ function damage(e,d,x,y,kind='hit',arrow=null,bonus=0){
  const joined=merge && other.returnDamaged?.has(e) && !arrow.returnDamaged?.has(e);
  const before=e.hp;
  arrowImpact(e,kind,arrow??a);
+ if(bossRulesVersion>=27 && m.sortie && primary && arrow && ['hit','boost','return'].includes(kind) && rewardHistory.evolutions?.length)
+   d+=evolutionBonus(e,arrow,kind);
  if(m.sortie && rewardHistory.fusion){
    if(rewardHistory.fusion==='boost' && (kind==='boost' || kind==='hit' && arrow?.first))d+=3;
    if(rewardHistory.fusion==='flux' && kind==='return' && arrow?.deliberate)d+=3;
@@ -1279,7 +1300,7 @@ function strikeOutbound(enemy,primary,impactFrom,arrow=a){
  const amount=base*(boost?2:1)+firstBonus+hullBonus+Number(pursuit)-(hop>=5 && !long?1:0)+(long && hop%5===0?2:0)+(third?2:0)+Number(forkBonus);
  const origin=enemy.type===regentType && impactFrom;
  const hpBeforeHit=enemy.hp,wasAlive=hpBeforeHit>0;
- damage(enemy,Math.max(1,amount),origin?origin.x:arrow.fromX??p.x,origin?origin.y:arrow.fromY??p.y,boost?'boost':'hit',arrow,Number(forkBonus));
+ damage(enemy,Math.max(1,amount),origin?origin.x:arrow.fromX??p.x,origin?origin.y:arrow.fromY??p.y,boost?'boost':'hit',arrow,Number(forkBonus),primary);
  if(primary && enemy.hp<hpBeforeHit && m.rhythmUntil)rhythmHit(enemy);
  if(primary && enemy.hp<hpBeforeHit && m.finals?.rhythm)rhythmFinale(enemy);
  if(primary && enemy.hp<hpBeforeHit && arrow.chargedLine)silentFinale(arrow,enemy);
@@ -1287,6 +1308,7 @@ function strikeOutbound(enemy,primary,impactFrom,arrow=a){
  arrow.energy=Math.min(maxEnergy,(arrow.energy??0)+1);
  if(primary){
   arrow.hops=hop;
+  if(bossRulesVersion>=27 && m.sortie && enemy.hp<hpBeforeHit)evolutionOutbound(arrow,enemy,hop,boost);
   chainMilestone(arrow,enemy);
   if(bossRulesVersion>=13){
    if(enemy.hp<hpBeforeHit){
@@ -1294,7 +1316,11 @@ function strikeOutbound(enemy,primary,impactFrom,arrow=a){
     twinCross(enemy,arrow,false);
    }
   }else if(hop===3)refitBurst('fork',enemy);
-  if(hop===5){recordCommission('leap');forkFinale(enemy);}
+  if(hop===5){
+    recordCommission('leap');
+    if(bossRulesVersion>=27)practiceRefit('fork');
+    forkFinale(enemy);
+  }else if(hop%5===0 && bossRulesVersion>=27 && awakened('fork'))forkFinale(enemy);
   if(!training)voyageStats.longest=Math.max(voyageStats.longest,hop);
   if(hop===12)earnAchievement('chain');
   sound.hop(hop,arrow.energy);
@@ -1332,6 +1358,7 @@ function hit(impactFrom=a,arrow=a){
  if(e===arrow.last && a.reboundUsed)recordModuleUse(moduleEffects.rebound);
  if(open && has(3) && !((e.type===regentType || isFinalCore(e)) && e.shieldUntil>t)){
   markEnemy(e,true);
+  if(bossRulesVersion>=27 && boost && evolved('spark') && e.knot>t)m.sortie.spark=true;
   if(first && has(moduleEffects.sideMark) && !(e.shieldUntil>t)){
    const other=nearest(e,live().filter(enemy=>enemy!==e && !enemy.prism && !(enemy.shieldUntil>t) && dist(e,enemy)<=2 &&
     (enemy.type!==regentType || behindRegent(enemy,e))));
@@ -1379,7 +1406,11 @@ function hurt(attacker,attack='接触',sourceType=attacker?.type,salvo=false){
   m.core.salvo.fatal=p.hp<=loss;
  }
  sound.play('hurt');p.hp-=loss;p.hurtAt=t;
- if(m.sortie && m.hurt===1 && rewardHistory.evolutions?.includes('armor'))reinforcePlate();
+ if(m.sortie?.relic){
+  relicHurt();
+  if(salvo && m.core?.salvo && p.hp>0)m.core.salvo.fatal=false;
+ }
+ if(bossRulesVersion===25 && m.sortie && m.hurt===1 && rewardHistory.evolutions?.includes('armor'))reinforcePlate();
  inv=t+(silenceLevel>=9?.7:.85);
  if(p.hp<=0){
    m.fatalType=sourceType===rigPartType?boss?.type:sourceType;
@@ -1749,7 +1780,7 @@ function tick(dt){
    }
   }
  }
- movePilot(dt,4*(1+.12*level(16)));
+ movePilot(dt,4*(1+.12*level(16))*relicSpeed()*(bossRulesVersion>=27 && m.sortie?evolutionSpeed():1));
  if(m.sortie && sector===relaySector)driftRelay(dt);
  if(training?.step===3)p.y=Math.max(5.5,p.y);
  if(roomTerrain.length){driftOnDeck(p,dt);constrainPilot(p);}
@@ -1760,26 +1791,29 @@ const enemyWall=wall && mirrorWallAt(t,wallEnemyMargin);
  const traceStart=bossRulesVersion>=18 && m.trace && {x:e.x,y:e.y};
  if(roomTerrain.length && !e.relayPost)driftOnDeck(e,dt);
  const footX=e.x,footY=e.y;
+ const moveTime=m.sortie?.relic?.sand>t && looseUnit(e)?dt*.4:dt;
  if(enemyWall && e.type<6){
   const start={x:e.x,y:e.y};
-  enemyStep(e,dt);slideAlongWall(start,e.x-start.x,e.y-start.y,enemyWall);
+  enemyStep(e,moveTime);slideAlongWall(start,e.x-start.x,e.y-start.y,enemyWall);
   e.x=start.x;e.y=start.y;
- }else enemyStep(e,dt);
+ }else enemyStep(e,moveTime);
  if(traceStart && (e.x!==traceStart.x || e.y!==traceStart.y))crossTrace(e,traceStart);
  if((e.type===0 || e.type===1 || e.type===4) && (e.x!==footX || e.y!==footY)){
   e.stride=((e.stride??0)+Math.hypot(e.x-footX,e.y-footY)/.92)%1;e.steppedAt=t;
  }
 }
+ if(m.sortie?.relic && p.hp>0)tickRelics();
  if(bossRulesVersion>=24)stepRegionalHazards();
  if(m.sortie && p.hp>0 && !(boss && boss.hp<=0))stepSortie();
  if(boss?.fireLock)updateFireLock(boss);
  let reflectedHits=0;
  shots=shots.filter(b=>{
- if(b.prismTurn && dist(b,b.prismTurn)<=b.speed*dt+.001){
+ const shotTime=m.sortie?.relic?.sand>t && !b.reflected?dt*.4:dt;
+  if(b.prismTurn && dist(b,b.prismTurn)<=b.speed*shotTime+.001){
   b.x=b.prismTurn.x;b.y=b.prismTurn.y;b.angle=b.prismTurn.angle;delete b.prismTurn;
  }
  const speed=deckPlan?.zone===2 && !b.reflected && insideCover(b)?b.speed*.65:b.speed;
- const next={x:b.x+(Math.cos(b.angle)*speed+ventVelocity())*dt,y:b.y+Math.sin(b.angle)*speed*dt};
+ const next={x:b.x+(Math.cos(b.angle)*speed+ventVelocity())*shotTime,y:b.y+Math.sin(b.angle)*speed*shotTime};
  if(wall && wallEntry(b,next,wall)!==null)return false;
  if(m.trace && refitAbsorbs(b,next))return false;
   if(b.reflected && boss?.hp>0 && segmentDistance(boss,b,next)<.48){reflectedHits++;return false;}
@@ -1794,6 +1828,12 @@ const enemyWall=wall && mirrorWallAt(t,wallEnemyMargin);
   if(bossRulesVersion>=8)grazeShot(b,distance);
   return b.x>0&&b.x<16&&b.y>0&&b.y<10;
 });
+ // Wait for the projectile filter to finish so it cannot reinsert cleared bullets.
+ if(bossRulesVersion>=26 && m.sortie && p.hurtAt===t && m.hurt===1 && rewardHistory.evolutions?.includes('armor')){
+  clearNearbyShots(p,3,undefined,true);
+  if(bossRulesVersion>=27){m.sortie.armorUntil=t+1.6;perkCue('armor',p);}
+  else fx.push({x:p.x,y:p.y-.6,msg:'保险回路 · 清弹',end:t+.55});
+ }
  if(reflectedHits)loseEnemyHealth(boss,(bossRulesVersion>=3?.2:2)*reflectedHits,'reflected');
 
 if(arrowsHome()){
@@ -1810,6 +1850,7 @@ if(training){tickTraining();return;}
 if(m.recallWindows)sampleFlightWindows();
 if(m.residue && p.hp>0)tickResidue();
 if(m.finals?.trace?.echo && p.hp>0)tickTraceFinale();
+if(bossRulesVersion>=27 && m.sortie?.echoes?.length && p.hp>0)tickEvolutions();
 let remaining=es.filter(e=>e.hp>0 && !e.relayPost).length;
 if(p.hp<=0 || (boss && boss.hp<=0) || (sparring?.rush && rushFailure()))finish();
 else if(!remaining && bossRulesVersion>=24 && es.some(e=>e.region?.blast!==undefined))return;

@@ -45,13 +45,14 @@ function drawGripMeter(e,held,now){
 function drawEnemy(e,now=t,piece=null,original=false) {
   const pose=enemyPose(e,now),{x,y}=e,flash=e.flashUntil>now,sheet=flash?spriteFlash:actors;
   if(e.type===rigPartType || rotationActor(e)){drawRigActor(e,pose,now,piece);return;}
-  if(e.type>=28){drawRegionalUnit(e,now,flash);return;}
   ctx.save();screenAxes();
   if(piece)positionHullPiece(e,piece);
   const size=enemySize(e),hover=e.type===0 || e.type===5;
   const frame=e.type>=6 && !original?encounterFrame(e):-1;
-  const body=frame<0?null:encounterSheet(frame,flash);
-  if(body && e.type===6)groundShadow(x,y+.92,1.48,.1);
+  const regional=e.type>=guideBee;
+  const body=frame<0?null:encounterSheet(frame,flash,regional && !!e.elite);
+  if(regional)groundShadow(x,y+size*.35,size*.31,.07);
+  else if(body && e.type===6)groundShadow(x,y+.92,1.48,.1);
   else if(body && e.type===7)groundShadow(x,y+.98,1.33,.11);
   else if(body && e.type===8)groundShadow(x,y+1.15,1.47,.12);
   else if(e.pillar)groundShadow(x,y+.48,.44,.05);
@@ -67,6 +68,8 @@ function drawEnemy(e,now=t,piece=null,original=false) {
   if(e.type<6)drawDrive(e,pose,size);
   if(body){
     drawEncounterBody(e,pose,now,frame,body);
+  }else if(regional){
+    drawRegionalFallback(e,now,flash);
   }else if(e.pillar){
     const age=now-(e.rangAt??-Infinity),ring=motionPulse(age,.4);
     for(const side of [-1,1]){
@@ -487,6 +490,7 @@ function paintCombat(effectTime) {
     }else dial(x,y,.85,'#8aeccc');
   }
   drawRefitSignals(effectTime);
+  if(m.sortie?.relic)drawRelicEffects();
   if(rotationActor(boss))drawBossArena(boss);
   const wall=mirrorWallAt(t);
   if(wall)drawMirrorWall(wall);

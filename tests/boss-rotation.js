@@ -6,7 +6,7 @@ function runBossRotationRegressions(){
     const s=Math.floor((room-firstRotationRoom)/2);
     let runSeed=sample??0;
     while(drawBossRoster(runSeed)[s]!==room)runSeed++;
-    newRun(runSeed,undefined,0,true,rules);voyageArrow=arrow;owned=[...modules];voyagePoolVersion=currentPoolVersion;
+    newRun(runSeed,undefined,0,true,rules);voyageArrow=arrow;owned=[...modules];voyagePoolVersion=launchPoolVersion();
     completedRoutes=Array.from({length:s},(_,i)=>chartRoutes(voyageChart(i))[0]);
     sector=s;chart=voyageChart(s);
     route=chartRoutes(chart)[0].slice(0,-1);nodeId=route.at(-1);n=currentNode().room??-1;

@@ -164,9 +164,9 @@ function runRewardActionRegressions(){
   action('lock').click();check(card(25).disabled && !card(5).disabled,'只有传说位能换牌时，避免为无效锁定扣费');
   card(5).click();action('reroll').click();
   equal([pendingReward.options,crystals],[[26,5,15],5],'剩余唯一替补兑现，锁定卡仍在原位');
-  const pinnedPool=[5,12,21,25,26];
+  const pinnedPool=[5,12,4,25,26];
   rewardHistory.banished=sectorCards(sector,voyageTunings,poolArrow()).filter(c=>!pinnedPool.includes(c.id)).map(c=>c.id);
-  rememberModules(rewardHistory.banished);crystals=20;rng=1000;openOffer([25,5,21]);
+  rememberModules(rewardHistory.banished);crystals=20;rng=1000;openOffer([25,5,4]);
   action('lock').click();card(25).click();action('reroll').click();
   equal([pendingReward.options[0],highestQuality(pendingReward.options.slice(1))],[25,'common'],'重抽普通档时只保留原锁定的传说');
   checkpoint();action('unlock').click();action('banish').click();card(5).click();

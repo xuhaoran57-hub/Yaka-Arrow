@@ -89,8 +89,8 @@ function runLongVoyageChecks(){
   check(writeVoyage() && restoreVoyage(readVoyage()),'选牌时续档');
   timed(400,'选牌读档保留计时');
   afterReward();timed(600,'选门算前台时间');
-  where='计时与护盾';
-  newRun(3);frame(prev+100);check(!voyageStats.activeSeconds,'出航前不计时');
+  where='规则 25 原有护盾与计时';
+  newRun(3,undefined,0,true,25);frame(prev+100);check(!voyageStats.activeSeconds,'出航前不计时');
   passDoor(hallDoors[0]);frame(prev+100);
   const duration=voyageStats.activeSeconds;
   instruments.pause.click();frame(prev+200);check(duration>0 && duration===voyageStats.activeSeconds,'仅前台操控计时');
@@ -108,6 +108,80 @@ function runLongVoyageChecks(){
     step(1);
     for(let i=0;i<260 && phase==='play' && es.some(e=>e.region?.blast!==undefined);i++)step(1);
   };
+  where='规则 26 传说护盾';
+  const shieldId=moduleEffects.shield,shield=moduleCatalog[shieldId];
+  check(currentBossRules>=26 && shield.quality==='legendary' && shield.kind==='utility','通用传说护盾');
+  check(!voyagePool().includes(shield) && !eligible(shieldId),'旧航次和旧牌池不混入新模块');
+  for(const arrow of Object.keys(arrowTypes)){
+    const pool=sectorCards(0,[],arrow);
+    check(pool.includes(shield) && canTakeModule(shield,[],arrow) &&
+      !canTakeModule(shield,[shieldId],arrow,true),'各箭型通用且不可叠加 '+arrow);
+    check(drawModules(pool,[],'challenge',()=>0,{screens:1},null,arrow).includes(shieldId),'传说奖励可取得 '+arrow);
+  }
+  const modern=({key,id,zone},modules=[])=>boardTimingTrial(key,id,modules,26,zone);
+  newRun(3);passDoor(hallDoors[0]);
+  check(!plateEnabled() && !m.sortie.plate && !m.sortie.charge,'新开航次无初始盾');
+  rewardHistory.evolutions=['armor'];
+  const fire=offset=>({x:p.x+offset,y:p.y,speed:0,angle:0});
+  shots=[fire(0),fire(2),fire(4)];step(1);
+  check(m.hurt===1 && shots.length===1 && !m.sortie.plate,'首次实际受伤清除三格内敌弹');
+  t+=1;shots=[fire(0),fire(2)];step(1);
+  check(m.hurt===2 && shots.length===1,'保险回路每战只触发一次');
+  modern(elite.get(0),[shieldId]);
+  shots=[fire(0),fire(0)];step(1);
+  check(m.sortie.blocks===1 && m.hurt===1 && !m.sortie.plate,'同帧两发敌弹只挡第一发');
+  const target=es.find(e=>e.hp>0 && !e.ward && !e.relayPost);
+  loseEnemyHealth(target,1,'out');
+  check(m.sortie.charge===1,'有效命中充能一次');
+  t+=.75;a.catchRemaining=perfectCatchWindow;pressCast();
+  check(m.sortie.charge===2,'完美接箭与命中共用充能进度');
+  modern(elite.get(2));
+  check(!m.sortie.plate && !plateEnabled() && !instruments.crystals.textContent.includes('护盾'),'未装备不发盾');
+  hurt(es[0]);
+  check(m.hurt===1 && !m.sortie.plate,'未装备直接受伤，保险回路不补盾');
+  for(let i=0;i<12;i++){t+=.81;chargePlate();}
+  check(!m.sortie.charge && m.sortie.chargeAt===undefined,'未装备不积累充能');
+  const phantom=save();phantom.battle.metrics.sortie.plate=1;
+  check(!validVoyage(phantom),'无模块不得存盾');
+  for(const zone of longRoute){
+    modern(elite.get(zone),[shieldId]);
+    const hp=p.hp;
+    check(m.sortie.plate===1 && plateHits(zone)===10 && !m.sortie.charge,'每区开战一层');
+    hurt(es[0]);
+    check(!m.sortie.plate && !m.hurt && m.sortie.blocks===1 && hp===p.hp && inv<=t &&
+      fieldDeals.flawless.passed() && rewardHistory.activated.includes(shieldId),'仅挡一次，保留无伤，无附加无敌');
+    hurt(es[0]);
+    check(m.hurt===1 && p.hp===hp-1 && !fieldDeals.flawless.passed() && !m.sortie.plate,'同一时刻第二次命中会扣血');
+    for(let i=0;i<9;i++){t+=.73;chargePlate();chargePlate();}
+    check(m.sortie.charge===9 && !m.sortie.plate,'限速且九次不足以回充');
+    if(zone===2){
+      const raw=save();
+      raw.battle.metrics.sortie.charge=10;check(!validVoyage(raw),'拒绝 10 点未结算充能');
+      raw.battle.metrics.sortie.charge=0;raw.battle.metrics.sortie.plate=2;
+      check(!validVoyage(raw),'拒绝两层护盾');
+      for(let i=0;wave===1 && i<4;i++)clear();
+      check(wave===2 && m.sortie.charge===9 && !m.sortie.plate,'内核换波仅保留充能进度');
+    }
+    t+=.73;chargePlate();
+    check(m.sortie.plate===1 && !m.sortie.charge,'第十次回充一层');
+    t+=.73;chargePlate();
+    check(m.sortie.plate===1 && !m.sortie.charge,'满盾不储备充能');
+    if(zone===2)save();
+  }
+  modern(elite.get(1),[shieldId]);hurt(es[0]);
+  for(let i=0;wave===1 && i<4;i++)clear();
+  check(wave===2 && !m.sortie.plate,'船坞第二波不补盾');
+  for(const type of [rebuilder,feeder,beaconType,hiveType,0]){
+    t+=.85;sortieHit({type,hp:0,elite:type===0});
+  }
+  check(!m.sortie.plate && m.sortie.charge===5,'击破设施和精英只计正常充能');
+  modern(bosses.get(relayBossRoom),[shieldId]);
+  hurt({fireLock:{at:1}},'定点反击');
+  check(m.hurt===1 && m.sortie.plate===1 && !m.sortie.blocks,'首领定点反击仍穿盾');
+  t+=1;hurt(es[0]);chargePlate();t+=.75;chargePlate();
+  check(m.sortie.charge===1,'首领战充能保持 0.8 秒间隔');
+  boss.hp=boss.maxHp*.6;advanceBossStage();
+  check(m.sortie.stage===2 && !m.sortie.plate && m.sortie.charge===1,'转阶段不回盾');
   for(const [mission,sample] of missions){
     where=mission;board(sample);
     check(m.sortie.mission===mission && exitSpec(currentNode(),false).status.includes(mission) &&

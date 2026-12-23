@@ -29,8 +29,12 @@ function drawReturnCue(spot,r,cue){
 function returnContactFeedback(arrow,enemy){
   arrow.passes=(arrow.passes??0)+1;
   if(arrow.laidTrace && arrow.passes===2)extendTrace();
+  if(bossRulesVersion>=27 && m.sortie)evolutionPierce(arrow,enemy);
   precisionBreak(enemy,arrow);
-  if(arrow.deliberate && arrow.passes===2){traceFinale(enemy);precisionReturn();}
+  if(arrow.deliberate && arrow.passes===2){
+    if(bossRulesVersion>=27 && !a.traced){a.traced=true;practiceRefit('trace');}
+    traceFinale(enemy);precisionReturn();
+  }
   if(enemy.hp<=0)arrow.finishes=(arrow.finishes??0)+1;
   const multi=enemy.hp<=0 && arrow.finishes>=2;
   if(arrow.passes>=2)sound.pierce(arrow.passes,multi);

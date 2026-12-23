@@ -31,7 +31,10 @@ const refitTechniques={
     core:'留痕长度 5 → 7 格'}
 };
 function refitPath(id){
-  return bossRulesVersion>=18 && refitTechniques[id] || refitPaths[id];
+  const base=bossRulesVersion>=18 && refitTechniques[id] || refitPaths[id];
+  if(bossRulesVersion<27)return base;
+  const task=awakeningTasks[id];
+  return {...base,awake:task.effect+'，冷却 '+task.cooldown+' 秒',guide:taskText(id)};
 }
 function validRefitProgress(data,stats,id,point){
   const active=data.bossRulesVersion>=13 && !!id;
@@ -80,6 +83,7 @@ function activeRefit(id){
 }
 function supportsGrowth(id,card){
   const path=refitPaths[id];
+  if(bossRulesVersion>=28 && ((id==='counter' && [14,15].includes(card.id)) || (id==='relay' && card.id===14)))return true;
   return !!path && card.kind!=='root' && (card.roots.some(root=>path.bands.includes(root)) || path.extra.includes(card.id));
 }
 function growthCards(id,build=owned){
@@ -92,10 +96,13 @@ function growthRank(count,rules=bossRulesVersion){
   return count>=awakeningCost(rules)?3:Math.min(2,count);
 }
 function refitRank(id,build=owned){
-  return id?growthRank(growthCards(id,build).length):0;
+  if(!id)return 0;
+  const rank=growthRank(growthCards(id,build).length);
+  return rank===3 && bossRulesVersion>=27 && !canAwaken()?2:rank;
 }
 function growthLabel(id,build=owned){
   const goal=awakeningCost(),count=Math.min(goal,growthCards(id,build).length);
+  if(bossRulesVersion>=27 && count===goal && !canAwaken())return '觉醒准备 4/4';
   return ['基础','适配','强化','觉醒'][growthRank(count)]+' '+count+'/'+goal;
 }
 function growthTip(card){
@@ -103,28 +110,29 @@ function growthTip(card){
   if(!id || bossRulesVersion<13 || has(card.id) || !supportsGrowth(id,card))return '';
   const count=growthCards(id).length,goal=awakeningCost();
   if(count>=goal)return '';
-  const next=count+1,step=next===goal?'觉醒':next===3?'距觉醒还差 1 件':next===2?'强化':'适配';
+  const next=count+1,step=next===goal?(bossRulesVersion>=27 && !canAwaken()?'觉醒准备':'觉醒'):next===3?(bossRulesVersion>=27?'距准备还差 1 件':'距觉醒还差 1 件'):next===2?'强化':'适配';
   return refits[id][0]+' '+count+' → '+next+'/'+goal+' · '+step;
 }
 // A native disclosure keeps the explanation separate from the purchase target.
 function refitGuide(ids,title){
   const guide=document.createElement('details'),summary=document.createElement('summary');
   guide.className='refit-guide';
-  summary.append(reportNode('b','',title),reportNode('span','','2 件强化 · '+awakeningCost()+' 件觉醒 · 详情'));
+  summary.append(reportNode('b','',title),reportNode('span','',bossRulesVersion>=27?'2 件强化 · 4 件后在中继站觉醒 · 详情':'2 件强化 · '+awakeningCost()+' 件觉醒 · 详情'));
   guide.append(summary,reportNode('p','','同一模块只算一件，基础频段不计。选定后本航次不可更换。'));
   for(const id of ids){
     const path=refitPath(id),row=document.createElement('section');
     row.style.setProperty('--refit-color',refitArt[id][0]);
     row.append(reportNode('b','',refits[id][0]+' · '+growthLabel(id)),reportNode('p','',path.detail),
       reportNode('p','','强化 · '+path.core),reportNode('p','','觉醒 · '+path.awake),
-      reportNode('p','','终极 · '+finaleCards[id][0]+' · '+path.guide));
+      reportNode('p','',bossRulesVersion>=27?'觉醒条件 · '+path.guide:'终极 · '+finaleCards[id][0]+' · '+path.guide));
+    if(bossRulesVersion>=27)row.append(reportNode('p','',finaleHint(id)));
     guide.append(row);
   }
   return guide;
 }
 function guideRefitOffer(options,pool){
   const id=rewardHistory.refit;
-  if(!id || sector!==1 || bossRulesVersion<13 || (rewardHistory.refitDrafts??0)>=2 || refitRank(id)===3)return;
+  if(!id || sector!==1 || bossRulesVersion<13 || (rewardHistory.refitDrafts??0)>=2 || growthCards(id).length>=awakeningCost())return;
   const fits=card=>supportsGrowth(id,card) && !has(card.id);
   const done=()=>{rewardHistory.refitDrafts=2;};
   if(options.some(key=>fits(moduleCatalog[key])))return done();
@@ -312,7 +320,9 @@ function counterWave(enemy,cut){
       if(m.impact)creditRefit();
     }
     for(const shot of cleared)arrowImpact(shot,'echo');
-    if(chained)counterFinale(enemy);
+    if(bossRulesVersion>=27 && awakened('counter')){
+      if(m.breaks%2===0)counterFinale(enemy);
+    }else if(chained)counterFinale(enemy);
   }
   for(const target of flowTargets(enemy,radius).slice(0,2))dealRefitDamage(target,1);
   arrowImpact(enemy,'bell');
@@ -326,7 +336,7 @@ function rhythmBeat(perfectTriple){
     delete m.advancedUses;
     if(!perfectTriple)sound.play('chord3');
     if(perfectTriple && finaleReady('rhythm')){
-      inv=Math.max(inv,t+.8);
+      if(!m.finals?.rhythm)inv=Math.max(inv,t+.8);
       openFinale('rhythm',p).charges=refitRank('rhythm')===3?4:3;
     }
   }else if(!inCatchWindow())sound.play(m.beats===2?'chord2':'chord');
@@ -345,9 +355,14 @@ function twinThread(){
   arrowImpact(target,'echo');
 }
 function twinCross(enemy,arrow,returning){
-  if(!activeRefit('twins') || !twinArrow || enemy.hp<=0 || m.crossed)return;
+  if(!activeRefit('twins') || !twinArrow || enemy.hp<=0 || (bossRulesVersion>=27?a.crossed:m.crossed))return;
   const other=arrow===a?twinArrow:a;
   if(!(returning?other.hit:other.visited)?.has(enemy))return;
+  if(bossRulesVersion>=27){
+    a.crossed=true;practiceRefit('twins');
+    if(awakened('twins'))twinFinale();
+  }
+  if(m.crossed)return;
   m.crossed=true;flowProc('twins',enemy);
   dealRefitDamage(enemy,3,returning?'return':'hit',arrow);
   refitPulse(enemy,2.5,2);arrowImpact(enemy,'echo');

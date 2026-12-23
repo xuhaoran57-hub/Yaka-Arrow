@@ -13,6 +13,9 @@
   a{color:#96e2ce;text-decoration:none;font-size:13px}
   button{font:inherit;color:#d2cbe6;background:#26203f;border:1px solid #61567f;border-bottom-width:3px;padding:7px 14px;cursor:pointer}
   button[aria-pressed=true]{background:#ffdb8c;color:#221834;border-color:#cb8d52;font-weight:bold}
+  .groups{margin-top:14px;justify-content:start;gap:18px;border-bottom:1px solid #51486a}
+  .groups button{background:transparent;border:none;border-bottom:3px solid transparent;color:#b7abd1;padding:8px 3px}
+  .groups button[aria-pressed=true]{color:#a0f5dd;border-color:#80e7c8}
   button:hover,button:focus-visible{outline:2px solid #99ffe5;outline-offset:1px}
   #cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-block:14px}
   figure{margin:0;position:relative;background:radial-gradient(ellipse at center,#433557,#251f3e 80%);border:1px solid #51486a;box-shadow:inset 0 0 0 3px #1e1932}
@@ -41,8 +44,12 @@
       <button data-mode="hit">受击</button>
     </nav>
   </header>
+  <nav class="groups" aria-label="图集">
+    <button data-set="regional">区域与中继站 · 20</button>
+    <button data-set="classic">原有敌人与装置 · 16</button>
+  </nav>
   <p id="loading" role="status">正在载入图集…</p>
-  <section id="cards" aria-label="十六组新旧对照"></section>
+  <section id="cards" aria-label="敌人新旧对照"></section>
   <footer>两侧使用相同的战斗时间和缩放比例。<a href="boss-gallery.html">八位轮换首领 →</a></footer>
 </main>
 <canvas id="battlefield" width="216" height="144" hidden></canvas>
@@ -54,42 +61,73 @@
 <script src="../boss-interactions.js"></script>
 <script src="../boss-sprites.js"></script>
 <script src="../encounters.js"></script>
+<script src="../room-templates.js"></script>
+<script src="../region-roster.js"></script>
+<script>const relaySector=4;</script>
+<script src="../long-voyage.js"></script>
+<script src="../region-combat.js"></script>
 <script src="../enemy-sprites.js"></script>
+<script src="../region-art.js"></script>
 <script>
   // Pose fixtures only. Do not initialise menus, player storage, audio or combat.
   const ctx=playCanvas.getContext('2d'),preferences={effects:2},twinArrow=null;
   const arrowHeldBy=e=>a.last===e?a:null,reflectsArrow=e=>!e.shieldDown;
   const dist=(u,v)=>Math.hypot(u.x-v.x,u.y-v.y);
-  let a,t,mode=quietEnemyMotion.matches?'idle':'loop',timer;
-  const samples=[
+  const animateSignals=()=>preferences.effects && !quietEnemyMotion.matches;
+  const params=new URLSearchParams(location.search);
+  const pose=params.get('pose');
+  let a,t,mode=['idle','wind','fire','hit'].includes(pose)?pose:quietEnemyMotion.matches?'idle':'loop',timer;
+  const classic=[
     [12,'分裂蜂巢','蜂房分离'],[13,'断链信标','悬浮晶核'],[14,'抓箭者','扣箭与回弹'],[15,'干扰器','双列振子'],
     [16,'系链双子','挂链与解锁'],[17,'反射盾卫','反射与破盾'],[18,'镜像机','聚焦与回放'],[9,'中继器','能量流动'],
     [9,'充能柱','触发回响',{pillar:1}],[9,'驻箭棱镜','镜面折光',{prism:true}],
     [9,'中继桩','引导灯',{prism:true,relayPost:true}],
     [7,'蜂群装配台','装配'],[6,'裂刃守卫','横扫'],[10,'蜂群母舰','装配'],[11,'镜面执政官','回声齐射'],[8,'静默核心','扫射']
   ];
-  const cards=samples.map(([type,name,action,flags])=>{
-    const frame=encounterFrame({type,...flags}),wide=frame>=12;
+  const cues=['振翅引航','振翅与引爆','维修','磁轨','过载','相位转移','供盾','回声炮','共振','突进','执行','折射',
+    '送电','折跃','轨道','牵引','电弧','重构','电弧','轨道'];
+  const regional=cues.map((action,i)=>{
+    const type=guideBee+i;
+    return [type,regionalUnit(type)[0],action,{region:{},...(type===dispatcher?{boss:true,phase:3}:{})}];
+  });
+  let cards=[];
+  function makeCard([type,name,action,flags]){
+    const modern=type>=guideBee,wide=!modern && encounterFrame({type,...flags})>=12;
     const card=document.createElement('figure'),pair=document.createElement('div');
     if(wide)card.className='wide';
     pair.className='pair';
     const canvases=['原版','新版'].map(version=>{
       const side=document.createElement('div'),label=document.createElement('small');
-      const canvas=wide?bossSurface(216,144):type===7?bossSurface(168,128):bossSurface(84,64);
+      const canvas=wide?bossSurface(216,144):type===7?bossSurface(168,128):
+        type===dispatcher?bossSurface(144,112):type===sentinel?bossSurface(108,84):bossSurface(84,66);
       label.textContent=version;side.append(label,canvas);pair.append(side);
       return canvas.getContext('2d');
     });
     const caption=document.createElement('figcaption'),note=document.createElement('small');
     note.textContent=action;caption.append(name,note);card.append(pair,caption);
     document.querySelector('#cards').append(card);
-    return {type,action,flags,attacks:wide || type===7,canvases};
-  });
+    return {type,action,flags,attacks:wide || type===7 || !!regionalCastTimes[action],canvases};
+  }
+  function chooseSet(set){
+    for(const button of document.querySelectorAll('[data-set]'))button.setAttribute('aria-pressed',String(button.dataset.set===set));
+    document.getElementById('cards').replaceChildren();
+    cards=(set==='classic'?classic:regional).map(makeCard);
+    select(mode);
+  }
   function render(){
     const u=mode==='loop'?(performance.now()/1000)%3.5:({idle:.15,wind:1.92,fire:2.06,hit:2.5})[mode];
     t=4+u;
     for(const {type,flags,action,attacks,canvases} of cards){
       const e={type,x:3,y:2,spawn:0,hp:10,maxHp:10,phase:1,angle:Math.PI/2,...flags};
       a={};
+      if(type>=guideBee){
+        e.region={};
+        if(u>=.65 && u<2){
+          if(attacks)e.region.cast=action;
+          if(type===phaseUnit || type===warper)e.region.shift={at:6};
+          if(type===absorber)e.region.hits=6;
+        }
+      }
       if(u>=.65 && u<2){
         if(attacks)Object.assign(e,{action,charge:true,until:6});
         if(type===catcherType)a=u<1.25?{state:'out',goal:e,x:3,y:2.9}:{last:e,heldUntil:6.75};
@@ -103,7 +141,7 @@
         e.firedAt=6;
         if(type===tetherType)a.tetherOpen=true;
         if(type===reflectorType)e.shieldDown=true;
-        if(type===hiveType){e.hp=0;e.defeatedAt=6;}
+        if(type===hiveType || type===blastBee){e.hp=0;e.defeatedAt=6;}
       }
       if(mode==='hit' && !e.prism && !e.pillar)e.flashUntil=t+.025;
       canvases.forEach((g,i)=>{
@@ -116,12 +154,14 @@
   }
   function select(next){
     clearInterval(timer);mode=next;
-    for(const button of document.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+    for(const button of document.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
     render();if(mode==='loop')timer=setInterval(()=>{if(!document.hidden)render();},1000/16);
   }
-  Promise.all([actors,deviceArt,guardianArt].map(art=>art.decode())).then(()=>{
-    for(const button of document.querySelectorAll('button'))button.onclick=()=>select(button.dataset.mode);
-    select(mode);document.getElementById('loading').hidden=true;
+  Promise.all([actors,deviceArt,guardianArt,regionalArt,relayArt].map(art=>art.decode())).then(()=>{
+    for(const button of document.querySelectorAll('[data-mode]'))button.onclick=()=>select(button.dataset.mode);
+    for(const button of document.querySelectorAll('[data-set]'))button.onclick=()=>chooseSet(button.dataset.set);
+    chooseSet(params.get('set')==='classic'?'classic':'regional');
+    document.getElementById('loading').hidden=true;
   }).catch(error=>{document.getElementById('loading').textContent='预览失败 · '+error.message;});
 </script>
 </html>

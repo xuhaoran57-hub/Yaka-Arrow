@@ -133,6 +133,11 @@
   background:#171729; image-rendering:pixelated; border-radius:3px;
 }
 .station-service canvas.refit-demo { width:116px; height:32px; margin-right:8px; vertical-align:middle; }
+.evolution-pick .refit-demo {
+  display:inline-block; width:clamp(68px,16cqw,116px); height:auto; vertical-align:middle;
+  background:#171729; image-rendering:pixelated; border-radius:4px; margin-right:8px;
+}
+.evolution-pick small { color:#82efd6; font-weight:700; margin-right:8px; }
 .module-card .growth-stat { font-weight:bold; color:#ffe08d; }
 .refit-pick small { margin-top:auto; font-size:.92em; }
 .refit-prize .refit-pick:is(:hover,:focus-visible) { background:#392f52; border-color:var(--refit-color); }

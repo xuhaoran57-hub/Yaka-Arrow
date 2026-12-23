@@ -1,8 +1,8 @@
 // The journal export and optional same-origin upload share the same local records.
 // Independent records let two tabs save different runs or training attempts without overwriting each other.
 const samplePrefix=progressPrefix+'sample.1.';
-const trialBuild='2026-12-22.3';
-const trialSchema='2026-12-22.3';
+const trialBuild='2026-12-23.3';
+const trialSchema='2026-12-23.3';
 const trialDetailBuild='2026-12-21.3';
 const trialBonusBuild='2026-12-16.5';
 const trialImpactBuild='2026-12-15.3';
@@ -262,9 +262,9 @@ function storeTrialRun(won,leaving=false){
     offers,offersPartial:trialDraft.partial,uses,refit:refits[rewardHistory.refit]?.[0],
     ...(bossRulesVersion>=22?{activity}:{}),
     ...(bossRulesVersion>=25?{activeSeconds:Math.round(voyageStats.activeSeconds??0),
-      evolutions:(rewardHistory.evolutions??[]).map(id=>evolutions[id][0]),fusion:fusionNames[rewardHistory.fusion]??null}:{}),
+      evolutions:(rewardHistory.evolutions??[]).map(id=>evolutionInfo(id)[0]),fusion:fusionNames[rewardHistory.fusion]??null}:{}),
     ...(bossRulesVersion>=9?{guided:!!voyageStats.guided}:{}),
-    ...(typeof won==='boolean'?{finalBuild:names(owned),bands:leadingBands(owned),completed:won && sector===finaleSector && currentNode()?.type==='boss'}:{}),
+    ...(typeof won==='boolean'?{finalBuild:names(owned),...(rewardHistory.relics?{relics:relicProgress(rewardHistory.relics)}:{}),bands:leadingBands(owned),completed:won && sector===finaleSector && currentNode()?.type==='boss'}:{}),
     launchedAt:trialDraft.launchedAt,doors,doorsPartial:trialDraft.doorsPartial,
     won:won??null,recalls,choices:{legendBeforeBoss,dualAvailable:available,dualPicked:picked,threatOffered:optional,threatTaken:taken}});
   if(typeof won==='boolean')autoSaveTrialJson(voyageId);

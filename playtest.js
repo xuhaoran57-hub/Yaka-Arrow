@@ -2,7 +2,7 @@
 let trialDraft=null;
 const trialSources=['舱室奖励','商店','隐藏商人','失真回波'];
 const trialNote=document.getElementById('trial-note');
-const trialPurchaseKinds=['模块融合','购买模块','传说专柜','修理包','重新进货','精炼','拆卸','神秘商人预付','预购航标','截获航标','乘客日志','兑换残响','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'];
+const trialPurchaseKinds=['购买遗物','模块融合','购买模块','传说专柜','修理包','重新进货','精炼','拆卸','神秘商人预付','预购航标','截获航标','乘客日志','兑换残响','改装·连跳分裂','改装·标记连爆','改装·回程留痕','改装·打断反击','改装·双生交汇','改装·连贯接箭','锁定','重抽','放逐'];
 const purchaseSources=['商店','隐藏商人','整备','事件','舱室奖励'];
 
 function validFreeRefit(offer){
@@ -52,7 +52,7 @@ function validTrialDoor(row){
     (row.forecast===undefined || ['merge','same','spent','module','gift'].includes(row.forecast)) &&
     (row.detail===undefined || (row.forecast && ['route','band','threat'].includes(row.detail))) &&
     (row.wait===undefined || (Number.isFinite(row.wait) && row.wait>=0 && row.options.length>1)) &&
-    (row.battle?.sortie===undefined || bossRulesVersion>=25 && validSortieReport(row.battle.sortie,row.battle.hurt) &&
+    (row.battle?.sortie===undefined || bossRulesVersion>=25 && validSortieReport(row.battle.sortie,row.battle.hurt,bossRulesVersion,row.battle.seconds) &&
       (!row.battle.sortie.pressure || (row.chosen==='warp'?nextSector(row.sector):row.sector)===2)) &&
     (row.battle?.tactics===undefined || validTactics(row.battle.tactics)) &&
     (row.shopAffordable===undefined || typeof row.shopAffordable==='boolean') &&
@@ -102,7 +102,7 @@ function loadTrialDraft(saved,partial=false){
   const cardList=ids=>Array.isArray(ids) && ids.length<=4 && ids.every(id=>playableModuleIds.has(id));
   const validOffer=row=>row && trialSources.includes(row.source) && Number.isInteger(row.sector) && voyageOrder(bossRulesVersion).includes(row.sector) &&
     Number.isInteger(row.layer) && row.layer>0 && typeof row.closed==='boolean' &&
-    cardList(row.offered) && (row.offered.length<=3 || (['商店','隐藏商人'].includes(row.source) && moduleCatalog[row.offered[3]].quality==='legendary')) &&
+    cardList(row.offered) && (row.offered.length<=3 || (bossRulesVersion>=28 && row.source==='舱室奖励') || (['商店','隐藏商人'].includes(row.source) && moduleCatalog[row.offered[3]].quality==='legendary')) &&
     cardList(row.available) && row.available.every(id=>row.offered.includes(id)) &&
     cardList(row.picked) && row.picked.every(id=>row.available.includes(id)) &&
     (row.edit===undefined || (row.closed && ['reroll','banish'].includes(row.edit) && !row.picked.length &&
@@ -229,9 +229,18 @@ function recordTrialBattle(won,reward){
   if(!row)return;
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
   if(m.sortie)row.battle.sortie={mission:m.sortie.mission,waves:wave,blocks:m.sortie.blocks,bonus:m.sortie.bonus};
+  if(bossRulesVersion>=27 && m.sortie){
+    const id=rewardHistory.refit;
+    row.battle.sortie.mastery={
+      fits:id?growthCards(id).length:0,steps:rewardHistory.awakeningSteps??0,
+      source:rewardHistory.awakenedBy??null,triggers:m.finals?.[id]?.triggers??0,
+      ...(m.sortie.awakeAt!==undefined?{at:Number(m.sortie.awakeAt.toFixed(2))}:{}),
+      skills:Object.fromEntries(Object.entries(m.sortie.procs??{}).map(([k,v])=>[evolutionInfo(k)[0],v]))
+    };
+  }
   if(m.sortie?.pressure)Object.assign(row.battle.sortie,{
     pressure:m.sortie.pressure.map(stats=>({...stats})),
-    evolutions:(rewardHistory.evolutions??[]).map(id=>evolutions[id][0]),
+    evolutions:(rewardHistory.evolutions??[]).map(id=>evolutionInfo(id)[0]),
     fusion:fusionNames[rewardHistory.fusion]??null
   });
   if(m.core)row.battle.core={...m.core};

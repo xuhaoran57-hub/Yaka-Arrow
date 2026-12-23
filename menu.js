@@ -78,7 +78,7 @@ function showJournal(){
   journalSelect.onchange=()=>{
     const entry=entries.find(e=>e.id===journalSelect.value),host=$('#journal-map');
     $('#journal-details').open=false;$('#journal-details').hidden=!entry;
-    $('#journal-build').textContent=entry?'构筑 · '+(entry.owned.map(id=>moduleCatalog[id].name).join(' / ')||'无模块'):'';
+    $('#journal-build').textContent=entry?'构筑 · '+(entry.owned.map(id=>moduleCatalog[id].name).join(' / ')||'无模块')+(entry.relics?.length?'　遗物 · '+entry.relics.map(k=>relicCatalog[k][0]).join(' / '):''):'';
     $('#journal-records').textContent=entry?readableReport(entry.logs)||'未留下战斗记录。':'';
     const trial=$('#journal-trial');trial.hidden=!entry?.trialText;trial.open=false;
     $('#journal-trial-text').textContent=entry?.trialText?trialSummary(entry.trialText,entry.trialNote):'';
@@ -122,6 +122,7 @@ function showSlot(action,slot,runSeed,...launch){
     const d=slot.data;
     const rows=[['保存位置',placeName(d)],['航次进度',voyageProgress(d)+' · 体力 '+d.pilot.hp+'/'+capacity(d.owned,d.voyageMirror??[])+' · 晶币 '+d.crystals],
       ['箭型',equippedArrowName(d.voyageArrow??'标准',d.voyageForm??0)],['调音模块',d.owned.length?d.owned.length+' 件':'无'],['保存时间',new Date(d.savedAt).toLocaleString('zh-CN',{hour12:false})]];
+    if(d.rewardHistory?.relics)rows.push(['被动遗物',d.rewardHistory.relics.slots.map(id=>relicCatalog[id][0]).join(' / ')||'无']);
     if(d.silenceLevel)rows.push(['静默等级',d.silenceLevel]);
     for(const [label,value] of rows){
       const dt=document.createElement('dt'),dd=document.createElement('dd');

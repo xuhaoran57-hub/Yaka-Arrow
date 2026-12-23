@@ -80,6 +80,7 @@ const advancedRefits={
 function refitEffect(id){
   if(bossRulesVersion>=13){
     const path=refitPath(id);
+    if(bossRulesVersion>=27)return path.base+' '+path.detail+' 两件强化 · '+path.core+'。'+taskText(id)+'觉醒 · '+path.awake+'。'+finaleHint(id);
     return path.base+' '+path.detail+' 适配两件 · '+path.core+'。'+(awakeningCost()===4?'四':'三')+'件觉醒 · '+path.awake+'。'+finaleHint(id);
   }
   const extra=bossRulesVersion>=9 && deepRefits[id]?'每舱一次。'+deepRefits[id]:
@@ -241,7 +242,7 @@ function refitActions(shop){
   const choice=rewardHistory.refit;
   if(bossRulesVersion>=13 && !choice)recordRefitShelf();
   const early=bossRulesVersion>=12 && sector===0;
-  const label=choice?'已改装 · '+refits[choice][0]:'航程改装　'+(early?'提前安装，替代首领后的免费改装':'本航次限选一项')+'（'+refitCost+' 晶币）';
+  const label=choice?'已改装 · '+refits[choice][0]:'航程改装　'+(early?'提前安装，替代首领后的免费改装':'本航次限选一项');
   return [label,()=>{
     if(pendingReward!==shop || rewardHistory.refit)return;
     if(bossRulesVersion>=13)recordRefitShelf(true);
@@ -250,8 +251,9 @@ function refitActions(shop){
       [name+(bossRulesVersion>=9?' · '+refitStyle(key):'')+'　'+(bossRulesVersion>=13?growthLabel(key)+' · '+refitPath(key).base:refitEffect(key)),()=>{
         if(pendingReward!==shop || crystals<refitCost || rewardHistory.refit || !supportsRefit(key,voyageArrow,owned))return;
         rewardHistory.refit=key;spendCrystals(refitCost,'改装·'+name);
-        noteUnlock('航程改装 · '+refitStyle(key));sound.play('link');showReward();writeVoyage();
-        if(bossRulesVersion>=9)announceRefit(key);
+        if(bossRulesVersion>=27)checkAwakening();
+        noteUnlock('航程改装 · '+refitStyle(key));sound.play('link');refreshStation('已改装「'+name+'」',refitCost);
+        if(bossRulesVersion>=9 && !rewardHistory.awakenedBy)announceRefit(key);
       },{disabled:crystals<refitCost,tip:refitEffect(key)}]);
     actions.push(['取消',showReward]);
     panel((early?'击破外环首领后可免费选一次。现在购买将放弃免费机会。':'')+'仅本航次可用，选定后不可更换。每舱重置。花费 '+refitCost+' 晶币，'+
@@ -263,7 +265,7 @@ function refitActions(shop){
       previewRefits(group,ids);
     }
     instruments.panel.querySelector('button:enabled')?.focus({preventScroll:true});
-  },{badge:'refit',disabled:!!choice}];
+  },{badge:'refit',cost:choice?0:refitCost,disabled:!!choice}];
 }
 function saleAt(node,zone=sector){
   return bossRulesVersion>=7 && node.type==='shop' && node.layer>2 &&
@@ -323,14 +325,14 @@ function reserveAction(shop){
     !possible?'留货　后续没有流动商店':!items.length?'留货　没有可留商品':'跨店留货　免费保留一个普通货架名额';
   return [label,()=>{
     if(pendingReward!==shop)return;
-    if(held!==undefined){cancelReservation();showReward();writeVoyage();return;}
+    if(held!==undefined){cancelReservation();refreshStation('已取消留货');return;}
     if(!possible)return;
     const actions=items.map(item=>[moduleCatalog[item.id].name+'　'+moduleDescription(moduleCatalog[item.id]),()=>{
       if(pendingReward!==shop || !shop.stock.includes(item) || item.sold || !eligible(item.id) || !anotherShop())return;
       rewardHistory.reserved=item.id;
       const row=trialArrival();
       if(row)row.reserved=true;
-      showReward();writeVoyage();
+      refreshStation('已留货「'+moduleCatalog[item.id].name+'」');
     },{glyph:item.id}]);
     actions.push(['取消',showReward]);
     panel('下一家流动商店留货一件，占一个货架位，按到店价出售。路线可能绕开商店。买入、放逐或不再可装配时自动取消。',actions);

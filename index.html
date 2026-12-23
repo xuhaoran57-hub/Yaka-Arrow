@@ -109,7 +109,7 @@
       <div class="journal-heading"><h2 id="journal-title">航海日志</h2><button type="button" class="menu-back" id="journal-back">返回主菜单</button></div>
       <section id="journal-archive" aria-label="跨航次记录" hidden>
         <details><summary id="story-count">航站拾遗</summary><p>轨道站失去了通讯。击破星区首领、换一支箭再出航，或听一位乘客讲完往事，都可能找回一段记录。</p><div id="archive-stories"></div></details>
-        <details><summary>遭遇图鉴</summary><label>类别 <select id="codex-kind"><option value="enemy">敌人与装置</option><option value="module">调音模块</option><option value="arrow">出航箭型</option><option value="phase">首领阶段</option></select></label> <small id="codex-count" aria-live="polite"></small><div id="archive-codex"></div></details>
+        <details><summary>遭遇图鉴</summary><label>类别 <select id="codex-kind"><option value="enemy">敌人与装置</option><option value="module">调音模块</option><option value="relic">被动遗物</option><option value="arrow">出航箭型</option><option value="phase">首领阶段</option></select></label> <small id="codex-count" aria-live="polite"></small><div id="archive-codex"></div></details>
         <details><summary id="achievement-count">成就</summary><button type="button" class="menu-back" id="claim-all" hidden>全部领取</button><p id="archive-status" role="status"></p><div id="archive-achievements"></div></details>
       </section>
       <label for="journal-select">最近结算的航次</label>
@@ -233,6 +233,7 @@
         <small id="crystals" class="crystal-chip" aria-live="polite"></small>
         <small id="frequency" class="crystal-chip" hidden></small>
         <small id="threat-chip" class="crystal-chip" hidden></small>
+        <div id="relic-strip" aria-label="被动遗物" hidden></div>
         <button id="facility-toggle" type="button" aria-expanded="false" aria-controls="tuning-open smith-open mirror-open wardrobe-open" hidden>整备设施</button>
         <button id="tuning-open" type="button" hidden>调音台</button>
         <button id="smith-open" type="button" hidden>箭匠</button>
@@ -310,6 +311,10 @@
 <script src="voyage-map.js"></script>
 <script src="region-roster.js"></script>
 <script src="long-voyage.js"></script>
+<script src="mastery.js"></script>
+<script src="relics.js"></script>
+<script src="relic-combat.js"></script>
+<script src="relic-ui.js"></script>
 <script src="region-combat.js"></script>
 <script src="region-art.js"></script>
 <script src="reward-actions.js"></script>
