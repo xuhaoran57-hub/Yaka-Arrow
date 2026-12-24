@@ -184,6 +184,9 @@ function runLongVoyageChecks(){
   check(m.sortie.stage===2 && !m.sortie.plate && m.sortie.charge===1,'转阶段不回盾');
   for(const [mission,sample] of missions){
     where=mission;board(sample);
+    const goal=$('#battle-goal'),progress=$('#goal-progress'),action=$('#goal-action');
+    check(!goal.hidden && goal.dataset.highlight==='true' && navigationHint.textContent.startsWith('胜利条件') &&
+      action.textContent && progress.textContent,'开战时突出胜利条件');
     check(m.sortie.mission===mission && exitSpec(currentNode(),false).status.includes(mission) &&
       encounterHint().includes(missionTips[mission]),'门牌和实战任务一致');
     const count=sortieWaves(n,encounter.formation,currentNode());
@@ -192,19 +195,31 @@ function runLongVoyageChecks(){
     const bad=save();bad.battle.metrics.sortie.targets.push(999);
     check(!validVoyage(bad),'拒绝无效目标');
     const s=m.sortie;
+    const hints=preferences.hints;preferences.hints=false;draw();
+    check(!goal.hidden && progress.textContent,'关掉提示仍显示任务进度');
+    preferences.hints=hints;
     if(['突破战','拆解战','追猎战'].includes(mission)){
       check(s.targets.length===(mission==='拆解战'?2:1),'有效目标数');
+      check(progress.textContent===(mission==='拆解战'?'0/2':'100%'),'末波显示任务目标');
       const type=({突破战:4,追猎战:3,拆解战:feeder})[mission];
       for(const i of s.targets){
         check(es[i].type===type,'目标种类');
+        if(mission!=='拆解战'){
+          es[i].hp=es[i].maxHp/2;draw();
+          check(progress.textContent==='50%','进度跟随金环目标体力');
+        }
         loseEnemyHealth(es[i],10000,'return');
+        if(mission==='拆解战' && i===s.targets[0]){
+          draw();check(progress.textContent==='1/2' && !sortieObjectiveDone(),'拆除第一座塔不结算');
+        }
       }
       check(es.some(e=>e.hp>0) && sortieObjectiveDone(),'无需清理杂兵');
       step(1);
     }else{
       if(mission==='悬赏战'){
+        check(action.textContent.includes('清场') && action.textContent.includes('悬赏 8 秒'),'悬赏倒计时属于可选奖励');
         loseEnemyHealth(es[s.targets[0]],10000,'return');
-        check(s.bonus===2 && !sortieObjectiveDone(),'悬赏需要清场');
+        draw();check(s.bonus===2 && !sortieObjectiveDone() && action.textContent.includes('清场 · 悬赏已得'),'悬赏需要清场');
       }
       if(s.deadline && mission!=='悬赏战'){
         check(!sortieObjectiveDone(),'开始时未超时');
@@ -213,7 +228,48 @@ function runLongVoyageChecks(){
       for(let i=0;i<4 && phase==='play';i++)clear();
     }
     check(phase==='end' && health>0,'目标或提前清场结算');
+    const result=voyageStats.battleResults.at(-1);
+    const targeted=['突破战','拆解战','追猎战'].includes(mission);
+    const expected=targeted?missionResults[mission]:mission==='防守战'?'防守提前完成':'敌军全灭';
+    check(result.mission===mission && result.reason===expected &&
+      result.remaining===remainingEnemies() && (targeted?result.remaining>0:result.remaining===0),'过关原因及实际存活数');
+    const label=outcomeText(result);
+    check(readableReport(logs).includes(label) && (pendingReward.note??pendingReward.text).includes(label),'逐舱战报和奖励一致');
+    const invalid=copy(voyageStats);invalid.battleResults[0].remaining=-1;
+    check(!validVoyageStats(invalid),'拒绝负数存活记录');
+    delete invalid.battleResults;
+    check(validVoyageStats(invalid),'接受无逐舱结果的旧战报');
+    check(writeVoyage() && restoreVoyage(readVoyage()) && instruments.panel.textContent.includes(label) &&
+      $('#battle-goal').hidden && voyageStats.battleResults.length===1,'待领奖存档保留结果，隐藏实时目标');
+    if(mission==='生存战' || mission==='防守战'){
+      board(sample);
+      for(let i=0;i<12 && wave<count;i++)clear();
+      t=m.sortie.deadline-.4;draw();
+      check(progress.textContent==='剩 1 秒' && goal.dataset.highlight==='false','末波倒计时常驻');
+      t=m.sortie.deadline;step(1);
+      const timed=voyageStats.battleResults.at(-1);
+      check(timed.reason===missionResults[mission] && timed.remaining>0 && timed.remaining===remainingEnemies(),
+        '倒计时结束允许留敌并显示实际原因');
+    }
   }
+  board(missions.get('悬赏战'));
+  for(let i=0;i<12 && !m.sortie.deadline;i++)clear();
+  t=m.sortie.deadline+.01;step(1);draw();
+  check(phase==='play' && !sortieObjectiveDone() && $('#goal-action').textContent==='清场 · 悬赏结束',
+    '错过奖励时限不等于过关');
+  board([...bosses.values()][0]);draw();
+  check($('#goal-action').textContent==='击破首领' && $('#goal-progress').textContent==='100%','首领目标和体力');
+  spawn(1,5,4,0,true);boss.hp=0;step(1);
+  const victory=voyageStats.battleResults.at(-1);
+  check(victory.reason==='首领击破' && victory.remaining>0 &&
+    (pendingReward.note??pendingReward.text).includes('剩余敌人 '+victory.remaining),'首领战结算说明存活援军');
+  board(missions.get('歼灭战'));
+  const enemies=remainingEnemies();
+  for(const prop of ['part','prism','pillar','relayPost'])es.push({hp:1,[prop]:true});
+  check(remainingEnemies()===enemies,'场景装置和首领部件不算剩余敌人');
+  p.hp=0;finish();finish();
+  check(voyageStats.battleResults.length===1 && voyageStats.battleResults[0].reason==='战败' &&
+    voyageStats.battleResults[0].remaining===enemies,'战败只结算一次并保留剩余敌人数');
   for(const [zone,sample] of elite){
     where=planFor(zone).name+'精英';board(sample);
     const leader=es[m.sortie.leader];check(leader?.elite,'精英身份');

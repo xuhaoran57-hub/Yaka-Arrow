@@ -15,7 +15,7 @@ function finaleReady(id){
   const last=m.finals?.[id];
   return !last || (bossRulesVersion>=27 && awakened(id) && t>=last.at+awakeningTasks[id].cooldown);
 }
-function openFinale(id,at){
+function openFinale(id,at,origin=at){
   const row=(m.finals??={})[id]??={damage:0};
   if(bossRulesVersion>=27 && id!=='silent'){
     row.at=t;row.triggers=(row.triggers??0)+1;
@@ -25,7 +25,8 @@ function openFinale(id,at){
   const simultaneous=bossRulesVersion>=13 && fx.find(f=>f.refit===id && f.end===t+.64);
   if(simultaneous)simultaneous.msg=message;
   else fx.push({x:at.x,y:Math.max(1,at.y-1.15),msg:message,end:t+.85});
-  sound.play('link');
+  if(bossRulesVersion>=27 && id!=='silent' && awakened(id))presentFinale(id,origin);
+  else sound.play('link');
   return row;
 }
 function finaleTargets(center,radius){
@@ -38,6 +39,7 @@ function finaleStrike(row,from,target,amount){
   const hp=target.hp;
   loseEnemyHealth(target,bossRulesVersion>=27 && row.at!==undefined && awakened(rewardHistory.refit)?1.5:amount);
   if(target.hp>=hp)return;
+  if(bossRulesVersion>=27)presentFinaleHit(row,target);
   row.damage=roundDamage(row.damage+hp-Math.max(0,target.hp));
   if(m.impact && row.damage>0){
     const id=Object.keys(m.finals).find(key=>m.finals[key]===row);
@@ -46,7 +48,7 @@ function finaleStrike(row,from,target,amount){
   if(from!==target)recordArrowRay(from.x,from.y,target,'splitRay');
   arrowImpact(target,'echo');
 }
-function twinFinale(){
+function twinFinale(crossing=p){
   if(!twinArrow || !finaleReady('twins'))return;
   const crossed=bossRulesVersion>=27 && awakened('twins');
   const targets=finaleTargets(p,20).filter(e=>crossed?segmentDistance(e,a,twinArrow)<=1.5:
@@ -54,7 +56,7 @@ function twinFinale(){
     .slice(0,crossed?4:refitRank('twins')===3?5:3);
   if(!targets.length)return;
   if(!m.refitUsed)flowProc('twins',p);
-  const row=openFinale('twins',p);
+  const row=openFinale('twins',p,crossing);
   for(const target of targets)finaleStrike(row,dist(target,a)<dist(target,twinArrow)?a:twinArrow,target,2);
 }
 function forkFinale(source){
@@ -77,6 +79,7 @@ function tickTraceFinale(){
   arrowImpact(echo,'detonate');
   const power=bossRulesVersion>=13 && refitRank('trace')===3?3:2;
   if(echo.to){
+    presentEcho(echo);
     recordArrowRay(echo.x,echo.y,echo.to,'starRay');
     const targets=finaleTargets(echo,20).filter(e=>segmentDistance(e,echo,echo.to)<.85);
     for(const target of targets.slice(0,3))finaleStrike(row,echo,target,power);
@@ -87,7 +90,10 @@ function rhythmFinale(enemy){
   if(!row?.charges || enemy.hp<=0 || enemy.boss || enemy.part || enemy.ward || enemy.shieldUntil>t)return;
   const before=row.damage;
   finaleStrike(row,enemy,enemy,2);
-  if(row.damage>before)row.charges--;
+  if(row.damage>before){
+    row.charges--;
+    if(bossRulesVersion>=27 && awakened('rhythm'))presentSpentCharge(enemy,row.charges);
+  }
 }
 function counterFinale(source){
   if(!finaleReady('counter'))return;

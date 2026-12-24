@@ -143,6 +143,22 @@ function announceRefit(id,upgrade=false,pairs=[]){
   const name=refitStyle(id)+(modern?' · '+growthLabel(id):'');
   const path=modern && refitPath(id);
   const detail=ready?taskText(id):modern?(rank===3?path.awake:rank===2?path.core:path.base):refits[id][0]+' · 每舱重置';
+  if(bossRulesVersion>=27 && upgrade && rank===3 && motionLevel()){
+    if(phase==='play' && m.sortie?.awakeAt===t){
+      // Combat uses a small canvas banner below the bullet layer.
+      box.classList.add('awakening-status');
+    }else{
+      const crest=reportNode('div','awakening-crest');
+      const offsets=[[-88,-22],[88,-22],[-88,22],[88,22]];
+      for(const [i,key] of growthCards(id).slice(0,4).entries()){
+        const tile=moduleIcon(moduleCatalog[key]);
+        tile.style.setProperty('--dx',offsets[i][0]+'px');tile.style.setProperty('--dy',offsets[i][1]+'px');
+        crest.append(tile);
+      }
+      const center=icon.cloneNode();center.getContext('2d').drawImage(icon,0,0);
+      crest.append(center);box.append(crest);
+    }
+  }
   box.append(icon,reportNode('small','',title),reportNode('b','',name),reportNode('span','',detail));
   if(pairs.length)box.append(reportNode('span','','联动 · '+pairs.map(pairName).join('、')));
   instruments.panel.parentNode.append(box);

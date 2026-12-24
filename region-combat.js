@@ -46,11 +46,14 @@ function regionalCast(e,action,at=p){
   if(m.core)m.core.casts++;
   if(e.listenUntil>t && canInterrupt(e)){
     delete e.listenUntil;interruptCharge(e,false);
-  }else sound.play('warn');
+  }else if(e.boss)sound.effect('charge');
+  else sound.play('warn');
 }
+const blastBeeRadius=2.35;
 function areaBurst(e,radius,damage,hostile){
+  cueImpact(e,hostile?'blast':'counter',{radius});
   fx.push({x:e.x,y:e.y,msg:hostile?'爆裂':'过载反击',end:t+.45,regionBlast:radius});
-  if(hostile && dist(e,p)<=radius)hurt(e,'爆裂');
+  if(hostile && dist(e,p)<=radius)hurtAt(e,'爆裂',e,radius);
   for(const other of live())if(regionalAlly(e,other) && dist(e,other)<=radius){
     loseEnemyHealth(other,damage,'burst');arrowImpact(other,'echo');
   }
@@ -83,7 +86,7 @@ function shiftWarning(e){
 function regionalDamage(e){
   const r=e.region;
   if(e.hp<=0){
-    if(e.type===blastBee)r.blast=t+1;
+    if(e.type===blastBee){r.blast=t+1;sound.effect('armed');}
     if(e.type===energyPrism)for(const shot of shots)delete shot.prismTurn;
     if(e.elite==='分裂')adds(e,2);
     if(r?.cast)stopRegionalCast(e);
@@ -117,7 +120,7 @@ function regionalLaunch(){
 }
 function stepRegionalHazards(){
   for(const e of es)if(e.region?.blast<=t){
-    delete e.region.blast;areaBurst(e,2.35,5,true);
+    delete e.region.blast;areaBurst(e,blastBeeRadius,5,true);
   }
 }
 function fireRegional(e){
@@ -146,7 +149,8 @@ function fireRegional(e){
       if(partner?.hp>0 && segmentDistance(p,e,partner)<.62)hurt(e,'共振');
       break;
     case '执行':
-      if(dist(p,r.aim)<=1.45)hurt(e,'执行');
+      cueImpact(r.aim,'slam',{radius:1.45});
+      if(dist(p,r.aim)<=1.45)hurtAt(e,'执行',r.aim,1.45);
       fx.push({...r.aim,msg:'执行',regionBlast:1.45,end:t+.32});
       break;
     case '突进':e.dash=t+.5;break;

@@ -114,6 +114,11 @@
       </section>
       <label for="journal-select">最近结算的航次</label>
       <select id="journal-select"></select>
+      <div id="journal-download" hidden>
+        <select id="journal-file" aria-label="导出范围与文件格式"></select>
+        <button id="journal-save" type="button" class="menu-back">导出航海日志</button>
+        <p id="journal-file-status" class="slot-status" role="status"></p>
+      </div>
       <p id="journal-summary"></p>
       <div id="journal-feedback" hidden>
         <label for="door-reason">你上一次选门的依据是什么？（选填）</label>
@@ -214,6 +219,7 @@
       <div class="chamber-id"><h2 id="room" class="pixel-label"></h2><span id="room-number" class="pixel-label"></span></div>
     </section>
     <section class="metal encounter" id="encounter" aria-label="当前交战">
+      <div id="battle-goal" hidden><span id="goal-action"></span><b id="goal-progress"></b></div>
       <span id="target-name" class="pixel-label"></span>
       <div id="target-meter" role="meter" aria-label="当前目标"><i></i></div>
       <small id="wave-reserve" title="场上剩两架敌机时增援入场" hidden></small>
@@ -226,6 +232,7 @@
     <button class="metal" id="pause" type="button" aria-label="暂停" title="暂停"><span aria-hidden="true"></span></button>
   </header>
   <section class="arena" aria-label="战场">
+    <button id="interlude-skip" type="button" hidden>跳过演出 ›</button>
     <canvas id="battlefield" width="576" height="360" tabindex="-1" aria-label="使用 WASD 或方向键移动，按住空格发箭，松开召回"></canvas>
     <button type="button" id="swap-arrow" aria-label="与悬停箭换位" title="与悬停箭换位（E）" hidden><span>换位</span></button>
     <div class="arena-readouts">
@@ -286,6 +293,8 @@
 <script src="playtest-metrics.js"></script>
 <script src="comparison.js"></script>
 <script src="music.js"></script>
+<script src="art/arcade/combat-sfx.js"></script>
+<script src="combat-sound.js"></script>
 <script src="sound.js"></script>
 <script src="mirror-wall.js"></script>
 <script src="illustrated.js"></script>
@@ -295,6 +304,11 @@
 <script src="arrow-flight.js"></script>
 <script src="flight-feedback.js"></script>
 <script src="combat-art.js"></script>
+<script src="combat-fx.js"></script>
+<script src="boss-fx.js"></script>
+<script src="interludes.js"></script>
+<script src="victory.js"></script>
+<script src="awakening-fx.js"></script>
 <script src="hud.js"></script>
 <script src="reward-preview.js"></script>
 <script src="doors.js"></script>

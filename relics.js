@@ -35,6 +35,7 @@ function hasRelic(id){return !!relicKit()?.slots.includes(id);}
 function relicPulse(id){
   const kit=relicKit();
   kit.uses[id]=(kit.uses[id]??0)+1;
+  sound.effect('relic',{id});
 }
 function relicSurvey(){return has(21)||hasRelic('compass');}
 function relicDiscount(amount,stop=pendingReward){
@@ -83,6 +84,7 @@ function equipRelic(id,replace){
     if(replace==='repair')kit.repair=0;
   }else kit.slots.push(id);
   kit.found++;
+  if(relicCatalog[id][1]==='传说')showLootNotice('传说遗物 · '+relicCatalog[id][0],'#ffda82',id);
   logs.push(planFor(sector).name+' · 遗物 '+relicCatalog[id][0]+(replace?' 替换 '+relicCatalog[replace][0]:''));
   sound.play('link');
   return true;
@@ -121,7 +123,7 @@ function relicReward(stop,bossPrize){
     showReward();writeVoyage();
   };
   const count=relicKit().slots.length;
-  const title=bossPrize?bossTitle(n)+'已击破':stop.note;
+  const title=bossPrize?bossVictoryText():stop.note;
   panel(title+'　遗物 '+count+'/'+relicLimit+' · '+(count===relicLimit?'选一件替换现有遗物':'任选一件，自动生效'),[
     ...options.map(id=>relicAction(stop,id,done)),
     [bossPrize?'取 3 晶币，保留现有遗物':'放弃遗物，领取 1 晶币',()=>{

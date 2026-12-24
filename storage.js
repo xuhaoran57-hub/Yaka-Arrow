@@ -195,6 +195,8 @@ function validVoyage(data) {
     typeof history.prepClaimed!=='boolean' || !list(history.activated,cards.filter(c=>c.quality==='legendary').length,id=>playableModuleIds.has(id) && inPoolVersion(id,version) && moduleCatalog[id].quality==='legendary') ||
     new Set(history.activated).size!==history.activated.length))return false;
   if(!validEvolutions(data) || !validAwakening(data))return false;
+  if(data.voyageStats?.evolutionStats!==undefined && (!(data.bossRulesVersion>=29) ||
+    !validEvolutionStats(data.voyageStats.evolutionStats,(history?.evolutions??[]).map(id=>evolvedSkills[id][0]))))return false;
   if(history?.version!==undefined && history.version!==1)return false;
   if(history?.contract!==undefined && (!(data.bossRulesVersion>=8) || !(data.bossRulesVersion>=9?
     Object.hasOwn(fieldDeals,history.contract):['lab','trader'].includes(history.contract))))return false;
@@ -836,6 +838,7 @@ function restoreVoyage(slot) {
     catchStreak=b.catchStreak??0;resonanceUntil=b.resonanceUntil??0;hitstopRemaining=b.hitstopRemaining??0;
     a=unpackArrow(b.arrow,es);twinArrow=b.twinArrow?unpackArrow(b.twinArrow,es):null;m=b.metrics;fx=b.fx;boss=es.find(e=>e.type===8||e.boss)??null;
     arrowWake.push(...b.wake);if(b.twinWake)twinWake.push(...b.twinWake);arrowBursts.push(...b.bursts);endEffectTime=b.endEffectTime;
+    openingPresented=!!boss;
     prepareRoomDeck(n);updateRoomHud();activateScene();resizeArcadeSurface();
     frameRemainder=b.remainder;
     navigationHint.textContent=m.lessonUntil>t && preferences.hints?sweepLesson:encounterHint();

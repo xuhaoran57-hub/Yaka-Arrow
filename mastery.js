@@ -33,7 +33,7 @@ function checkAwakening(){
   rewardHistory.awakenedBy=sector===relaySector?'prep':'late';
   recordTrialGrowth();
   announceRefit(id,true);
-  sound.play('award');
+  sound.effect('forgeAwake');
 }
 function practiceRefit(id){
   if(bossRulesVersion<27 || sector!==relaySector || !m.sortie || !activeRefit(id) ||
@@ -50,7 +50,7 @@ function practiceRefit(id){
   recordTrialGrowth();
   logs.push('中继站 L'+currentNode().layer+' · '+refitStyle(id)+'觉醒 · '+task.task);
   $('#records').textContent=logs.join('\n');
-  announceRefit(id,true);sound.play('award');
+  announceRefit(id,true);awakeningFlash(id);
 }
 function awakened(id){
   return bossRulesVersion>=27 && activeRefit(id) && refitRank(id)===3;
@@ -68,21 +68,12 @@ function validAwakening(data){
     by==='late' && data.sector!==relaySector;
 }
 function drawAwakening(){
-  const id=rewardHistory.refit;
-  if(!id || !m.sortie || !awakened(id))return;
-  const ink=refitArt[id][0],age=t-m.sortie.awakeAt;
-  if(age>=0 && age<.82 && animateSignals()){
-    ctx.save();ctx.globalAlpha=1-age/.82;
-    for(let i=0;i<6;i++){
-      const u=i*Math.PI/3+age*2,dx=Math.cos(u),dy=Math.sin(u);
-      line(p.x+dx*.6,p.y+dy*.6,p.x+dx*(.85+age*2),p.y+dy*(.85+age*2),ink,.065);
-    }
-    ctx.restore();
+  const state=awakeningStatus();
+  if(state?.tier===3){
+    drawAwakeCore(state);
+    drawFinaleEffects(state);
   }
-  for(const f of [a,twinArrow])if(f && f.state!=='hand'){
-    dial(f.x,f.y,.24,ink);
-    mirrorGem(f.x,f.y,.085,'#fff4bb');
-  }
+  return state;
 }
 
 // Each pick equips a different action. The same eligibility check guards retunes,
@@ -148,9 +139,50 @@ function stagedOptions(){
 }
 const evolved=id=>bossRulesVersion>=27 && m.sortie && rewardHistory.evolutions?.includes(id);
 function perkCue(id,at){
+  cueBurst('minor',at,.38,{ink:'#cba4ff'});
   const stats=m.sortie.procs??={};
   stats[id]=(stats[id]??0)+1;
   fx.push({...regionalPoint(at),msg:evolvedSkills[id][0],end:t+.55});
+}
+// Count activations when the effect fires, and only book HP actually lost when it lands.
+function recordEvolutionDamage(id,lost){
+  if(bossRulesVersion<29 || !(lost>0))return;
+  const damage=m.sortie.skillDamage??={};
+  damage[id]=roundDamage((damage[id]??0)+lost);
+}
+function splitEvolutionDamage(parts,lost){
+  if(!(lost>0))return;
+  // Stacked bonuses share the incremental loss. Round cumulative shares so no cent is counted twice.
+  const total=parts.reduce((sum,[,points])=>sum+points,0);
+  let weight=0,credited=0;
+  for(const [id,points] of parts){
+    weight+=points;
+    const share=roundDamage(lost*weight/total);
+    recordEvolutionDamage(id,roundDamage(share-credited));
+    credited=share;
+  }
+}
+function battleEvolutionStats(){
+  return Object.fromEntries((rewardHistory.evolutions??[]).map(id=>[evolvedSkills[id][0],{
+    triggers:m.sortie.procs?.[id]??0,damage:m.sortie.skillDamage?.[id]??0
+  }]));
+}
+function evolutionTotal(name){
+  const totals=voyageStats.evolutionStats??={};
+  return totals[name]??={triggers:0,damage:0};
+}
+function collectEvolutionStats(){
+  const battle=battleEvolutionStats();
+  for(const [name,row] of Object.entries(battle)){
+    const total=evolutionTotal(name);
+    total.triggers+=row.triggers;
+    total.damage=roundDamage(total.damage+row.damage);
+  }
+  return battle;
+}
+function evolutionStatsText(stats){
+  return '进化贡献 · '+Object.entries(stats).map(([name,row])=>
+    name+' '+row.triggers+' 次'+(supportEvolutionNames.includes(name)?'':'（伤害 '+row.damage+'）')).join(' / ');
 }
 function perkPulse(at,radius,count){
   const cleared=clearNearbyShots(at,radius,count,true);
@@ -201,19 +233,19 @@ function releaseCore(){
   const e=boss??es[s.leader];
   if(!(e?.breach>t) || e.hp<=0 || e.ward || e.shieldUntil>t)return;
   const before=e.hp;
-  loseEnemyHealth(e,6,'core');
+  recordEvolutionDamage('core',loseEnemyHealth(e,6,'core'));
   if(e.hp>=before)return;
   delete s.coreUntil;
   (a.paidSkills??=[]).push('core');
   recordArrowRay(a.x,a.y,e,'starRay');perkCue('core',e);
 }
-function evolutionBonus(e,arrow,kind){
+function evolutionBonus(e,arrow,kind,parts){
   const strong=e.boss || e.elite;
   let total=0;
   const add=(id,n)=>{
     if(!evolved(id) || a.paidSkills?.includes(id))return;
     if(id==='core')delete m.sortie.coreUntil;
-    (a.paidSkills??=[]).push(id);total+=n;perkCue(id,e);
+    (a.paidSkills??=[]).push(id);total+=n;parts?.push([id,n]);perkCue(id,e);
   };
   if(kind==='return'){
     if(!arrow.deliberate)return 0;
@@ -265,7 +297,7 @@ function evolutionSweep(from,arrow){
   a.sealCut=true;
   const hits=pair.map(e=>2+consumeMark(e,true));
   for(const [i,e] of pair.entries()){
-    loseEnemyHealth(e,hits[i]);arrowImpact(e,'detonate');
+    recordEvolutionDamage('focus',loseEnemyHealth(e,hits[i]));arrowImpact(e,'detonate');
   }
   countReturnMarks(2,pair[0]);perkCue('focus',arrow);
 }
@@ -286,7 +318,7 @@ function tickEvolutions(){
     const {from,to}=s.echoes.shift();
     recordArrowRay(from.x,from.y,to,'starRay');
     const hits=live().filter(e=>refitTarget(e) && segmentDistance(e,from,to)<.85);
-    for(const e of hits.slice(0,4)){loseEnemyHealth(e,2);arrowImpact(e,'echo');}
+    for(const e of hits.slice(0,4)){recordEvolutionDamage('sweep',loseEnemyHealth(e,2));arrowImpact(e,'echo');}
   }
 }
 function evolutionSpeed(){
@@ -321,6 +353,9 @@ function validSkillState(data){
   }
   if(s.procs!==undefined && (!s.procs || typeof s.procs!=='object' || Array.isArray(s.procs) ||
      !Object.entries(s.procs).every(([k,v])=>hasSkill(k) && Number.isSafeInteger(v) && v>0 && v<=1e6)))return false;
+  if(s.skillDamage!==undefined && (data.bossRulesVersion<29 || !s.skillDamage || typeof s.skillDamage!=='object' ||
+    Array.isArray(s.skillDamage) || !Object.entries(s.skillDamage).every(([id,value])=>hasSkill(id) && s.procs?.[id]>0 &&
+      value>0 && validEvolutionDamage(evolvedSkills[id][0],value))))return false;
   if(s.echoes!==undefined && (!hasSkill('sweep') || !Array.isArray(s.echoes) || s.echoes.length>32 ||
     !s.echoes.every(e=>point(e?.from) && point(e.to) && time(e.at,.35) && e.at>=data.time)))return false;
   for(const f of [b.arrow,b.twinArrow].filter(Boolean)){

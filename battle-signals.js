@@ -161,9 +161,9 @@ function showBattleGuide(){
   if(m.tactics && sector>=2 && has(3) && has(6))card('标频＋截频','已触发 '+m.tactics.seals+' 次',sealCutTip);
   if(encounter.threat || encounter.type==='challenge'){
     card(battleObjective(),'',encounter.threat?threatAdvice(encounter.threat):
-      encounter.rule==='无伤'?'无伤清场才能获得挑战奖励。':fightLimit()+' 秒内清场才能获得挑战奖励。');
+      encounter.rule==='无伤'?'无伤过关才能获得挑战奖励。':fightLimit()+' 秒内过关才能获得挑战奖励。');
   }
-  if(n===sentinelRoom)card('终局守卫','胜利获得 15 残响，回复 1 体力','清理守卫、执行者和棱镜，随后前往最终首领。');
+  if(n===sentinelRoom)card('终局守卫','胜利获得 15 残响，最多回复 '+sentinelRecovery()+' 体力','清理守卫、执行者和棱镜，随后前往最终首领。');
   else if(encounter.type==='elite')card(m.core?.extra?'超载精英舱':'精英舱',m.core?.extra?'清场额外获得 '+overloadEchoes+' 残响':'',
     stationMarket()?'蓄力攻击间隔缩短 15%。精英被击破后仍要清理护卫。':'清理精英和护卫。');
   for(const [type,group] of [...ordinary].sort(([a],[b])=>b-a)){

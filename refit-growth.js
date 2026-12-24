@@ -360,7 +360,7 @@ function twinCross(enemy,arrow,returning){
   if(!(returning?other.hit:other.visited)?.has(enemy))return;
   if(bossRulesVersion>=27){
     a.crossed=true;practiceRefit('twins');
-    if(awakened('twins'))twinFinale();
+    if(awakened('twins'))twinFinale(enemy);
   }
   if(m.crossed)return;
   m.crossed=true;flowProc('twins',enemy);

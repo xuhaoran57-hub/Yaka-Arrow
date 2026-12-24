@@ -42,16 +42,17 @@ function dressRelayChart(map,key){
 
 // The authored opening and reserves still teach each room. The remaining waves
 // use a separate stream, so killing targets in a different order never rerolls loot.
+const missionSeconds={悬赏战:8,防守战:15,生存战:18};
 const missionTips={
-  歼灭战:'清掉本波敌人，下一队从另一侧进场。',
-  突破战:'末波直接击破金环堡垒即可撤离，回程穿甲。',
+  歼灭战:'消灭所有波次的敌人。',
+  突破战:'末波击破金环堡垒即可撤离，回程穿甲。',
   追猎战:'末波击破金环标记的移动目标即可撤离。',
   拆解战:'末波拆掉两座青色供能塔即可撤离。',
-  悬赏战:'末波先击破金环目标再清场，限时内额外获得 2 晶币。',
-  防守战:'末波拦住向下方闸门推进的敌机，漏防会受击。全灭可提前结束。',
-  生存战:'末波坚持到倒计时结束，或提前清场。',
-  精英战:'七成体力时呼叫护卫，三成半时加快锁定。避开红圈后回切破绽。',
-  首领战:'击破青色电容解除蓄力，趁破绽回切首领。'
+  悬赏战:'消灭全部敌人。末波 '+missionSeconds.悬赏战+' 秒内击破金环目标，额外获得 2 晶币。',
+  防守战:'末波守住闸门 '+missionSeconds.防守战+' 秒，清场可提前结束。漏防会受击。',
+  生存战:'末波坚持 '+missionSeconds.生存战+' 秒即可撤离，清场可提前结束。',
+  精英战:'消灭全部敌人，包括精英和护卫。避开红圈后回切破绽。',
+  首领战:'击破首领即可过关，无需清理援军。'
 };
 function sortieMission(key,area,node){
   if(node.type==='boss')return '首领战';
@@ -102,8 +103,10 @@ function sortieGroup(key,area,node,room,formation,round){
   return {opening,support:[[1,2,3.2],[0,14,2.7],[3,side?12:4,4.5]]};
 }
 function missionTip(mission,area){
-  if(mission==='首领战' && area===0)return '半血变招。离开红圈后，趁破绽回切。';
-  return missionTips[mission];
+  const tip=missionTips[mission];
+  if(mission==='首领战' && area===0)return tip+'半血变招。离开红圈后，趁破绽回切。';
+  if(mission==='首领战' && area===relaySector)return tip+'击破青色电容解除蓄力。';
+  return tip;
 }
 // Rule 25 voyages retain their automatic shields and original recharge rules.
 function plateEnabled(){
@@ -118,6 +121,7 @@ function reinforcePlate(){
   const s=m.sortie;
   if(!s || s.plate || !plateEnabled() || (bossRulesVersion>=26 && s.charge<shieldCharges))return;
   s.plate=1;s.charge=0;
+  cueBurst('shield',p,.52);
   // Wave entry tops up before its row exists. Count only in-wave recovery here.
   const row=s.pressure?.[wave-1];
   if(row)row.restored++;
@@ -127,12 +131,12 @@ function blockSortieHit(){
   const s=m.sortie;
   if(!s?.plate || !plateEnabled())return false;
   s.plate--;s.blocks++;s.charge=0;
+  cueBurst('block',p,.4,{},1);
   if(s.pressure)s.pressure[wave-1].blocks++;
   if(bossRulesVersion===25){
     inv=t+1.05;
     fx.push({x:p.x,y:p.y-.6,msg:'护盾抵挡',end:t+.6});
   }else playLegend(moduleEffects.shield,p);
-  sound.play('armor');
   return true;
 }
 const plateHits=(area,rules=bossRulesVersion)=>rules>=26?shieldCharges:area===1 || area===relaySector?2:3;
@@ -186,13 +190,13 @@ function deploySortie(arrivals){
     e.hp=e.maxHp=Math.round(e.maxHp*scale);
     s.targets.push(es.indexOf(e));
   };
+  if(missionSeconds[s.mission])s.deadline=t+missionSeconds[s.mission];
   switch(s.mission){
     case '突破战':mark(arrivals[3],3);break;
     case '追猎战':mark(arrivals[3],3.5);break;
     case '拆解战':mark(arrivals[2],1.4);mark(arrivals[3],1.4);break;
-    case '悬赏战':mark(arrivals[0],1.3);s.deadline=t+8;break;
-    case '防守战':s.deadline=t+15;s.targets=arrivals.map(e=>es.indexOf(e));break;
-    case '生存战':s.deadline=t+18;break;
+    case '悬赏战':mark(arrivals[0],1.3);break;
+    case '防守战':s.targets=arrivals.map(e=>es.indexOf(e));break;
   }
 }
 function sortieObjectiveDone(){
@@ -200,6 +204,27 @@ function sortieObjectiveDone(){
   if(!s || boss || p.hp<=0)return false;
   if(s.mission==='防守战' || s.mission==='生存战')return t>=s.deadline;
   return s.mission!=='悬赏战' && s.targets.length>0 && s.targets.every(i=>es[i].hp<=0);
+}
+function activeMission(){
+  return m.sortie?.mission??(boss?'首领战':encounter?.type==='elite'?'精英战':'歼灭战');
+}
+function remainingEnemies(){
+  // Match the kill ledger. Undeployed reinforcements, scenery and boss parts are not survivors.
+  return es.reduce((count,e)=>count+Number(e.hp>0 && countsAsEnemy(e)),0);
+}
+function battleOutcome(won){
+  const mission=activeMission(),remaining=remainingEnemies();
+  let reason;
+  if(!won)reason='战败';
+  else if(boss && boss.hp<=0)reason='首领击破';
+  else if(sortieObjectiveDone())reason=missionResults[mission];
+  // A defender can also leave through the gate, so an empty lane need not be a wipe.
+  else if(mission==='防守战' && !remaining)reason='防守提前完成';
+  else reason=remaining?'战斗结束':'敌军全灭';
+  return {mission,reason,remaining};
+}
+function outcomeText(row){
+  return row.reason+' · 剩余敌人 '+row.remaining;
 }
 function sortieHit(e){
   const s=m.sortie;
@@ -225,14 +250,15 @@ function guardGate(e,dt){
 }
 // Timed area attacks always lock where the pilot was. The last phase
 // accelerates the cycle, while the vulnerable interval remains playable.
+const sortieBlastRadius=1.32;
 function sortieWarning(e,s,final){
   if(s.warning && t>=s.warning.at){
     const w=s.warning;delete s.warning;
-    const missed=dist(w,p)>1.32;
-    if(!missed)hurt(e,'锁定轰击');
+    const missed=dist(w,p)>sortieBlastRadius;
+    cueImpact(w,'slam',{radius:sortieBlastRadius});
+    if(!missed)hurtAt(e,'锁定轰击',w,sortieBlastRadius);
     const counter=missed && bossRulesVersion>=27 && evolved('core');
     if(counter)s.coreUntil=t+1;
-    fx.push({x:w.x,y:w.y,regionBlast:1.45,msg:'',end:t+.28});
     const hot=e.boss && t>=200;
     e.breach=Math.max(e.breach??0,t+(hot?3:2));
     bossCue(e,counter?'星核 · 命中后松手':hot?'过热 · 趁机追击':'破绽 · 回切');
@@ -281,7 +307,11 @@ function startBossStage(stage){
   s.stage=stage;s.started=t;s.next=t+4;
   delete s.warning;
   if(bossRulesVersion===25)reinforcePlate();
-  if(stage>1)bossCue(boss,'第 '+stage+' 阶段');
+  if(stage>1){
+    // Some voyage thresholds do not coincide with the hull's own phase change.
+    cueBossPhase();
+    if(bossRulesVersion<5)bossCue(boss,'第 '+stage+' 阶段');
+  }
   if(sector===0)return;
   // Every phase gets its own destructible power circuit. Old equipment
   // powers down on the transition, even if a burst skipped an entire phase.
@@ -441,6 +471,7 @@ function offerEvolution(choice){
     return [name+'　'+effect,()=>{
       if(pendingReward!==choice || choice.tuned || !evolutionOptions().includes(id))return;
       (rewardHistory.evolutions??=[]).push(id);
+      if(bossRulesVersion>=29)evolutionTotal(name);
       choice.tuned=true;
       logs.push(planFor(sector).name+' · 进化 · '+name+'　'+effect);
       document.getElementById('records').innerText=logs.join('\n');
@@ -449,7 +480,7 @@ function offerEvolution(choice){
     }];
   });
   const title=modern?evolutionStages[evolutionStops.indexOf(sector)]: '选择一项进化';
-  panel(bossTitle(n)+'已击破 · '+title+'，保留到本航次结束。',actions);
+  panel(bossVictoryText()+' · '+title+'，保留到本航次结束。',actions);
   if(modern)previewEvolutions(options);
 }
 const fusionNames={boost:'熔芯',flux:'回流'};
@@ -522,7 +553,7 @@ function validSortie(data,node){
      data.rewardHistory?.awakenedBy!=='task' || !time(s.awakeAt) || s.awakeAt>now))return false;
   const finalWave=b.wave===sortieWaves(data.room,data.encounter.formation,node,data.bossRulesVersion);
   const marks=finalWave?({突破战:1,拆解战:2,悬赏战:1,追猎战:1,防守战:4})[mission]??0:0;
-  const deadline=finalWave && ({悬赏战:8,生存战:18,防守战:15})[mission];
+  const deadline=finalWave && missionSeconds[mission];
   if(!Array.isArray(s.targets) || s.targets.length!==marks || !s.targets.every(target) ||
      new Set(s.targets).size!==marks || s.deadline!==(deadline?s.started+deadline:undefined) ||
      !(s.bonus===0 || s.bonus===2 && mission==='悬赏战' && marks && target(s.targets[0]).hp<=0))return false;

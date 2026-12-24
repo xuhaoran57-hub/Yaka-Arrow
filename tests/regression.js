@@ -1684,6 +1684,8 @@ function runCombatRegressions() {
       const wallet=localStorage.getItem(metaKey),memory={...meta};
       try{
         localStorage.removeItem(metaKey);Object.assign(meta,{echoes:0,lastPaid:null,journal:[],mirror:[],unlocked:[]});
+        showMainMenu();showJournal();
+        equal($('#journal-download').hidden,true,'空日志不提供下载');
         for(let i=0;i<2;i++){
           launchVoyage();const id=voyageId;p.hp=0;tick(simulationStep);
           equal([readMeta().journal[0].id,readMeta().journal.length,readMeta().journal[0].won],[id,i+1,false],'战败结算后自动归档');
@@ -1698,10 +1700,36 @@ function runCombatRegressions() {
         equal([journalSelect.options.length,document.querySelectorAll('#journal-map svg').length,document.getElementById('journal-records').textContent.includes('登舰舱')],[2,1,true],'主菜单有两趟独立战报');
         equal(document.getElementById('journal-trial').hidden,!trialMode,'试玩时可从历史再次导出原记录');
         equal(document.getElementById('journal-summary').textContent.includes('评级 C'),true,'历史展示实际结算评级');
-        const oldJournal=readMeta();delete oldJournal.journal[1].stats;delete oldJournal.journal[1].grade;
+        const oldJournal=readMeta(),[recent,early]=oldJournal.journal;
+        for(const field of ['stats','grade','relics','form','roomVersion','silenceLevel','bossRoster','bossRulesVersion'])delete early[field];
+        early.logs.push('旧战报 · 主动收箭 3 · 回程命中 2');
+        if(!trialMode){recent.owned=[0];recent.relics=[relicKeys[0]];}
         localStorage.setItem(metaKey,JSON.stringify(oldJournal));showMainMenu();document.getElementById('menu-journal').click();
         journalSelect.selectedIndex=1;journalSelect.onchange();
         equal(document.getElementById('journal-summary').textContent.includes('早期战报'),true,'早期历史仍可选择，未记录的统计有明确提示');
+        equal($('#journal-download').hidden,!!trialMode,'普通模式单独提供航海日志导出');
+        if(!trialMode){
+          const download=downloadReportText,files=[],before=localStorage.getItem(metaKey);
+          const save=$('#journal-save'),format=$('#journal-file');
+          try{
+            downloadReportText=(name,text)=>files.push({name,text});
+            save.click();
+            const file=JSON.parse(files[0].text),[first,last]=file.entries;
+            equal([files[0].name.endsWith('.json'),file.format,file.entries.map(e=>e.id)],[true,'whistle-arrow-journal-v1',[recent.id,early.id]],'默认一次导出同种子的两趟航次，最新在前');
+            equal([first.stats,first.grade,first.trails,first.moduleNames,first.relicNames],[recent.stats,recent.grade,recent.trails,[moduleCatalog[0].name],[relicCatalog[relicKeys[0]][0]]],'保留统计、路线、模块与遗物');
+            equal([last.logs,'stats' in last,'grade' in last,'relics' in last,'echoes' in file,'playerId' in file],[early.logs,false,false,false,false,false],'旧日志保留原文，不补写未知项，不导出余额和试玩编号');
+            format.value='one-json';save.click();
+            equal(JSON.parse(files[1].text).entries,[last],'只导出当前选中的旧航次');
+            format.value='one-txt';save.click();
+            equal([files[2].name.endsWith('.txt'),files[2].text.includes(early.logs.at(-1)),files[2].text.includes('早期战报'),files[2].text.includes('undefined')],[true,true,true,false],'旧航次的文本保留逐舱原文与缺失统计提示');
+            format.value='all-txt';save.click();
+            equal([files[3].text.includes('评级 C'),files[3].text.includes(early.logs.at(-1))],[true,true],'文本可同时导出两代战报');
+            downloadReportText=()=>{throw Error('下载受限');};save.click();
+            equal($('#journal-file-status').textContent.includes('未能导出'),true,'下载失败时有明确提示');
+            format.value='all-json';
+            equal([localStorage.getItem(metaKey)===before,journalSelect.value===early.id],[true,true],'导出不改写本机记录和当前选择');
+          }finally{downloadReportText=download;}
+        }
         document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
         equal([journalView.hidden,readVoyage().raw===checkpoint],[true,true],'回看不覆盖正在进行的航次');
       }finally{

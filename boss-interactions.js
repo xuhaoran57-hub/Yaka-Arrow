@@ -55,7 +55,7 @@ function updateFireLock(e,launched=false){
   if(e.fireLock?.at!==undefined && t>=e.fireLock.at){
     e.fireLock.at=t+fireLockDelay;
     const before=p.hp;
-    bossAttack(e);hurt(e,'定点反击');
+    bossAttack(e);sound.effect('counter');hurt(e,'定点反击');
     if(counts){
       const loss=Math.max(0,before-Math.max(0,p.hp));
       if(counts.pending)resolveFireLock(loss?'hit':'blocked');
@@ -108,10 +108,11 @@ function stepTrackingClaws(e,s,u,dt){
     if(!arm.hp)continue;
     if(bossRulesVersion>=16){
       if(crossesTime(u,dt,land)){
-        bossAttack(e);if(dist(p,s[key])<clawDropRadius)hurt(e,'落钳');
+        bossAttack(e);cueImpact(s[key],'slam',{radius:clawDropRadius});
+        if(dist(p,s[key])<clawDropRadius)hurtAt(e,'落钳',s[key],clawDropRadius);
       }
     }else if(!s.bitPlayer && u>=clawClose && u<clawEnd){
-      if(crossesTime(u,dt,clawClose))bossAttack(e);
+      if(crossesTime(u,dt,clawClose)){bossAttack(e);sound.effect('melee');}
       const {mark,end}=clawJaw(s,bit);
       if(segmentDistance(p,mark,end)<.88){hurt(e,'合钳');s.bitPlayer=true;}
     }
@@ -215,7 +216,7 @@ function stepCrossing(e,s,u,dt){
   }
   if(crossesTime(u,dt,ramLockTime))sound.play('warn');
   if(u<ramLaunchTime())return;
-  if(crossesTime(u,dt,ramLaunchTime()))bossAttack(e);
+  if(crossesTime(u,dt,ramLaunchTime())){bossAttack(e);sound.effect('rush');}
   s.transit=false;
   const old={x:e.x,y:e.y};
   e.angle=Math.atan2(s.exit.y-e.y,s.exit.x-e.x);
@@ -224,6 +225,7 @@ function stepCrossing(e,s,u,dt){
   const hit=post && segmentDistance(post,old,e)<bufferRadius;
   if(!hit && segmentDistance(p,old,e)<.70)hurt(e,'冲锋');
   if(hit){
+    sound.stopEffects('rush');sound.effect('crash');
     s.hitPost=s.buffer;s.stall=t+2;e.breach=s.stall;s.transit=false;
     rewardBossMove(e,'撞墩 · 眩晕 2 秒',ramImpactDamage);
     if(e.rig!==s || e.hp<=0)return;
@@ -233,13 +235,14 @@ function stepCrossing(e,s,u,dt){
   if(left && !hit)newBossCycle(e,t+(s.followUp?.38:0));
 }
 
-const craneLock=2.6,craneRelease=3.7,craneFall=.65;
+const craneLock=2.6,craneRelease=3.7,craneFall=.65,craneRadius=1.25,craneFanAt=4.85,craneFanSpread=.19;
 function craneSeat(e,s){
   return e.phase===1?e.x:rigX(s.round%2?10.9:6.2);
 }
 function cutCrane(e,s,hook,u){
   if(!s.drop && u>=1.25 && u<craneRelease){
-    s.drop={x:hook.x,y:4,at:t,cut:true};hook.hp=0;sound.play('warn');
+    cueBurst('cable',hook,.44,{},1);
+    s.drop={x:hook.x,y:4,at:t,cut:true};hook.hp=0;
   }
 }
 function stepHomingCrane(e,s,u,dt){
@@ -251,22 +254,24 @@ function stepHomingCrane(e,s,u,dt){
     head.x+=bounded(target-head.x,-7*dt,7*dt);head.y=far?1.02:1.32;
     hook.x=head.x;hook.y=head.y+1.88;hook.hp=1;
     if(u>=craneRelease){
-      s.drop={...s.aim,at:t,cut:false};hook.hp=0;sound.play('warn');
+      s.drop={...s.aim,at:t,cut:false};hook.hp=0;sound.effect('drop');
     }
   }
   if(s.drop && !s.landed && t>=s.drop.at+craneFall){
     bossAttack(e);
     s.landed=true;
     const onSeat=s.drop.cut && Math.abs(s.drop.x-craneSeat(e,s))<.95;
+    cueImpact(s.drop,'slam',{radius:craneRadius,success:onSeat});
     for(const bee of live().filter(f=>f.type===0 && dist(f,s.drop)<1.65))loseEnemyHealth(bee,8);
-    if(dist(p,s.drop)<1.25)hurt(e,'配重落点');
+    if(dist(p,s.drop)<craneRadius)hurtAt(e,'配重落点',s.drop,craneRadius);
     if(onSeat){
       s.suppressed=true;rewardBossMove(e,bossRulesVersion>=23?'扇射取消 · 副箭破甲增强':'击穿支座 · 扇射取消',6);
       if(e.rig!==s || e.hp<=0)return;
     }
   }
   if(crossesTime(u,dt,.45) && !live().some(f=>f.type===0))spawn(0,rigX(4),4.5,.8,true);
-  if(crossesTime(u,dt,4.85) && !s.suppressed)aimedVolley(e,5,.19,3.7);
+  if(!s.suppressed && crossesTime(u,dt,craneFanAt-.46))sound.effect('charge');
+  if(crossesTime(u,dt,craneFanAt) && !s.suppressed)aimedVolley(e,5,craneFanSpread,3.7);
   if(u>=6.2)newBossCycle(e,t);
 }
 
@@ -300,6 +305,7 @@ function stepCableTug(e,s,u,dt){
   }
   if(gun.hp>0 && crossesTime(u,dt,tugFire)){
     bossAttack(e);gun.firedAt=t;s.shell={...s.muzzle};
+    cueBurst('jet',gun,.32,{angle:gun.angle,count:1,spread:0,centerGap:0});
   }
   if(s.shell){
     const old={...s.shell},done=move(s.shell,tugLineEnd(s),10*dt),bee=towBee();
@@ -307,7 +313,7 @@ function stepCableTug(e,s,u,dt){
       delete s.shell;s.backfire=true;
       loseEnemyHealth(bee,bee.hp);
       if(hive.hp>0)loseEnemyHealth(hive,hive.hp);
-      bossCue(e,'炮击回传 · 蜂巢停工');
+      sound.effect('counter');bossCue(e,'炮击回传 · 蜂巢停工');
     }else if(segmentDistance(p,old,s.shell)<.43){hurt(e,'重弹');delete s.shell;}
     else if(done || s.shell.x<0 || s.shell.x>16 || s.shell.y<0 || s.shell.y>10)delete s.shell;
   }

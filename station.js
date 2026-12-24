@@ -254,7 +254,7 @@ function shopService(button,label,meta,shop){
   text.append(reportNode('strong','',name+(contract?' · 签约离店':'')));
   if(contract){
     const deal=fieldDeals[contract];
-    text.append(reportNode('small','',(deal.goal??'下战清场')+'领 '+deal.gain+' 晶币，失败不退'));
+    text.append(reportNode('small','',(deal.goal??'下战过关')+'领 '+deal.gain+' 晶币，失败不退'));
   }else if(detail)text.append(reportNode('small','',detail));
   button.replaceChildren(serviceIcon(badge),text);
   if(contract)button.classList.add('shop-deal');

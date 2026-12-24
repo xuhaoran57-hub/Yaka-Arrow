@@ -51,6 +51,8 @@
 #threat-chip[data-urgency="soon"] { color:#ffdd92; border-color:#ffe082; }
 #threat-chip[data-urgency="last"], #threat-chip[data-urgency="lost"] { color:#fff2e1; background:#7b2747; border-color:#ff887d; }
 #hull-status { position:absolute; left:-2px; right:-2px; bottom:-8px; height:3px; pointer-events:none; background:#443656; }
+#battle-goal:not([hidden]) ~ #target-meter:has(#hull-status) { margin-bottom: 4px; }
+#battle-goal:not([hidden]) ~ #target-meter #hull-status { bottom: -6px; }
 #hull-status::after { content:""; display:block; width:var(--armor); height:100%; background:var(--armor-ink); }
 .loadout-values { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; }
 .loadout-values div { background:#181731; padding:6px 10px; border-bottom:2px solid #465474; }
@@ -74,6 +76,24 @@
 .legend-earned { background:linear-gradient(110deg,#301d39,#38263a 45%,#1a1834); border-color:#ffd87d; }
 .legend-earned canvas { width:25px; height:25px; margin-right:9px; vertical-align:middle; image-rendering:pixelated; }
 .legend-earned small { color:#ffdc93; }
+.link-earned.awakening-status { width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
+.awakening-crest { position:relative; height:44px; margin-bottom:2px; overflow:hidden; }
+.awakening-crest canvas { position:absolute; left:50%; top:50%; width:32px; height:32px; transform:translate(-50%,-50%); }
+.awakening-crest canvas:not(:last-child) { opacity:0; }
+@media (prefers-reduced-motion:no-preference) {
+  body:not([data-effects="0"]) .awakening-crest canvas:not(:last-child) { animation:gather-runes .83s ease-in both; }
+  body:not([data-effects="0"]) .awakening-crest canvas:last-child { animation:wake-crest 1.5s ease-out both; }
+  @keyframes gather-runes {
+    0% { opacity:0; transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(.53); }
+    36% { opacity:1; transform:translate(calc(-50% + var(--dx)), -50%); }
+    88% { opacity:1; } 100% { opacity:0; }
+  }
+  @keyframes wake-crest {
+    0%,42% { opacity:0; transform:translate(-50%,-50%) scale(.3); }
+    55% { opacity:1; filter:drop-shadow(0 0 6px #fff7a5); transform:translate(-50%,-50%) scale(1.42); }
+    100% { opacity:1; transform:translate(-50%,-50%); }
+  }
+}
 body[data-effects="0"] :is(.link-earned,.station-window) { animation:none; }
 @media (prefers-reduced-motion:no-preference) {
   .link-earned { animation:link-arrival .26s steps(6,end); }

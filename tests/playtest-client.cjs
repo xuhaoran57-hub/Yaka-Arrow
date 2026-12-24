@@ -21,11 +21,11 @@ function client({hints=true,twins=false,type='battle',build,url,rules=10}={}){
     bossRulesVersion:rules,phase:'play',training:null,sparring:null,twinArrow:null,keys:new Set([' ']),preferences:{hints},
     t:1,fast:0,health:6,comparisonMode:false,archiveFacts:new Set(),archiveEnabled:false,completedRoutes:[],roomTerrain:[],navigationHint:{},
     moduleCatalog:[],setDoorway:noop,prepareBattleTerrain:noop,roomMirrored:()=>false,activeRoomTitle:()=>'首战',
-    prepareRoomDeck:noop,updateRoomHud:noop,activateScene:noop,resizeArcadeSurface:noop,sendWave:noop,
+    prepareRoomDeck:noop,updateRoomHud:noop,activateScene:noop,resizeArcadeSurface:noop,sendWave:noop,beginBossOpening:noop,
     encounterHint:noop,draw:noop,writeVoyage:noop,resetSceneState(){e.m={active:0,passive:0,system:0,hurt:0,back:0,returnActive:0};},
     galleryRoom:65,regentRoom:66,regentType:68,carrierType:69,scribeBoss:72,tideBoss:73,boss:null,silenceLevel:0,
     mirrorWallAt:()=>null,wallArrowMargin:0,inertRigPart:()=>false,tetherProtected:()=>false,rotationRoom:()=>null,
-    releaseReplayCue:noop,answerBossBeat:noop,sound:{play:noop},recordReplayCue:noop,dial:noop,enemySize:()=>1,caption:noop,
+    releaseReplayCue:noop,answerBossBeat:noop,sound:{play:noop,effect:noop,stopEffects:noop},recordReplayCue:noop,dial:noop,enemySize:()=>1,caption:noop,
     damage:(enemy,n)=>{enemy.hp-=n;},roundDamage:n=>n,detonateMark:noop,
     earnAchievement:noop,discover:()=>false,fx:[],build});
   for(const file of ['tools/playtest-counts','playtest','trial-transfer','playtest-metrics','arrow-flight','mirror-wall','flight-feedback','ultimates','refits','refit-growth','inner-combat']){

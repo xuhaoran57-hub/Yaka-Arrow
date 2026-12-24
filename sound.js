@@ -1,6 +1,6 @@
 // Whistle phrases guide the arrow; short metallic transients mark physical contact.
 const sound = (() => {
- let context,master,lastStrike=-1,strikeIndex=0,metalClick;
+ let context,master,lastStrike=-1,strikeIndex=0,metalClick,effects;
  let musicBus,musicFilter,layers,player,musicMode='',fallbackEnding='',nextBeat=0,beat=0,noiseBuffer;
  const musicNotes=new Set();
  const button=document.querySelector('#sound');
@@ -9,6 +9,7 @@ const sound = (() => {
   button.textContent=preferences.muted?'声音 · 关':'声音 · 开';
   button.setAttribute('aria-pressed',String(!preferences.muted));
   if(master)master.gain.setTargetAtTime(gain(),context.currentTime,.012);
+  if(!gain())stopEffects();
  }
  function unlock(){
   if(!gain())return;
@@ -19,11 +20,21 @@ const sound = (() => {
     limiter.threshold.value=-9;limiter.knee.value=5;limiter.ratio.value=12;
     limiter.attack.value=.003;limiter.release.value=.12;
     master.connect(limiter);limiter.connect(context.destination);
+    if(typeof createCombatSounds==='function' && typeof combatSoundBank!=='undefined'){
+      try{effects=createCombatSounds(context,master,combatSoundBank);}catch{/* Keep legacy audio available. */}
+    }
    }
    if(context.state==='suspended')context.resume().catch(()=>{})
   }catch{}
  }
  for(const event of ['pointerdown','pointerup','keydown'])document.addEventListener(event,unlock,{capture:true});
+ const legacyEffects={knot:'knot',cut:'cut',block:'armor',phase:'warn',charge:'warn',drop:'warn',cable:'warn'};
+ function effect(id,detail){
+  if(!gain() || document.hidden || context?.state!=='running')return false;
+  if(!effects){if(legacyEffects[id])play(legacyEffects[id]);return false;}
+  return effects.play(id,detail);
+ }
+ function stopEffects(group){effects?.stop(group);}
  function preview(){unlock();play('catch');}
  button.onclick=()=>{changePreferences({muted:!preferences.muted});preview();};
  applyPreferences();
@@ -222,7 +233,7 @@ const sound = (() => {
    nextBeat=at+score.pulse;beat=(beat+1)%32;
   }
  }
- document.addEventListener('visibilitychange',()=>{if(document.hidden)stopMusic();});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){stopEffects();stopMusic();}});
  function musicDiagnostics(){
   if(!gain() || !preferences.musicVolume)return '配乐已关闭';
   const info=player?.diagnostics();
@@ -231,6 +242,6 @@ const sound = (() => {
   return '配乐 · '+info.title+' · '+state+(info.ms==null?'':' '+info.ms+' 毫秒')+
     ' · 已解码音频约 '+(info.bytes/1048576).toFixed(1)+' MiB';
  }
- return {play,hop,pierce,strike,doors,updateMusic,stopMusic,applyPreferences,preview,musicDiagnostics,
+ return {play,effect,stopEffects,unlock,hop,pierce,strike,doors,updateMusic,stopMusic,applyPreferences,preview,musicDiagnostics,
    musicPosition:()=>player?.position()}
 })();

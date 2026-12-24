@@ -3,6 +3,13 @@
 const bossClearTime=.8;
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 let bossTransitionAt=null;
+function cueBossPhase(){
+  // HP thresholds and sortie stages can describe the same transition.
+  if(bossTransitionAt!==null && t-bossTransitionAt<=.15)return;
+  bossTransitionAt=t;
+  sound.stopEffects('charge');
+  sound.effect('phase');
+}
 
 // Split the actual assembled hull at the final pose. Scene time is frozen
 // here, so each half can fall independently without changing any combat state.
@@ -40,7 +47,7 @@ function drawBossBanner(){
   const cleared=phase==='end' && clearTimeLeft>0 && p.hp>0;
   if(!cleared && phase!=='play')return;
   const change=bossTransitionAt!==null;
-  if(!cleared && !change && skipOpening())return;
+  if(!cleared && !change && (openingPresented || skipOpening()))return;
   const duration=cleared?bossClearTime:change ? .95 : 1.2;
   const age=cleared?duration-clearTimeLeft:t-(bossTransitionAt??0);
   if(age<0 || age>=duration || (!cleared && !change && boss.phase>1))return;
@@ -233,13 +240,14 @@ function showDebrief(won,kept){
     const moment=reportNode('section','voyage-moment');
     moment.style.setProperty('--sector-ink',sectorInks[bestRoom.zone]);
     moment.append(reportNode('b','',bestRoom.won?'代表战斗':'本次交战'),
-      reportNode('strong','',momentTitle(bestRoom)),reportNode('span','',momentFacts(bestRoom)));
+      reportNode('strong','',momentTitle(bestRoom)),reportNode('span','',momentFacts(bestRoom,voyageStats.battleResults)));
     body.append(moment);
   }
   const entry=full && meta.journal.find(e=>e.id===voyageId);
   const best=entry && bestComparison(entry,meta.bestRuns);
   if(best)body.append(reportNode('p','report-next',best));
   if(voyageStats.returnDamage!==undefined)body.append(reportNode('p','report-next',returnReport(voyageStats)));
+  if(voyageStats.evolutionStats)body.append(reportNode('p','report-next',evolutionStatsText(voyageStats.evolutionStats)));
   if(!won && bossPhase && encounter?.type==='boss' && bossRulesVersion>=9 && preferences.hints){
     // The defeat header already names the attack and gives its dodge tip.
     const focus=bossRulesVersion<11?practiceFocus(n,bossPhase,m):n===3?

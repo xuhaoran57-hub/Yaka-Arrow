@@ -188,6 +188,32 @@ const evolutionNames=[
   ['跃标共振','长链脉冲','余印追袭','截频接力','交错回响','并弦','共鸣追击','回航加速','共鸣掩护'],
   ['星核贯穿','破绽回斩','破阵追击','穿甲锁定','终曲屏障']
 ];
+const supportEvolutionNames=['保险回路','精准回路','长链脉冲','交错回响','回航加速','共鸣掩护','终曲屏障'];
+function validEvolutionDamage(name,value){
+  return Number.isFinite(value) && value>=0 && value<=1e9 && Math.round(value*100)/100===value &&
+    (value===0 || !supportEvolutionNames.includes(name));
+}
+function validEvolutionStats(stats,selected){
+  if(!stats || typeof stats!=='object' || Array.isArray(stats))return false;
+  const names=Object.keys(stats);
+  return names.length>0 && names.length<=evolutionNames.length &&
+    (!selected || selected.length===names.length && selected.every(name=>Object.hasOwn(stats,name))) &&
+    evolutionNames.slice(0,names.length).every(pool=>names.some(name=>pool.includes(name))) &&
+    names.every(name=>{
+      const row=stats[name];
+      return Number.isSafeInteger(row?.triggers) && row.triggers>=0 && row.triggers<=1e9 &&
+        validEvolutionDamage(name,row.damage) && (row.triggers>0 || row.damage===0);
+    });
+}
+function validEvolutionTrail(run){
+  if(!(run.bossRulesVersion>=29) || run.doorsPartial || !run.doors)return true;
+  const stats=run.evolutionStats??{};
+  const battles=run.doors.map(d=>d.battle?.sortie?.mastery).filter(Boolean);
+  return battles.every(row=>Object.keys(row.skills).every(name=>Object.hasOwn(stats,name))) &&
+    Object.entries(stats).every(([name,total])=>
+      total.triggers===battles.reduce((n,row)=>n+(row.skills[name]??0),0) &&
+      Math.round(total.damage*100)===battles.reduce((n,row)=>n+Math.round((row.skillDamage[name]??0)*100),0));
+}
 function validMastery(m,rules,seconds){
   if(m===undefined)return true;
   const count=n=>Number.isSafeInteger(n) && n>=0 && n<=1e6;
@@ -197,10 +223,26 @@ function validMastery(m,rules,seconds){
     [null,'task','prep','late'].includes(m.source) && (m.source==='task'?[3,8].includes(m.steps):m.steps<8) && count(m.triggers) &&
     (m.at===undefined || m.source==='task' && Number.isFinite(m.at) && m.at>=0 && m.at<=seconds) &&
     !!m.skills && typeof m.skills==='object' && !Array.isArray(m.skills) &&
+    (rules>=29?!!m.skillDamage && typeof m.skillDamage==='object' && !Array.isArray(m.skillDamage) &&
+      Object.keys(m.skillDamage).length===names.length && names.every(name=>validEvolutionDamage(name,m.skillDamage[name])):
+      m.skillDamage===undefined) &&
     !stages.includes(-1) && new Set(stages).size===names.length && Object.values(m.skills).every(n=>count(n) && n>0);
 }
+const missionResults={
+  歼灭战:'敌军全灭',突破战:'目标击破',追猎战:'目标击破',拆解战:'拆解完成',悬赏战:'敌军全灭',
+  防守战:'防守成功',生存战:'生存成功',精英战:'敌军全灭',首领战:'首领击破'
+};
+function validBattleOutcome(row,won,mission){
+  if(!row || typeof row.mission!=='string' || !Object.hasOwn(missionResults,row.mission) ||
+     mission!==undefined && row.mission!==mission || !Number.isSafeInteger(row.remaining) || row.remaining<0 || row.remaining>1e6)return false;
+  if(!won)return row.reason==='战败';
+  if(row.reason==='敌军全灭')return row.remaining===0 && row.mission!=='首领战';
+  if(row.reason==='防守提前完成')return row.remaining===0 && row.mission==='防守战';
+  if(row.reason==='战斗结束')return row.remaining>0;
+  return row.reason===missionResults[row.mission];
+}
 function validSortieReport(row,hurt=1e9,rules=25,seconds=1e9){
-  return !!row && validMastery(row.mastery,rules,seconds) && ['歼灭战','突破战','追猎战','拆解战','悬赏战','防守战','生存战','精英战','首领战'].includes(row.mission) &&
+  return !!row && validMastery(row.mastery,rules,seconds) && typeof row.mission==='string' && Object.hasOwn(missionResults,row.mission) &&
     Number.isInteger(row.waves) && row.waves>=1 && row.waves<=4 &&
     (row.pressure===undefined ? row.evolutions===undefined && row.fusion===undefined :
       row.mission!=='首领战' && validWavePressure(row.pressure,row.waves,row.blocks,hurt,rules) &&
@@ -211,5 +253,5 @@ function validSortieReport(row,hurt=1e9,rules=25,seconds=1e9){
       [null,'熔芯','回流'].includes(row.fusion)) &&
     Number.isSafeInteger(row.blocks) && row.blocks>=0 && (row.bonus===0 || row.mission==='悬赏战' && row.bonus===2);
 }
-if(typeof module!=='undefined' && module.exports)module.exports={validSortieReport,evolutionNames,regionalNames,regionalAffixes,newTactics,validTactics,lockBossNames,newLockCounts,
-  validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validBeaconOrders,validCoreCounts,relicCosts,validRelicDoor,validRelicTrail};
+if(typeof module!=='undefined' && module.exports)module.exports={validSortieReport,validBattleOutcome,evolutionNames,validEvolutionStats,supportEvolutionNames,regionalNames,regionalAffixes,newTactics,validTactics,lockBossNames,newLockCounts,
+  validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validBeaconOrders,validCoreCounts,relicCosts,validRelicDoor,validRelicTrail,validEvolutionTrail};

@@ -56,6 +56,7 @@ function validTrialDoor(row){
     (row.battle?.sortie===undefined || bossRulesVersion>=25 && validSortieReport(row.battle.sortie,row.battle.hurt,bossRulesVersion,row.battle.seconds) &&
       (!row.battle.sortie.pressure || (row.chosen==='warp'?nextSector(row.sector):row.sector)===2)) &&
     (row.battle?.tactics===undefined || validTactics(row.battle.tactics)) &&
+    (row.battle?.outcome===undefined || validBattleOutcome(row.battle.outcome,row.battle.won,row.battle.sortie?.mission)) &&
     (row.shopAffordable===undefined || typeof row.shopAffordable==='boolean') &&
     (row.hold===undefined || ['兑现','失效'].includes(row.hold)) &&
     (row.reserved===undefined || row.reserved===true) &&
@@ -259,10 +260,11 @@ function recordTrialRoom(node){
   if(bossRulesVersion>=27 && sector===relaySector && node.type==='boss')
     row.relayAwakening=refitRank(rewardHistory.refit)===3?rewardHistory.awakenedBy:'none';
 }
-function recordTrialBattle(won,reward){
+function recordTrialBattle(won,reward,outcome){
   const row=trialArrival();
   if(!row)return;
   row.battle={won,seconds:Number(t.toFixed(2)),hurt:m.hurt,reward:reward?.note??reward?.text??''};
+  if(outcome)row.battle.outcome=outcome;
   if(m.sortie)row.battle.sortie={mission:m.sortie.mission,waves:wave,blocks:m.sortie.blocks,bonus:m.sortie.bonus};
   if(bossRulesVersion>=27 && m.sortie){
     const id=rewardHistory.refit;
@@ -270,7 +272,9 @@ function recordTrialBattle(won,reward){
       fits:id?growthCards(id).length:0,steps:rewardHistory.awakeningSteps??0,
       source:rewardHistory.awakenedBy??null,triggers:m.finals?.[id]?.triggers??0,
       ...(m.sortie.awakeAt!==undefined?{at:Number(m.sortie.awakeAt.toFixed(2))}:{}),
-      skills:Object.fromEntries(Object.entries(m.sortie.procs??{}).map(([k,v])=>[evolutionInfo(k)[0],v]))
+      skills:Object.fromEntries(Object.entries(m.sortie.procs??{}).map(([k,v])=>[evolutionInfo(k)[0],v])),
+      ...(bossRulesVersion>=29?{skillDamage:Object.fromEntries(Object.keys(m.sortie.procs??{}).map(id=>
+        [evolvedSkills[id][0],m.sortie.skillDamage?.[id]??0]))}:{})
     };
   }
   if(m.sortie?.pressure)Object.assign(row.battle.sortie,{
@@ -337,8 +341,10 @@ function trialDoorText(){
       outcome.push(item.kind+module+' −'+item.amount+' 晶币');
     }
     if(d.battle){
-      outcome.push(d.battle.won?'清场':'战败',d.battle.seconds+' 秒','受击 '+d.battle.hurt+' 次');
-      if(d.battle.reward)outcome.push(d.battle.reward);
+      const {won,seconds,hurt,reward,outcome:result}=d.battle;
+      if(!result || !reward.includes('剩余敌人 '))outcome.push(result?outcomeText(result):won?'胜利':'战败');
+      outcome.push(seconds+' 秒','受击 '+hurt+' 次');
+      if(reward)outcome.push(reward);
     }
     if(d.after){
       const {gained,removed}=d.after;

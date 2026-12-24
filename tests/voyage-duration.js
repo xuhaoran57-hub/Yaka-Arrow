@@ -34,7 +34,7 @@ function steerTrial(x,y){
 // Selecting doors, cards and repairs is modelled here so both rule sets use the same policy.
 function simulateVoyages(rules,offset,count,policy='base',controls={}){
   const {seeds='mixed',route:doors='random',shop:shopping='buy',cards='normal'}=controls;
-  if(![24,25,26,27,28].includes(rules) || trialMode!=='random' ||
+  if(![24,25,26,27,28,29].includes(rules) || trialMode!=='random' ||
      !['raw','mixed'].includes(seeds) || !['random','supply'].includes(doors) ||
      !['buy','forge','skip'].includes(shopping) || !['normal','repeat'].includes(cards) ||
      !(policy==='base' || rules>=25 && ['reverse','avoid','switch','armor','dodge','practice'].includes(policy) ||
@@ -60,12 +60,13 @@ function simulateVoyages(rules,offset,count,policy='base',controls={}){
   const protection=e=>(e.supply?.hp??0)+(e.resonanceShield??0);
   loseEnemyHealth=(e,...args)=>{
     const row=stageAt(t),hp=Math.max(0,e.hp),shield=protection(e);
-    original.loseEnemyHealth(e,...args);
+    const lost=original.loseEnemyHealth(e,...args);
     const dealt=Math.max(0,hp-Math.max(0,e.hp));
     row.absorbed+=Math.max(0,shield-protection(e));
     row.damage+=dealt;
     if(e.boss)row.hull+=dealt;
     if(dealt){silence(row,t);row.last=t;}
+    return lost;
   };
   deploySortie=group=>{
     waves.push(group.map(e=>e.type).join('.'));

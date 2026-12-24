@@ -111,7 +111,7 @@ function elitePreview(node,key,area,rules){
   return i<0?'':affixTitle(node.affix,node.overload)+labels[slots[i][0]];
 }
 function threatAdvice(id){
-  if(id==='限时' && bossRulesVersion>=25)return fightLimit(false)+' 秒内清场可升档，超时按普通舱结算。';
+  if(id==='限时' && bossRulesVersion>=25)return fightLimit(false)+' 秒内过关可升档，超时按普通舱结算。';
   return id==='静默场' && bossRulesVersion>=20 && silenceLevel<16?
     '中央 3 格断链，每 5 秒暂停 1.4 秒。虚线闭合前可续跳。':doorThreats[id].hint;
 }
@@ -124,7 +124,7 @@ function fightLimit(challenge=true){
 const doorThreats={
   '增援加倍':{icon:'＋',hint:'每波后援成对进场。'},
   '精英随行':{icon:'◆',hint:'首波多一名加固的精英铁卫。'},
-  '限时':{icon:'◷',hint:'60 秒内清场可获得升档奖励，超时按普通舱结算。'},
+  '限时':{icon:'◷',hint:'60 秒内过关可获得升档奖励，超时按普通舱结算。'},
   '静默场':{icon:'◎',hint:'中央三格内命中后停止续跳，可以召回。'}
 };
 // A separate seeded stream keeps existing layouts, first rewards and old saves reproducible.
@@ -598,7 +598,7 @@ function roomTitle(room,node){
   return room>=0?names[room]:node?nodeTitle(node):'中转舱';
 }
 function doorDetails(node){
-  if(node.room===sentinelRoom)return '可选 · 残响 +15 · 回复 1';
+  if(node.room===sentinelRoom)return '可选 · 残响 +15 · 回复 '+sentinelRecovery();
   if(node.title==='藏宝舱')return '3 晶币 / 回复 2 体力';
   if(node.title==='失真交易')return '付 2 体力换失真模块';
   if(node.title==='隐藏航线')return '隐藏商人 · 免费探路';
@@ -633,7 +633,7 @@ function doorHint(node){
     case 'event':return '信号来源不明，可能是机会，也可能是伏击。';
     case 'shop':return '可以用晶币购买模块或回复体力。';
     case 'repair':return '回复 3 体力，或强化一个基础属性。';
-    case 'challenge':return node.rule==='限时'?fightLimit()+' 秒内清场才有奖励。':'不受伤清场才有奖励。';
+    case 'challenge':return node.rule==='限时'?fightLimit()+' 秒内过关才有奖励。':'不受伤过关才有奖励。';
     case 'prep':return '首领战前的整备：回复、重调或强化。';
   }
   return '';

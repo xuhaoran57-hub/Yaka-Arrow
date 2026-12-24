@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const vm=require('node:vm');
-function mixer(load,voyageArrow){
+function mixer(load,voyageArrow,combat=false){
   const gains=[],notes=[],buffers=[],filters=[],events={},preferences={volume:100,muted:false};
   const param=()=>({value:0,cancelScheduledValues(){},setValueAtTime(value){this.start=this.value=value;},
     setTargetAtTime(value){this.value=value;},exponentialRampToValueAtTime(value){this.value=value;}});
@@ -17,18 +17,75 @@ function mixer(load,voyageArrow){
       notes.push(o);return o;
     }};
   const document={hidden:false,querySelector:()=>({setAttribute(){}}),addEventListener:(k,f)=>events[k]=f};
-  if(load)ctx.createBufferSource=()=>{
-    const src={...node(),start(at,offset){this.at=at;this.offset=offset;},stop(when){this.until=when;}};
+  const clips=[];
+  if(combat)ctx.createBuffer=(channels,length,rate)=>{
+    const data=new Float32Array(length),clip={channels,rate,data,getChannelData:()=>data};
+    clips.push(clip);return clip;
+  };
+  if(load || combat)ctx.createBufferSource=()=>{
+    const src={...node(),playbackRate:param(),start(at,offset){this.at=at;this.offset=offset;},stop(when){this.until=when;}};
     buffers.push(src);return src;
   };
   document.currentScript={src:'file:///release/music.js'};
   const player=load?readFileSync(require.resolve('../music.js'),'utf8')+
     '\nconst make=gameMusic.create;gameMusic.create=(ctx,levels)=>make(ctx,levels,load);\n':'';
   const source=readFileSync(require.resolve('../sound.js'),'utf8');
-  const sound=vm.runInNewContext(player+source+'\nsound',{document,preferences,load,URL,voyageArrow,AudioContext:function(){return ctx;}});
+  const bank=combat?['art/arcade/combat-sfx','combat-sound'].map(name=>readFileSync(require.resolve('../'+name+'.js'),'utf8')).join('\n'):'';
+  const sound=vm.runInNewContext(player+bank+source+'\nsound',{atob,document,preferences,load,URL,voyageArrow,AudioContext:function(){return ctx;}});
   events.keydown();
-  return {sound,document,preferences,events,ctx,notes,filters,gains,buffers};
+  return {sound,document,preferences,events,ctx,notes,filters,gains,buffers,clips};
 }
+
+test('战斗音效离线解包一次，首尾归零，每段都有余量，走同一个总音量',()=>{
+  const {sound,clips,gains,buffers,preferences,events,document,ctx}=mixer(null,null,true);
+  events.pointerdown();events.pointerup();
+  assert.equal(clips.length,31);
+  for(const {channels,rate,data} of clips){
+    assert.equal(channels,1);assert.equal(rate,24000);
+    assert.equal(data[0],0);assert.equal(data.at(-1),0);
+    const peak=data.reduce((n,v)=>Math.max(n,Math.abs(v)),0);
+    assert.ok(peak>.3 && peak<.9);
+  }
+  preferences.volume=50;sound.applyPreferences();sound.effect('blast');
+  assert.equal(gains[0].gain.value,.13);assert.equal(buffers[0].target.target,gains[0]);
+  preferences.muted=true;sound.applyPreferences();sound.effect('snow');
+  assert.ok(buffers[0].until<=ctx.currentTime+.03);assert.equal(buffers.length,1);
+  preferences.muted=false;sound.applyPreferences();sound.effect('blast');
+  assert.equal(buffers[1].buffer,buffers[0].buffer);
+  document.hidden=true;events.visibilitychange();sound.effect('scrap');
+  assert.ok(buffers[1].until);assert.equal(buffers.length,2);
+});
+
+test('同帧连锁限流，优先留住复活与预警，跳过演出只停该段',()=>{
+  const {sound,buffers,ctx}=mixer(null,null,true);
+  const active=()=>buffers.filter(b=>!b.until);
+  for(let i=0;i<300;i++)sound.effect('scrap');
+  assert.equal(buffers.length,1);
+  for(const k of ['split','beat','duet','turn','minor'])sound.effect(k);
+  assert.equal(active().length,4);
+  sound.effect('relic',{id:'ember'});const rescue=buffers.at(-1);
+  for(const k of ['plate','shield','elite','blast','armed','charge','cut','jet','rail'])sound.effect(k);
+  assert.equal(active().length,8);assert.ok(active().includes(rescue));
+  const rail=buffers.at(-1);sound.stopEffects('scene');
+  assert.ok(rail.until);assert.ok(active().includes(rescue));
+  sound.stopEffects();assert.equal(active().length,0);
+  ctx.currentTime+=.25;
+  sound.effect('slam',{success:true});
+  assert.equal(active().length,2);
+  const finished=active();
+  for(const source of finished)source.onended();
+  sound.stopEffects();assert.ok(finished.every(source=>!source.until));
+});
+
+test('开门时保留刚刚生效的奖励提示，清理预警和冲锋，暂停则全部停掉',()=>{
+  const {sound,buffers}=mixer(null,null,true);
+  sound.effect('relic',{id:'compass'});
+  sound.effect('rush');sound.effect('armed');sound.stopEffects('battle');
+  assert.deepEqual(buffers.map(b=>!!b.until),[false,true,true]);
+  sound.stopEffects();assert.ok(buffers.every(b=>b.until));
+  sound.effect('charge');sound.stopEffects('charge');
+  assert.ok(buffers.at(-1).until);
+});
 
 test('换相引入新声部，濒危时压低配乐，终局、暂停与切场独立',()=>{
   const {sound,document,events,ctx,notes,gains,filters}=mixer();

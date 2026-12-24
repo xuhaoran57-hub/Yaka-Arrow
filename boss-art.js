@@ -214,6 +214,10 @@ function drawCraneDrop(e){
     const fall=ramp(t,drop.at,drop.at+.65),start=head.y+1.04;
     const y=start+(drop.y-start)*fall*fall,sheet=bossPartSheet();
     const fallingX=head.x+(x-head.x)*fall;
+    if(motionLevel())for(const s of [-1,1]){
+      pixelLine(fallingX+s*.27,y-.19,fallingX+s*.27,y-.24-.75*fall,'#ffce7a',2);
+      pixelLine(fallingX+s*.39,y-.11,fallingX+s*.39,y-.16-.45*fall,'#fff0bf',1);
+    }
     if(sheet){
       // The upper, striped block detaches from the travelling hook.
       ctx.drawImage(sheet,partTiles.hook*40+7,2,26,18,snap(fallingX-.36),snap(y-.25),26/pixelsPerUnit,18/pixelsPerUnit);
@@ -499,13 +503,14 @@ function drawHomingCrane(e,s,u){
   if(!target)return;
   const locked=u>=craneLock || !!s.drop;
   const ink=locked?'#ff8c7c':'#ffc578';
+  drawCraneShadow(target,locked,s.drop);
   if(!s.drop?.cut){
     ctx.save();if(!locked)ctx.setLineDash([.18,.14]);
     line(head.x,head.y,target.x,target.y,ink,.045);ctx.restore();
   }
-  ctx.beginPath();ctx.arc(target.x,target.y,1.25,0,2*Math.PI);
+  ctx.beginPath();ctx.arc(target.x,target.y,craneRadius,0,2*Math.PI);
   ctx.fillStyle=locked?'#ff6b5540':'#ffc34b24';ctx.fill();
-  dial(target.x,target.y,1.25,ink);
+  dial(target.x,target.y,craneRadius,ink);
   for(const d of [-1,1])pixelLine(target.x-.26,target.y-d*.26,target.x+.26,target.y+d*.26,ink,2);
 }
 function drawCableTug(e,s,u){

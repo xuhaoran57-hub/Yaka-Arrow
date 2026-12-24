@@ -12,6 +12,20 @@ const relicGlyphs={
   track:[36,54,27,9,27,54,36],mirror:[28,54,101,75,83,54,28]
 };
 const relicTints={普通:'#7aedd7',稀有:'#c397ff',传说:'#ffbf50',首领:'#ff829c'};
+function showLootNotice(message,ink,id){
+  if(!arenaElement || training || sparring || phase==='menu')return;
+  const host=arenaElement.parentElement;
+  const visible=host.querySelectorAll('.loot-notice');
+  if(visible.length>=2)visible[0].remove();
+  const badge=document.createElement('div');
+  badge.className='loot-notice';badge.style.color=ink;
+  if(id)badge.append(relicIcon(id));
+  badge.append(message);host.append(badge);
+  if(motionLevel() && badge.animate){
+    badge.animate([{opacity:0,scale:id?'.74':'.94',translate:'0 9px'},{opacity:1,scale:'1',translate:'0 0',offset:.19},
+      {opacity:1,offset:.78},{opacity:0,translate:'0 -6px'}],{duration:id?1450:960,fill:'forwards'}).onfinish=()=>badge.remove();
+  }else setTimeout(()=>badge.remove(),1000);
+}
 function relicIcon(id){
   const grade=relicCatalog[id][1];
   const icon=pixelBadge(relicGlyphs[id],['#fff5cc',relicTints[grade]],grade==='普通'?'common':grade==='稀有'?'rare':'legendary');
@@ -54,7 +68,7 @@ function updateRelicStrip(){
   const r=phase==='play'?m.sortie?.relic:null;
   kit.slots.forEach((id,i)=>{
     const unit=strip.children[i],value=relicStatus(id,kit,r);
-    const state=value==='耗尽'?'spent':t-r?.flash[id]<.38 && preferences.effects?'lit':
+    const state=t-r?.flash[id]<(id==='ember'?.82:.5)?'lit':value==='耗尽'?'spent':
       value.endsWith('已用')?'dim':value==='就绪'?'lit':'';
     if(unit.dataset.state!==state)unit.dataset.state=state;
     if(unit.dataset.value!==value){

@@ -67,8 +67,11 @@ function drawCutArc(f,now){
   }
   ctx.restore();
 }
+function countsAsEnemy(enemy){
+  return !enemy.part && !enemy.prism && !enemy.pillar && !enemy.relayPost;
+}
 function recordDefeatRun(enemy,stats){
-  if(training || enemy.part || enemy.prism || enemy.pillar || enemy.relayPost || bossRulesVersion<10)return;
+  if(training || !countsAsEnemy(enemy) || bossRulesVersion<10)return;
   if(stats)stats.kills=(stats.kills??0)+1;
   const row=m.series??={fast:0,clean:0,best:0,longest:0,last:0};
   row.fast=t-row.last<=1.6?row.fast+1:1;

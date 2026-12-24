@@ -195,7 +195,7 @@ function drawPilot(moving=keys.size>Number(keys.has(' '))) {
   if(left!==right)pilotFacingLeft=left;
   const frame=moving?pilotStride[Math.floor(t*9)%pilotStride.length]:12;
   ctx.save();screenAxes();groundShadow(p.x,p.y+.60,.34,.066);
-  if(inv>t)ctx.globalAlpha=Math.floor(t*12)%2?.58:.92;
+  if(inv>t)ctx.globalAlpha*=Math.floor(t*12)%2?.58:.92;
   sprite(frame,p.x,p.y,1.53,0,pilotFacingLeft,pilotSheet());
   const scarf=outfitOptions.scarf.indexOf(outfit.scarf);
   if(scarf>0 && scarfSprites.naturalWidth){
@@ -469,12 +469,16 @@ function paintCombat(effectTime) {
   beginArcadeFrame();
   signalBoxes.length=0;
   drawSectorLights(sector,effectTime);
+  if(interlude?.mode==='opening' && phase==='play'){drawBossOpening(interlude.age);return;}
   if(!training && !comparisonMode && nodeId===chart?.start && t<.85)
     drawSectorTransit(sector,{x:8,y:5},t/.85,false);
   if(deckPlan)drawDeckCover();
   if(roomTerrain.length)drawRoomTerrain();
+  drawDeckScars(effectTime);
+  // The reward panel can repaint on resize. Do not bring a withdrawn wave back.
+  if(phase==='end' && battleVfx.cleared){drawPilot(false);return;}
   if(encounter?.type==='boss' && boss && bossRulesVersion>=5){
-    if(phase==='play' && boss.phase===1 && t<1.2 && !skipOpening())drawBossBackdrop(n,sector,t);
+    if(!openingPresented && phase==='play' && boss.phase===1 && t<1.2 && !skipOpening())drawBossBackdrop(n,sector,t);
     if(phase==='end' && p.hp>0 && boss.hp<=0)drawBossWreck(boss,sector,n,1-clearTimeLeft/bossClearTime);
   }
   if(m.trace?.until>t){
@@ -491,6 +495,7 @@ function paintCombat(effectTime) {
   }
   drawRefitSignals(effectTime);
   if(m.sortie?.relic)drawRelicEffects();
+  drawBattleBursts(effectTime);
   if(rotationActor(boss))drawBossArena(boss);
   const wall=mirrorWallAt(t);
   if(wall)drawMirrorWall(wall);
@@ -516,6 +521,8 @@ function paintCombat(effectTime) {
     }
   }
   drawChainFields();
+  if(phase==='play')drawModuleNames(effectTime);
+  const style=phase==='play' && bossRulesVersion>=27?drawAwakening():null;
   if(bossRulesVersion>=24)drawRegionalWarnings();
   for(const e of es)if(activeJammer(e)){
     ctx.save();ctx.fillStyle='#e19a4216';ctx.strokeStyle='#ffc16eaa';
@@ -563,7 +570,7 @@ function paintCombat(effectTime) {
     if(e.breach>t && !(e.shieldUntil>t))dial(e.x,e.y,r+.16,'#78f2ae');
     if(e===twinTarget)dial(e.x,e.y,r+.19,'#91efdf');
     if(e===target)dial(e.x,e.y,r+.11,'#deb56d');
-    if(e.knot>t)dial(e.x,e.y,r+.04,'#92ffe3');
+    if(e.knot>t)dial(e.x,e.y,r+.04,'#d787ff');
     if(e.tunedUntil>t){
       const size=r+.22;
       for(const sign of [-1,1]){
@@ -574,6 +581,8 @@ function paintCombat(effectTime) {
     }
     if(e.charge && !e.region?.cast)drawWarnings(e,r);
     drawEnemy(e);
+    if(e===boss && e.boss)drawBossPower(e,r);
+    if(e.knot>t)drawSeal(e,r);
     if(warnHull)drawHullWarning(e);
     if(warnBodyContact(e))drawBodyContact(e);
     if(e.type===4){
@@ -584,23 +593,30 @@ function paintCombat(effectTime) {
     drawEnemyStatus(e,elite,r);
     if(e.elite)drawEliteCrest(e,r);
   }
+  drawBattleBursts(effectTime,true);
   if(boss?.type===craneBoss)drawCraneDrop(boss);
   if(boss?.fireLock?.at && boss.hp>0)drawFireLock(boss.fireLock);
   const banner=encounter?.type==='boss' && boss && bossRulesVersion>=5;
   if(banner && phase==='play')drawBossBanner();
   drawPilot();drawArrowWake(effectTime);
   if(twinArrow)drawArrowWake(effectTime,twinWake);
+  drawArrowCharge(a);if(twinArrow)drawArrowCharge(twinArrow);
   drawWhistleArrow();if(twinArrow)drawWhistleArrow(twinArrow);
+  if(style){
+    drawAwakeArrow(a,style);if(twinArrow)drawAwakeArrow(twinArrow,style);
+    drawRefitMeter(style);
+  }
   drawArrowImpacts(effectTime);
-  drawFinaleMeter();
-  for(const b of shots)enemyBolt(b);
+  if(m.sortie?.relic)drawRelicForeground(effectTime);
+  if(style?.id!=='rhythm' || style.tier!==3)drawFinaleMeter();
+  if(clearTimeLeft>0)drawVictoryField();
+  else if(phase!=='end' || p.hp<=0)for(const b of shots)enemyBolt(b);
   drawCombatCoaching(target);
   for(const f of fx){
     if(f.kind==='chainStop'){caption(f.msg,f.x,f.y-.55,.3,'#e6c4ff',13);continue;}
     if(f.kind==='legacyShield'){drawShieldTransfer(f);continue;}
     if(f.kind==='pulse'){drawFrequencyPulse(f,effectTime);continue;}
     if(f.kind==='chainTier'){drawChainTier(f,effectTime);continue;}
-    if(f.kind==='module'){caption(f.msg,2,.76,.29,'#ffdc94',12);continue;}
     if(f.kind==='oneCast'){caption(f.msg,8,4.8,.52,'#ffedb2',18);continue;}
     if(f.kind==='cutArc'){drawCutArc(f,effectTime);caption(f.msg,f.x,Math.max(.65,f.y-.62),.29,'#abffea',12);continue;}
     if(f.kind==='series'){caption(f.msg,8,9.42,.32,'#9bffe5',13);continue;}
@@ -614,8 +630,10 @@ function paintCombat(effectTime) {
 function drawCombatEdges(now){
   const hurtAge=now-(p.hurtAt??-1), hurt=hurtAge>=0 && hurtAge<.18;
   if(arenaElement){
-    const shake=hurt && preferences.shake && phase==='play' && !reducedMotion.matches;
-    const offset=shake?Math.round((preferences.shake===1?1:3)*(1-hurtAge/.18)*Math.cos(hurtAge*110)):0;
+    const impactAge=now-battleVfx.shakeAt;
+    const age=hurt?hurtAge:impactAge;
+    const shake=(hurt || impactAge>=0 && impactAge<.18 && motionLevel()) && preferences.shake && phase==='play' && !reducedMotion.matches;
+    const offset=shake?Math.round((preferences.shake===1?1:3)*(1-age/.18)*Math.cos(age*110)):0;
     const translation=offset?offset+'px '+Math.round(-offset/2)+'px':'';
     if(arenaElement.style.translate!==translation)arenaElement.style.translate=translation;
   }

@@ -434,6 +434,53 @@ test('规则 27 区分觉醒来源、战斗内时点和各阶段进化，报告�
   assert.match(report,/分区战斗 · 中继站精英战胜场 1 · 中位 92 秒 · P90 92 秒.*超 90 秒 1\/1/);
   assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/<p>进化触发 · 跃迁增幅 4 次<\/p>/);
 });
+test('逐舱结算接受留敌过关和旧记录，拒绝与任务或胜负不符的结果',()=>{
+  const build='2026-12-24.2';
+  const sortie={mission:'追猎战',waves:4,blocks:0,bonus:0};
+  const battle={won:true,hurt:0,seconds:35,reward:'',sortie};
+  const door={sector:'中继站',layer:2,room:'分流变电所',hp:6,chosen:0,options:[{kind:'战斗',threat:null}],after:null,battle};
+  const run={...example.runs[0],build,bossRulesVersion:29,launchedAt:instant-500,doorsPartial:false,doors:[door]};
+  const load=()=>parseSample({...example,build,runs:[run]});
+  assert.doesNotThrow(load);
+  const good={mission:'追猎战',reason:'目标击破',remaining:3};
+  battle.outcome=good;
+  assert.doesNotThrow(load);
+  for(const change of [{reason:'生存成功'},{reason:'敌军全灭'},{mission:'突破战'},{remaining:-1},{remaining:.5},{reason:'战败'}]){
+    battle.outcome={...good,...change};
+    assert.throws(load,/格式/);
+  }
+  battle.won=false;
+  assert.doesNotThrow(load);
+  battle.outcome=good;
+  assert.throws(load,/格式/);
+});
+test('规则 29 汇总进化实伤和零触发，不把旧记录或护盾吸收当成伤害',t=>{
+  const build='2026-12-24.1';
+  const mastery={fits:4,steps:0,source:null,triggers:0,skills:{穿云回响:2},skillDamage:{穿云回响:3.25}};
+  const sortie={mission:'精英战',waves:3,blocks:0,bonus:0,mastery};
+  const door={sector:'中继站',layer:2,room:'分流变电所',hp:6,chosen:0,options:[{kind:'精英',threat:null}],after:null,
+    battle:{won:true,hurt:0,seconds:92,reward:'',sortie}};
+  const evolutionStats={穿云回响:{triggers:2,damage:3.25},回航加速:{triggers:0,damage:0}};
+  const run={...example.runs[0],build,bossRulesVersion:29,launchedAt:instant-500,doorsPartial:false,doors:[door],
+    evolutions:Object.keys(evolutionStats),evolutionStats};
+  const data={...example,build,runs:[run]};
+  const report=sampleReport(t,[data])();
+  assert.match(report,/进化贡献 · 穿云回响 · 选取 1 趟 · 触发 2 次 · 实际伤害 3.25/);
+  assert.match(report,/进化贡献 · 回航加速 · 选取 1 趟 · 触发 0 次/);
+  assert.doesNotMatch(report,/进化触发 · 穿云回响/);
+  assert.match(require('../tools/playtest-dashboard.cjs').dashboard([{build,report}]),/<p>进化贡献 · 穿云回响 .*实际伤害 3.25<\/p>/);
+  for(const row of [null,{triggers:-1,damage:0},{triggers:1,damage:-1},{triggers:1,damage:1.001},{triggers:0,damage:1},
+    {triggers:2,damage:3.26},{triggers:3,damage:3.25}]){
+    assert.throws(()=>parseSample({...data,runs:[{...run,evolutionStats:{...evolutionStats,穿云回响:row}}]}),/格式/);
+  }
+  for(const stats of [undefined,{},[],{穿云回响:evolutionStats.穿云回响},{...evolutionStats,回航加速:{triggers:1,damage:2}}]){
+    assert.throws(()=>parseSample({...data,runs:[{...run,evolutionStats:stats}]}),/格式/);
+  }
+  for(const damage of [undefined,null,{},[],{穿云回响:-1},{跃迁增幅:4}]){
+    mastery.skillDamage=damage;
+    assert.throws(()=>parseSample(data),/格式/);
+  }
+});
 test('规则 26 单层护盾可以跨波恢复，仍检查可抵挡的累计次数',()=>{
   const {validSortieReport}=require('../tools/playtest-counts.js');
   const row=(blocks,restored)=>({hp:6,contacts:0,damage:0,blocks,restored});

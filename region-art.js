@@ -239,7 +239,7 @@ function drawRegionalWarnings(){
   }
   if(m.sortie){
     const s=m.sortie;
-    if(bossRulesVersion>=27){drawAwakening();drawEvolutions();}
+    if(bossRulesVersion>=27)drawEvolutions();
     if(s.transport && es[s.transport.source].hp>0 && s.transport.sent<2){
       const source=es[s.transport.source];
       dial(source.x,source.y,.95,gold);
@@ -258,17 +258,18 @@ function drawRegionalWarnings(){
     if(s.plate)dial(p.x,p.y,.65,'#84e5ff');
     if(s.warning){
       const w=s.warning;
-      dial(w.x,w.y,1.32,red);dial(w.x,w.y,1.32*clampUnit((w.at-t)/1.45),gold);
+      dial(w.x,w.y,sortieBlastRadius,red);dial(w.x,w.y,sortieBlastRadius*clampUnit((w.at-t)/1.45),gold);
     }
     if(s.mission==='防守战' && s.deadline)line(7,9.45,9,9.45,gold,.18);
     for(const i of s.targets)if(es[i].hp>0 && s.mission!=='防守战' && !(s.mission==='悬赏战' && t>s.deadline))
       dial(es[i].x,es[i].y,.95,s.mission==='拆解战'?blue:gold);
   }
-  for(const f of fx)if(f.regionBlast && f.end>t)dial(f.x,f.y,f.regionBlast,'#ffbb80');
+  for(const f of fx)if(f.regionBlast && f.end>t)dial(f.x,f.y,f.regionBlast,f.msg==='过载反击'?'#84ffd9':'#ffbb80');
   for(const e of es){
     const r=e.region;
     if(r?.blast>t){
-      dial(e.x,e.y,2.35,red);dial(e.x,e.y,2.35*(r.blast-t),gold);
+      drawBlastTimer(e,r.blast-t,blastBeeRadius);
+      dial(e.x,e.y,blastBeeRadius,red);dial(e.x,e.y,blastBeeRadius*(r.blast-t),gold);
     }
     if(e.hp<=0 || t<e.spawn)continue;
     if(e.power!==undefined)cable(es[e.power],e,'#63ffc6');
@@ -330,7 +331,6 @@ function regionalReadouts(){
     const s=m.sortie;
     if(s.warning)signalLabel(s.warning,'移出红圈','#ff9386',1.4,true);
     if(s.mission==='防守战' && s.deadline)signalLabel({x:8,y:9.5},'闸门','#ffdf7d',.4,true);
-    if(s.deadline)signalLabel({x:8,y:1.3},s.bonus?'悬赏达成':s.mission+' '+Math.max(0,Math.ceil(s.deadline-t))+'s','#ffdc78',.6,true);
     const leader=es[s.leader];
     if(leader?.hp>0 && leader.breach>t)signalLabel(leader,'回程破绽','#76ffbc',1.5,true);
   }

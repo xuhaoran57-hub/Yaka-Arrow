@@ -244,9 +244,10 @@ function stepCargoCrane(e,s,u,dt){
   const railY=reverse?1.65:2;
   positionPart('hoist',x,railY);
   const hook=positionPart('hook',x,railY+1.3,!s.drop && u<6.6);
-  if(!s.drop && u>=6.6)s.drop={x:hook.x,y:4,at:t};
+  if(!s.drop && u>=6.6){s.drop={x:hook.x,y:4,at:t};sound.effect('drop');}
   if(s.drop && !s.landed && t>=s.drop.at+.65){
     s.landed=true;const onBase=Math.abs(s.drop.x-e.x)<.95;
+    sound.effect('slam',{success:onBase});
     for(const bee of live().filter(f=>f.type===0 && dist(f,s.drop)<1.65))loseEnemyHealth(bee,8);
     if(dist(p,s.drop)<1.25)hurt(e,'配重落点');
     if(onBase){s.suppressed=true;rewardBossMove(e,'配重击中机座',6);}
@@ -276,7 +277,7 @@ function stepEchoScribe(e,s,u,dt){
   const head=readerStand(e);
   move(e,u>=3.2?head:fixedPoint(8,3.5),4*dt);
   if(crossesTime(u,dt,3.6) && e.nextPath){
-    bossAttack(e);
+    bossAttack(e);sound.effect('rewind');
     const path=e.nextPath;delete e.nextPath;
     e.replay={path,index:1,start:t+1,x:path[0].x,y:path[0].y,hit:false};
   }
@@ -373,6 +374,7 @@ function stepSwitchTrain(e,s,u,dt){
   if(e.phase>=2){wagon.hp=1;drive(wagon,clock-2.2,s.divert==='wagon');}
   const stoppedAt=s.divert==='engine'?2.05:4.25;
   if(s.divert && crossesTime(u,dt,stoppedAt)){
+    sound.effect('brake');
     const engine=s.divert==='engine';
     if(engine)e.breach=t+2;
     if(m.tactics)m.tactics[engine?'engines':'wagons']++;
@@ -448,7 +450,10 @@ function stepRotationBoss(e,dt){
   if(pattern && e.type===ramBoss && (e.rig.transit || e.rig.stall)){e.charge=false;return;}
   if(e.hp<=0 || e.rig!==s)return;
   const echoAt=pattern && e.type===ramBoss?ramLaunchTime():.3;
-  if(silenceLevel>=8 && s.round%4===3 && crossesTime(u,dt,echoAt)){e.action='回声齐射';e.charge=true;e.interruptible=true;e.until=t+1;}
+  if(silenceLevel>=8 && s.round%4===3 && crossesTime(u,dt,echoAt)){
+    e.action='回声齐射';e.charge=true;e.interruptible=true;e.until=t+1;
+    sound.effect('charge');
+  }
   if(e.charge && t>=e.until){e.echoFiredAt=t;aimedVolley(e,5,.3,4.5);e.charge=false;}
 }
 function changeRotationPhase(e){
@@ -505,7 +510,7 @@ function bossReturnContact(e,arrow){
     a.clawMask|=bit;e.hp=0;
     if(a.clawMask===3 && !s.unlatched){s.unlatched=true;b.breach=t+2;rewardBossMove(b,'卸钳 · 电池外露');}
   }else if(b.type===craneBoss && e.part==='hook' && !s.drop && u<6.6){
-    s.drop={x:e.x,y:4,at:t};e.hp=0;sound.play('warn');
+    s.drop={x:e.x,y:4,at:t};e.hp=0;sound.effect('cable');
   }else if(b.type===tideBoss && e.part==='lens'){
     arrow.lensCycle=s.start;
   }else if(b.type===tideBoss && e===b && arrow.lensCycle===s.start && !s.reversed && tideFlow(b)){

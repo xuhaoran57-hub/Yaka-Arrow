@@ -163,6 +163,7 @@ function activateScene() {
 }
 let resultMusic='',musicPreview='',musicPreviewPaused=false;
 function resetSceneState(){
+ resetBattleVfx();
  resultMusic='';
  clearReplay();
  bossTransitionAt=null;
@@ -203,6 +204,7 @@ function startEncounter(room,spec){
   post.prism=true;post.relayPost=true;post.hp=post.maxHp=1;
  }
  if(m.sortie)startRelicBattle();
+ if(m.sortie?.plate)cueBurst('shield',p,.52);
  if(has(moduleEffects.stealBeat))m.stealCharges=1;
  if(trialMode==='random' && trialDraft?.startedAt && trialBuildAtLeast(trialDraft.build,'2026-12-09.1'))m.recallWindows=newRecallWindows(activeRoomTitle(),layer);
  if(m.recallWindows && measureTrialActions()){
@@ -222,10 +224,11 @@ function startEncounter(room,spec){
    m.recallWindows.tide={offered:0,taken:0,hit:0};
   }
  navigationHint.textContent=encounterHint();
+ beginBossOpening();
  draw();writeVoyage();
 }
 function encounterHint(){
- if(m.sortie)return (bossRulesVersion>=27?taskHint():'')+missionTip(m.sortie.mission,sector)+(sector===relaySector?'亮轨顺箭头推移。':'')+roomAdvice();
+ if(m.sortie)return '胜利条件 · '+missionTip(m.sortie.mission,sector)+(bossRulesVersion>=27?taskHint():'')+(sector===relaySector?'亮轨顺箭头推移。':'')+roomAdvice();
  return roomAdvice();
 }
 function roomAdvice(){
@@ -319,7 +322,8 @@ function grant(i){
   announceRefit(style,true,pairs);
   logs.push(refitStyle(style)+' · '+growthLabel(style)+' · '+moduleCatalog[i].name);
   $('#records').textContent=logs.join('\n');
-  sound.play(rank===3?'award':'chord3');
+  if(rank===3 && bossRulesVersion>=27)sound.effect('forgeAwake');
+  else sound.play(rank===3?'award':'chord3');
  }
 }
 function finish(){
@@ -330,8 +334,14 @@ function finish(){
  waveReserve=[];
  health=Math.max(0,p.hp);
  elapsed+=t;
+ const won=health>0;
+ const outcome=!training && !sparring?battleOutcome(won):null;
+ const finishHp=p.hp;
+ let evolutionReport;
  if(!training){
   voyageStats.fights++;
+  if(outcome)(voyageStats.battleResults??=[]).push({fight:voyageStats.fights,room:activeRoomTitle(),won,...outcome});
+  if(!sparring && bossRulesVersion>=29 && m.sortie && rewardHistory.evolutions?.length)evolutionReport=collectEvolutionStats();
   if(voyageStats.returns!==undefined)voyageStats.returns+=m.back;
   if(bossRulesVersion>=9 && !sparring){
    if(bossRulesVersion>=10){
@@ -359,20 +369,23 @@ function finish(){
   }
  }
  clearControlInputs();
- const won=health>0;
  if(won)clearReplay();
  else if(replayFrames.length){paintCombat(t);captureReplayFrame(true);}
  resultMusic=!won?'loss':encounter.type==='boss'?'victory':'';
  if(resultMusic)discover('soundtrack/'+resultMusic);
- const cleanSweep=won && bossRulesVersion>=11 && encounter.type==='battle' && !boss &&
+ const cleanSweep=won && !outcome?.remaining && bossRulesVersion>=11 && encounter.type==='battle' && !boss &&
    m.casts===1 && m.series?.longest>=3;
  if(cleanSweep){
   fx=fx.filter(f=>f.kind!=='series');
   fx.push({kind:'oneCast',msg:'一箭清舱',x:8,y:4.8,end:t+.6});
   sound.play('chainTier4');
- }else if(!resultMusic)sound.play('clear');
+ }else if(!resultMusic && !useMissionVictory(outcome))sound.play('clear');
  const roomName=activeRoomTitle(),leader=encounter.type==='boss'?bossTitle(n):null;
- let report=roomName+(leader && leader!==roomName?' · '+leader:'')+' · '+t.toFixed(1)+' 秒 · 受击 '+m.hurt+' · 回程命中 '+m.back+' · 主动收箭 '+m.active+'（命中 '+m.returnActive+'） · 悬停收箭 '+m.passive+' · 系统收箭 '+(m.system??0)+' · 强化跳 '+m.boosts+' · 截频 '+m.breaks;
+ sound.stopEffects('charge');
+ if(won && leader)sound.effect('wreck');
+ let report=roomName+(leader && leader!==roomName?' · '+leader:'')+' · '+t.toFixed(1)+' 秒 · 受击 '+m.hurt+' · 回程命中 '+m.back;
+ if(outcome)report+=' · '+outcome.mission+' · '+outcomeText(outcome);
+ report+=' · 主动收箭 '+m.active+'（命中 '+m.returnActive+'） · 悬停收箭 '+m.passive+' · 系统收箭 '+(m.system??0)+' · 强化跳 '+m.boosts+' · 截频 '+m.breaks;
  if(bossRulesVersion>=9 && m.active)report+=' · '+returnReport(m);
  if(m.finals)report+=' · '+finaleReport(m.finals);
  if(m.fireLocks?.total)report+=' · 定点锁定 '+m.fireLocks.total+' 次 · 反击扣血 '+m.fireLocks.damage;
@@ -386,7 +399,8 @@ function finish(){
  if(n===regentRoom)report+=' · 背核去程 '+(m.coreShots??0)+' · 背核回程 '+(m.coreReturns??0);
  if(rotationRoom(n))report+=' · '+rotationRoom(n).metric+' '+(m.bossMoves??0)+' 次';
  if(m.grabs)report+=' · 扣箭 '+m.grabs+' 次 · 主动拽出 '+(m.pullouts??0)+' 次';
- if(m.sortie)report+=' · '+m.sortie.mission+' · 护盾抵挡 '+m.sortie.blocks+' 次';
+ if(m.sortie)report+=' · 护盾抵挡 '+m.sortie.blocks+' 次';
+ if(evolutionReport)report+=' · '+evolutionStatsText(evolutionReport);
  if(isFinalCore(boss))report+=' · 阶段 '+(m.sortie?.stage??boss.phase)+(m.sortie?'/4':'/3')+' · 充能柱 '+(m.pillarCrossings??0)+' 次';
  if(has(moduleEffects.rest))report+=' · 休止符打断兑现 '+(m.restBreaks??0)+' 枚 / 自然到期 '+(m.restExpired??0)+' 枚';
  if(m.starBursts)report+=' · 群星归线（1 / 2 / 3 / 4 标）各 '+m.starBursts.join(' / ')+' 次';
@@ -398,16 +412,21 @@ function finish(){
  if(cleanSweep)report+=' · 一箭清舱';
  logs.push(report);
  $('#records').innerText=logs.join('\n');
+ if(!won && (sparring || comparisonMode || tourMode))beginVoyageEnding(false);
  if(sparring){finishPractice(won);return;}
  if(tourMode && !won){tourResult('战败，未获得奖励');return;}
  if(comparisonMode){finishComparison(won);return;}
- if(!won){recordTrialBattle(false,null);bossPhase=boss?.boss?(m.sortie?.stage??boss.phase):0;endVoyage(false);return;}
+ if(!won){recordTrialBattle(false,null,outcome);bossPhase=boss?.boss?(m.sortie?.stage??boss.phase):0;endVoyage(false);return;}
  recordDutyClear();
- pendingReward=encounterReward();
- if(cleanSweep && pendingReward.kind==='module')pendingReward.note=pendingReward.note.replace('舱室已清','一箭清舱');
- recordTrialBattle(true,pendingReward);
+ pendingReward=encounterReward(outcome);
+ if(cleanSweep && pendingReward.kind==='module')pendingReward.note='一箭清舱 · '+pendingReward.note;
+ recordTrialBattle(true,pendingReward,outcome);
  // A manual recall can land the final blow between two simulation steps.
- if(arrowBursts.some(burst=>burst.kind==='shatter' && t-burst.at<=simulationStep+1e-9)){
+ const lastBlast=battleVfx.bursts.some(b=>b.kind==='blast' && t-b.at<=simulationStep+1e-9);
+ if(useMissionVictory(outcome)){
+  startMissionVictory(outcome,cleanSweep,finishHp);
+  panel('');document.body.dataset.phase='clear';
+ }else if(lastBlast || arrowBursts.some(burst=>burst.kind==='shatter' && t-burst.at<=simulationStep+1e-9)){
   clearTimeLeft=leader && bossRulesVersion>=5 && !reducedMotion.matches?bossClearTime:clearSlowMotion;
   panel('');document.body.dataset.phase='clear';
  }else showReward();
@@ -733,7 +752,7 @@ function recallStars(origin){
  (m.starBursts??=[0,0,0,0])[detonated-1]++;
  countReturnMarks(detonated,from);
  playLegend(moduleEffects.starRecall,first,' · 去程命中 '+a.recallTargets.size+' 个不同目标，收箭引爆 '+detonated+' 枚标记');
- sound.play('knot');hitstopRemaining=Math.max(hitstopRemaining,.04);
+ sound.effect('knot');hitstopRemaining=Math.max(hitstopRemaining,.04);
 }
 
 // Fraction of this segment at which the arrow first enters the open hit circle.
@@ -831,7 +850,8 @@ function hitReturningEnemies(fromX, fromY, arrow=a) {
  }
 }
 
-function recordModuleUse(id){
+function recordModuleUse(id,at=a){
+ cueModule(id,at,m.firstUse?.[id]===undefined);
  if(!training && voyageStats.uses)voyageStats.uses[id]=(voyageStats.uses[id]??0)+1;
  if(m.firstUse && m.firstUse[id]===undefined){
   m.firstUse[id]=t;
@@ -840,7 +860,7 @@ function recordModuleUse(id){
  if(comparisonMode && id===comparisonCards[voyageArrow])m.comparisonUses=(m.comparisonUses??0)+1;
 }
 function playLegend(id,enemy,detail=''){
- recordModuleUse(id);
+ recordModuleUse(id,enemy);
  if(!rewardHistory.activated.includes(id)){
   rewardHistory.activated.push(id);
   const node=currentNode();
@@ -850,8 +870,7 @@ function playLegend(id,enemy,detail=''){
   }
   sound.play('legend');
  }
- if(bossRulesVersion>=11)fx=fx.filter(f=>f.kind!=='module');
- fx.push({kind:bossRulesVersion>=11?'module':undefined,x:enemy.x,y:enemy.y,msg:moduleCatalog[id].name,end:t+.55});
+ if(bossRulesVersion<11)fx.push({x:enemy.x,y:enemy.y,msg:moduleCatalog[id].name,end:t+.55});
 }
 function tuneEnemy(enemy){
  if(!has(moduleEffects.tune) || enemy.shieldUntil>t)return;
@@ -886,6 +905,8 @@ function clearNearbyShots(origin,radius,limit,hostileOnly=false){
  return cleared;
 }
 function interruptCharge(enemy,fromMark,fromReturn=false,arrow=a){
+ if(enemy.boss)sound.stopEffects('charge');
+ cueBurst('cut',enemy,.38);
  const perfect=perfectReturnCut(enemy,arrow,fromReturn || fromMark);
  enemy.cutWind=chargeProgress(enemy,t);
  innerCut(enemy);
@@ -917,7 +938,7 @@ function interruptCharge(enemy,fromMark,fromReturn=false,arrow=a){
    for(const shot of cleared)arrowImpact(shot,'echo');
   }
  }
- sound.play('cut');hitstopRemaining=Math.max(hitstopRemaining,.06);enemy.staggerUntil=t+.14;
+ hitstopRemaining=Math.max(hitstopRemaining,.06);enemy.staggerUntil=t+.14;
  if(has(7)&&!rotationActor(enemy) && enemy.type!==8 && enemy.type!==carrierType && enemy.type!==regentType)pullEnemy(enemy,p,enemy.type>=6?.6:2);
  if(has(11))enemy.expose=t+2;
  if((fromMark || fromReturn) && has(moduleEffects.cutJump))a.storedCutBoost=true;
@@ -963,8 +984,9 @@ function markNeighbours(origin,radius){
     (e.type!==regentType || behindRegent(e,origin)));
 }
 function markEnemy(enemy,main=false,duration=has(moduleEffects.longMark)?8:5){
+ if(main && has(3))showModuleName(3);
  if(duration===8)recordModuleUse(moduleEffects.longMark);
- else if(duration===5 && m.sortie?.relic && hasRelic('memory')){duration=8;relicTrigger('memory');}
+ else if(duration===5 && m.sortie?.relic && hasRelic('memory')){duration=8;relicTrigger('memory',enemy);}
  const profile=arrowProfile();
  duration+=profile.markExtension??0;
  writeMark(enemy,main,duration);
@@ -981,7 +1003,8 @@ function consumeMark(enemy,returning=false){
 }
 function detonateMark(enemy,returning,arrow=a){
  if(!(enemy.knot>t) || enemy.shieldUntil>t)return;
- if(!returning)recordModuleUse(moduleEffects.jumpMark);
+ if(!returning)recordModuleUse(moduleEffects.jumpMark,enemy);
+ else cueBurst('seal',enemy,.34);
  const etch=enemy.etch??0,marks=consumeMark(enemy,returning);
  const links=relayPath(enemy);
  const transmission=bossRulesVersion>=13?prepareRelay(enemy,returning):null;
@@ -993,7 +1016,7 @@ function detonateMark(enemy,returning,arrow=a){
   if(other){
    const marks=consumeMark(other);loseEnemyHealth(other,2+marks);arrowImpact(other,'detonate');
    if(returning)countReturnMarks(1,other);
-   recordModuleUse(moduleEffects.pairedMark);
+   recordModuleUse(moduleEffects.pairedMark,other);
   }
  }
  if(returning){
@@ -1006,7 +1029,7 @@ function detonateMark(enemy,returning,arrow=a){
    }
   }
  }
- sound.play('knot');hitstopRemaining=Math.max(hitstopRemaining,.04);
+ sound.effect('knot');hitstopRemaining=Math.max(hitstopRemaining,.04);
  arrowImpact(enemy,'detonate');
  if(has(moduleEffects.rest) && !a.restUsed && enemy.hp>0){
   a.restUsed=true;(enemy.rests??=[]).push(t+2);playLegend(moduleEffects.rest,enemy);
@@ -1020,7 +1043,8 @@ function detonateMark(enemy,returning,arrow=a){
  const before=enemy.hp;
  if(enemy.hp>0)loseEnemyHealth(enemy,2+marks+accent+(returning && has(10) && a.knots>1?2:0),undefined,a,marks-etch);
  if(accent && enemy.hp<before && m.tactics)m.tactics.seals++;
- fx.push({x:enemy.x,y:enemy.y,msg:accent && enemy.hp<before?'标频＋截频 · 引爆 +'+accent:'引爆标记',end:t+.55});
+ if(accent && enemy.hp<before || !motionLevel() || training)
+  fx.push({x:enemy.x,y:enemy.y,msg:accent && enemy.hp<before?'标频＋截频 · 引爆 +'+accent:'引爆标记',end:t+.55});
  if(bossRulesVersion>=13)resolveRelay(enemy,transmission);
  else refitBurst('relay',enemy);
  if(links && !(bossRulesVersion>=27 && awakened('relay')))relayFinale(links);
@@ -1035,9 +1059,11 @@ function detonateMark(enemy,returning,arrow=a){
   const nearby=live().filter(other=>other!==enemy && !other.prism && dist(other,enemy)<=3 && !(other.shieldUntil>t) &&
    (other.type!==regentType || behindRegent(other,enemy)))
    .sort((left,right)=>dist(left,enemy)-dist(right,enemy)).slice(0,3);
+  if(!nearby.length && enemy.hp>0)sound.effect('snow');
   if(enemy.hp>0)loseEnemyHealth(enemy,4);
   for(const other of nearby){
    markEnemy(other);
+   cueBurst('ice',enemy,.15,{tx:other.x,ty:other.y});
    if(other.avalancheAt===undefined || t+.15<other.avalancheAt){
     other.avalancheAt=t+.15;
     other.avalancheDamage=7;
@@ -1134,7 +1160,7 @@ function burstFallenMark(enemy,kind){
 }
 // Store damage in hundredths so repeated fractional hits reach exact kill and phase thresholds.
 const roundDamage=value=>Math.round(value*100)/100;
-function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
+function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0,skills=null){
  if(enemy.rig?.transit)return;
  if(enemy.hp<=0 || inertRigPart(enemy) || enemy.prism || enemy.pillar || enemy.shieldUntil>t || tetherProtected(enemy))return;
  if(reflectsArrow(enemy) && kind!=='return')return;
@@ -1145,14 +1171,15 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
  // apply a second hit, consume an opening twice or add the credit to total HP loss.
  const close=kind==='return';
  const meter=bonus>0 && (close?m.closeBonus:m.refitBonus);
- let base;
- if(meter){
-  base=(amount-bonus)*scale;
-  if(enemy.boss)base=damageThroughHull(enemy,base,kind,arrow,true);
-  base=Math.max(0,base-(enemy.resonanceShield??0)-(enemy.supply?.hp??0));
- }
  // The flat close-return point keeps its original 1 / 1.5 contribution, independent of phase multipliers.
- let adjusted=m.sortie && close && bonus?(amount-bonus)*scale+bonus*Math.min(scale,enemy.tunedUntil>t?1.5:1):amount*scale;
+ const scaled=(points,flat)=>m.sortie && close && flat?(points-flat)*scale+flat*Math.min(scale,enemy.tunedUntil>t?1.5:1):points*scale;
+ const preview=points=>{
+  const through=enemy.boss?damageThroughHull(enemy,points,kind,arrow,true):points;
+  return Math.max(0,through-(enemy.resonanceShield??0)-(enemy.supply?.hp??0));
+ };
+ const base=meter && preview((amount-bonus)*scale);
+ const withoutSkills=skills && preview(scaled(skills.base,skills.flat));
+ let adjusted=scaled(amount,bonus);
  if(enemy.boss)adjusted=damageThroughHull(enemy,adjusted,kind,arrow);
  if(enemy.supply){
   const blocked=Math.min(adjusted,enemy.supply.hp);
@@ -1168,6 +1195,11 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
  const threshold=firstHull?enemy.maxHp/2:(isFinalCore(enemy) || (rotationActor(enemy) && sector===finaleSector)) && enemy.phase===2?enemy.maxHp*.3:0;
  const dealt=threshold?Math.min(adjusted,Math.max(0,enemy.hp-threshold)):adjusted;
  const remaining=roundDamage(enemy.hp-dealt);
+ const lost=roundDamage(enemy.hp-Math.max(0,remaining));
+ if(skills){
+  const without=roundDamage(enemy.hp-Math.min(withoutSkills,Math.max(0,enemy.hp-threshold)));
+  splitEvolutionDamage(skills.parts,roundDamage(without-Math.max(0,remaining)));
+ }
  if(meter){
   const without=roundDamage(enemy.hp-Math.min(base,Math.max(0,enemy.hp-threshold)));
   const extra=roundDamage(without-Math.max(0,remaining));
@@ -1194,6 +1226,8 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
  if(m.sortie && enemy.boss && enemy.hp>0 && dealt>0)advanceBossStage();
  if(enemy.hp<=0){
   enemy.defeatedAt=t;
+  if(enemy.boss && kind==='mechanism')battleVfx.counterKill=true;
+  cueDefeat(enemy);
   if(m.sortie?.relic)relicDefeat(enemy);
   breakCoreLink(enemy);
   if(enemy.boss)enemy.finalHeading=Number.isFinite(arrow?.heading)?arrow.heading:Math.atan2(enemy.y-p.y,enemy.x-p.x);
@@ -1224,6 +1258,7 @@ function loseEnemyHealth(enemy,amount,kind,arrow=a,bonus=0){
    for(const at of hatchPositions(enemy))spawn(0,at.x,at.y,at.delay,true);
   }
  }
+ return lost;
 }
 function damage(e,d,x,y,kind='hit',arrow=null,bonus=0,primary=true){
  if(reflectsArrow(e) && kind!=='return'){arrowImpact(e,'echo',arrow??a);return;}
@@ -1255,14 +1290,24 @@ function damage(e,d,x,y,kind='hit',arrow=null,bonus=0,primary=true){
  const joined=merge && other.returnDamaged?.has(e) && !arrow.returnDamaged?.has(e);
  const before=e.hp;
  arrowImpact(e,kind,arrow??a);
- if(bossRulesVersion>=27 && m.sortie && primary && arrow && ['hit','boost','return'].includes(kind) && rewardHistory.evolutions?.length)
-   d+=evolutionBonus(e,arrow,kind);
+ let parts,skillPoints=0;
+ if(bossRulesVersion>=27 && m.sortie && primary && arrow && ['hit','boost','return'].includes(kind) && rewardHistory.evolutions?.length){
+   if(bossRulesVersion>=29)parts=[];
+   skillPoints=evolutionBonus(e,arrow,kind,parts);
+   d+=skillPoints;
+ }
  if(m.sortie && rewardHistory.fusion){
    if(rewardHistory.fusion==='boost' && (kind==='boost' || kind==='hit' && arrow?.first))d+=3;
    if(rewardHistory.fusion==='flux' && kind==='return' && arrow?.deliberate)d+=3;
  }
- const hit=Math.max(1,d);
- loseEnemyHealth(e,hit+(paired?1:0)+(joined?3:0),kind,arrow??a,bonus?hit-Math.max(1,d-bonus):0);
+ const hit=Math.max(1,d),twinBonus=(paired?1:0)+(joined?3:0);
+ let skills;
+ if(parts?.length){
+  // Reapply the one-point minimum and the flat return bonus without any evolutions.
+  const base=Math.max(1,d-skillPoints);
+  skills={parts,base:base+twinBonus,flat:bonus?base-Math.max(1,d-skillPoints-bonus):0};
+ }
+ loseEnemyHealth(e,hit+twinBonus,kind,arrow??a,bonus?hit-Math.max(1,d-bonus):0,skills);
  if(other && e.hp<before){
   if(cross){
    if(paired){
@@ -1293,7 +1338,11 @@ function strikeOutbound(enemy,primary,impactFrom,arrow=a){
  const pursuit=primary && !arrow.first && voyageArrow!=='静默' && has(moduleEffects.pursuit) && Math.hypot(enemy.x-arrow.fromX,enemy.y-arrow.fromY)>=3-1e-9;
  if(pursuit)recordModuleUse(moduleEffects.pursuit);
  const long=primary && hop>=5 && has(moduleEffects.longChain);
- if(long)recordModuleUse(moduleEffects.longChain);
+ if(long){
+  recordModuleUse(moduleEffects.longChain,enemy);
+  if(hop%5===0)cueBurst('chain',enemy,.39);
+ }
+ if(boost)cueBurst('boost',enemy,.29,{heading:arrow.heading??0});
  const third=primary && hop===3 && has(moduleEffects.thirdBeat);
  if(third)recordModuleUse(moduleEffects.thirdBeat);
  const forkBonus=primary && hop===3 && bossRulesVersion>=18 && activeRefit('fork') && !enemy.fireLock?.at;
@@ -1346,6 +1395,7 @@ function hit(impactFrom=a,arrow=a){
  if(reserve){m.stealCharges--;playLegend(moduleEffects.stealBeat,e);}
  const chainBoost=!!(arrow.power || a.storedCutBoost || reserve || (cut && has(moduleEffects.cutJump)));
  const boost=chainBoost || ring;
+ if(has(0) && arrow.power && arrow.chain?.size===3)showModuleName(0);
  arrow.power=boost;a.storedCutBoost=false;
  if(open && !m.mainHit && !(e.shieldUntil>t)){m.mainHit=true;tuneEnemy(e);}
  strikeOutbound(e,true,impactFrom,arrow);
@@ -1355,7 +1405,7 @@ function hit(impactFrom=a,arrow=a){
  }
  if(open && first && has(moduleEffects.lateBeat) && e.hp>0 && !e.charge && !(e.shieldUntil>t))e.listenUntil=t+2;
  if(ring){arrow.energy=Math.min(maxEnergy,arrow.energy+2);m.lastRing=t;playLegend(moduleEffects.everring,e);}
- if(e===arrow.last && a.reboundUsed)recordModuleUse(moduleEffects.rebound);
+ if(e===arrow.last && a.reboundUsed)recordModuleUse(moduleEffects.rebound,e);
  if(open && has(3) && !((e.type===regentType || isFinalCore(e)) && e.shieldUntil>t)){
   markEnemy(e,true);
   if(bossRulesVersion>=27 && boost && evolved('spark') && e.knot>t)m.sortie.spark=true;
@@ -1371,7 +1421,9 @@ function hit(impactFrom=a,arrow=a){
   if(nearby)markEnemy(nearby,false,5);
   recordModuleUse(moduleEffects.harmony);
  }
- if(cut && !(isFinalCore(cut) && cut.shieldUntil>t))interruptCharge(cut,false,false,arrow);
+ if(cut && !(isFinalCore(cut) && cut.shieldUntil>t)){
+  showModuleName(6);interruptCharge(cut,false,false,arrow);
+ }
  else if(open && bossRulesVersion>=13)counterWave(e,false);
  if(open && first && arrow.resonant)ringBell(e);
  if(open && boost && has(moduleEffects.jumpMark))detonateMark(e,false,arrow);
@@ -1389,7 +1441,10 @@ function hit(impactFrom=a,arrow=a){
  }
  if(!gripArrow(e,arrow) && voyageArrow!=='静默')seekNextTarget(arrow);
 }
-function hurt(attacker,attack='接触',sourceType=attacker?.type,salvo=false){
+function hurtAt(attacker,attack,at,radius){
+ hurt(attacker,attack,attacker.type,false,{x:at.x,y:at.y,radius});
+}
+function hurt(attacker,attack='接触',sourceType=attacker?.type,salvo=false,impact=null){
  if(training || t<inv)return;
  if(attack==='接触' && attacker && [0,1,4].includes(attacker.type))attacker.contactAt=t;
  if(m.sortie && !(attack==='定点反击' && attacker?.fireLock?.at) && blockSortieHit())return;
@@ -1416,6 +1471,7 @@ function hurt(attacker,attack='接触',sourceType=attacker?.type,salvo=false){
    m.fatalType=sourceType===rigPartType?boss?.type:sourceType;
    const source=labels[m.fatalType];
    m.fatalHit=source?source+' · '+attack:attack;
+   battleVfx.fatal=impact?.radius?impact:impact?{angle:impact.angle}:attacker?{x:attacker.x,y:attacker.y}:null;
    m.dodgeTip=({接触:'横移与追兵拉开距离。',机身碰撞:'退到首领红圈外，沿侧面移动再发箭。',冲刺:'方向锁定后，横移离开冲刺路线。',冲锋:'哨车锁线后横移，让它撞向缓冲墩。',
       横扫:'首领蓄力时先退出近身范围。',合钳:'在钳臂闭合前移出钳口。',落钳:'黄圈变红后移出落点，留意下一钳。',配重落点:'锁定后离开落点，或提前回切吊扣。',重弹:'炮线变实后横移，引带缆蜂挡炮。',
      锁定轰击:'红圈锁定后横移，反击结束时收箭。',定点反击:'原地连发三次会被锁定，移出预警圈再连发。',回程重放:'看到紫色预告线时横移出线。',车组撞击:'先离开机车和供电车的轨道。'})[attack]??'横向移动，离开弹道。';
@@ -1433,6 +1489,7 @@ function bossAttack(e){
 }
 function volley(e,count,spread,speed,centerGap=0){
  bossAttack(e);
+ if(e.boss || e.part)cueBurst('jet',e,.3,{angle:e.angle,count,spread,centerGap});
  e.firedAt=t;
  speed*=silenceLevel>=13?1.2:silenceLevel>=2?1.1:1;
  if(!training && bossRulesVersion>=5 && !silenceLevel && sector===0 && encounter?.type==='battle' && encounter.layer<=3)speed*=.9;
@@ -1470,7 +1527,9 @@ function reinforceCore(core) {
 function attack(e){
  e.firedAt=t;
  if(innerAttack(e))return;
- if(e.boss && ['冲刺','横扫'].includes(e.action))bossAttack(e);
+ if(e.boss && ['冲刺','横扫'].includes(e.action)){
+  bossAttack(e);cueBurst('melee',e,.32,{angle:e.angle??0});
+ }
  switch(e.action){
  case '回声齐射':volley(e,5,.3,4.5);break;
  case '点射':volley(e,1,0,5);break;
@@ -1497,7 +1556,7 @@ function attack(e){
  e.charge=false
 }
 function enterBossPhase(e){
- bossTransitionAt=t;
+ cueBossPhase();
  delete e.relaySeal;
  e.phase++;e.shieldUntil=t+(e.type===regentType?wallShiftTime:1.5);e.charge=false;e.dash=0;e.next=e.shieldUntil;e.adds=0;shots=[];
  discoverEnemy(e);
@@ -1518,7 +1577,6 @@ function enterBossPhase(e){
   }
  }
  if(bossRulesVersion<5)fx.push({x:e.x,y:e.y,msg:e.phase===3?(isFinalCore(e)?'全场断链':'第三阶段'):'第二阶段',end:e.shieldUntil});
- sound.play('warn');
 }
 function dashReach(e){return 9*.55*(roomVersion && hasAffix(e,'迅捷')?1.4:1);}
 function dashEndpoint(e){
@@ -1595,7 +1653,8 @@ function enemyStep(e,dt){
   if(e.listenUntil>t && canInterrupt(e)){
    delete e.listenUntil;recordModuleUse(moduleEffects.lateBeat);interruptCharge(e,false);
   }else{
-   if(e.interruptible&&e.type>=6)sound.play('warn');
+   if(e.boss)sound.effect('charge');
+   else if(e.interruptible&&e.type>=6)sound.play('warn');
    if(e.type===8 && e.action==='重炮')reinforceCore(e);
   }
  }
@@ -1768,6 +1827,7 @@ function tick(dt){
    const blastDamage=enemy.avalancheDamage??4; // In-flight blasts from older v2 saves.
    delete enemy.avalancheAt;delete enemy.avalancheDamage;
    if(enemy.hp>0 && enemy.knot>t && !(enemy.shieldUntil>t)){
+    sound.effect('snow');
     loseEnemyHealth(enemy,blastDamage+consumeMark(enemy));arrowImpact(enemy,'avalanche');
    }
   }
@@ -1822,7 +1882,7 @@ const enemyWall=wall && mirrorWallAt(t,wallEnemyMargin);
   if(!b.reflected && distance<.42){
    if(deckBlocks(b))return !!b.reflected;
    if(training?.step===3){training.wasHit=true;p.hurtAt=t;}
-   else hurt(null,b.attack??'弹幕',b.sourceType,b.salvo);
+   else hurt(null,b.attack??'弹幕',b.sourceType,b.salvo,b);
    return false;
   }
   if(bossRulesVersion>=8)grazeShot(b,distance);
@@ -1846,6 +1906,7 @@ if(arrowsHome()){
  if(twinArrow && bossRulesVersion>=13)twinThread();
 }
 fx=fx.filter(f=>f.end>t);
+trimBattleVfx(t);
 if(training){tickTraining();return;}
 if(m.recallWindows)sampleFlightWindows();
 if(m.residue && p.hp>0)tickResidue();
@@ -1862,6 +1923,7 @@ else if(!remaining)finish()
 function line(x,y,X,Y,color,w=.035){ctx.strokeStyle=color;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.stroke()}
 function draw(effectTime=t) {
  if(!p || phase==='menu')return;
+ if(interlude && interlude.mode!=='opening'){drawVoyageEnding();return;}
  if(doorway){
   paintDoorway();
   if(phase==='hub')updateHallGuide();
@@ -1892,6 +1954,7 @@ function input(k,on,eventTime,manual=true){
 function clearControlInputs(){keys.clear();controlHolds.clear();}
 // A held action ends when its last physical input releases it.
 function controlInput(key,on,source,time,manual=true){
+ if(on && phase==='play' && interlude?.mode==='opening')skipInterlude();
  if(manual && (phase==='play' || phase==='hub') && runTiming.pending===null){
   const now=performance.now();
   runTiming.pending=Number.isFinite(time) && time>0 && time<=now && now-time<5000?time:now;
@@ -1909,6 +1972,9 @@ function controlInput(key,on,source,time,manual=true){
 }
 onkeydown=e=>{
  const k=e.key.toLowerCase();
+ if(interlude && phase==='end' && !e.repeat && (k==='escape' || k===' ' || k==='enter')){
+   e.preventDefault();skipInterlude();return;
+ }
  if((phase!=='play' && phase!=='hub') || ![' ','e','w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k))return;
  if(k==='e' && (!has(moduleEffects.swap) || phase!=='play' || e.ctrlKey || e.metaKey || e.altKey))return;
  if(k===' ' && e.target.closest?.('button:not([data-k])'))return;
@@ -1922,6 +1988,7 @@ onkeyup=e=>{
 };
 onblur=()=>{
  accountForegroundTime(performance.now());
+ sound.stopEffects();
  clearControlInputs();cancelCastInput();
  if(phase==='play' || phase==='hub'){
   phase='paused';writeVoyage();showPause();
@@ -1929,6 +1996,7 @@ onblur=()=>{
 };
 function showPause(){
  phase='paused';
+ sound.stopEffects();
  sound.stopMusic();
  panel(training?'训练已暂停。':sparring?'首领挑战已暂停。退出练习后可继续原航次。':'任务已暂停。'+saveIssue,[
   [training?'继续训练':'继续游戏',()=>{activateScene();draw();}],
@@ -1960,7 +2028,7 @@ function accountForegroundTime(now){
  if(document.hidden){foregroundAt=null;return;}
  const from=foregroundAt??now;
  foregroundAt=Math.max(from,now);
- if(now<=from || bossRulesVersion<25 || training || sparring || revealed)return;
+ if(now<=from || bossRulesVersion<25 || training || sparring || revealed || interlude)return;
  if(phase==='play' || phase==='hub' && doorway?.kind!=='base' || phase==='end' && pendingReward)
   voyageStats.activeSeconds=(voyageStats.activeSeconds??0)+(now-from)/1000;
 }
@@ -1969,6 +2037,10 @@ window.addEventListener('pageshow',()=>resetForegroundClock());
 function advanceScene(now){
  accountForegroundTime(now);
  const dt=Math.max(0, Math.min(.25,(now-prev)/1000));prev=Math.max(prev,now);
+ if(interlude && phase!=='paused'){
+  advanceInterlude(dt);
+  return dt;
+ }
  if(phase==='play' || phase==='hub'){
   const scene=phase;
   frameRemainder+=dt;
@@ -1999,8 +2071,9 @@ function frame(now){
  updateSceneMusic();
  if(scene==='play' || scene==='hub'){
   draw();
-  if(scene==='play' && phase==='play')captureReplayFrame();
+  if(scene==='play' && phase==='play' && !interlude)captureReplayFrame();
  }
+ else if(interlude && phase!=='paused')drawVoyageEnding();
  else if(phase==='end' && endEffectTime<wakeLifetime){
   const slowed=Math.min(dt,clearTimeLeft);
   endEffectTime+=dt-.75*slowed;

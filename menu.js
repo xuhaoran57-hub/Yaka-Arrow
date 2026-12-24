@@ -5,6 +5,8 @@ const focusButton=button=>button?.focus({preventScroll:true});
 
 function displayMenu(view){
   musicPreview='';musicPreviewPaused=false;
+  sound.stopEffects();
+  resetInterlude();
   phase='menu';document.body.dataset.phase='menu';
   clearControlInputs();setBookOpen(false);
   for(const page of [homeView,slotView,optionsView,journalView,$('#comparison-view'),$('#daily-view'),$('#practice-view')])page.hidden=page!==view;
@@ -58,42 +60,98 @@ function showMainMenu(focusId){
   const target=focusId?document.getElementById(focusId):primary;
   focusButton(target.hidden || target.disabled?primary:target);
 }
+function journalChart(entry,i){
+  return generateChart(entry.seed,voyageOrder(entry.bossRulesVersion)[i],entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
+}
+function journalLabel(entry,fullDate=false){
+  const date=new Date(entry.at).toLocaleString('zh-CN',fullDate?{hour12:false}:{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+  return date+' · '+(entry.won?'返航':'战败')+' · '+entry.place+' · '+equippedArrowName(entry.arrow,entry.form??0)+(entry.silenceLevel?' · 静默 '+entry.silenceLevel:'');
+}
+function journalSummary(entry){
+  const rooms=entry.trails.reduce((n,trail)=>n+trail.length,0);
+  const stats=entry.stats?voyageStatsText(entry.stats,entry.grade):'早期战报未记录整趟战斗统计';
+  const total=Math.round(entry.stats?.activeSeconds??0);
+  const duration=total?'用时 '+Math.floor(total/60)+' 分 '+total%60+' 秒 · ':'';
+  const room=entry.stats?.moment;
+  return '第 '+rooms+' 舱 · '+duration+'战斗 '+entry.elapsed+' 秒 · 残响 +'+entry.earned+' · 种子 '+entry.seed+'\n'+stats+
+    (entry.stats?.evolutionStats?'\n'+evolutionStatsText(entry.stats.evolutionStats):'')+
+    (room?'\n'+momentTitle(room)+'　'+momentFacts(room,entry.stats.battleResults):'');
+}
+function journalBuild(entry){
+  return '构筑 · '+(entry.owned.map(id=>moduleCatalog[id].name).join(' / ')||'无模块')+
+    (entry.relics?.length?'　遗物 · '+entry.relics.map(k=>relicCatalog[k][0]).join(' / '):'');
+}
+function journalExportEntry(entry){
+  // Keep the original logs and optional fields. Older entries may predate stats or relics.
+  const {id,at,seed,won,place,arrow,form,silenceLevel,elapsed,earned,grade,stats,owned,relics,logs,
+    trails,dockLayout,coreLayout,roomVersion,bossRoster,bossRulesVersion}=entry;
+  const route=trails.map((trail,i)=>{
+    const map=journalChart(entry,i);
+    return {sector:planFor(map.sector).name,rooms:trail.map(key=>nodeTitle(map.nodes[key]))};
+  });
+  return {id,at,seed,won,place,arrow,form,silenceLevel,elapsed,earned,grade,stats,owned,relics,logs,
+    trails,dockLayout,coreLayout,roomVersion,bossRoster,bossRulesVersion,route,
+    arrowName:equippedArrowName(arrow,form??0),moduleNames:owned.map(key=>moduleCatalog[key].name),
+    relicNames:relics?.map(key=>relicCatalog[key][0])};
+}
+function journalText(entry){
+  const route=entry.route.map(row=>row.sector+' · '+(row.rooms.join(' → ')||'未出航'));
+  return [journalLabel(entry,true),journalSummary(entry),journalBuild(entry),...route,
+    '逐舱战报',entry.logs.join('\n')||'未留下战斗记录。'].join('\n');
+}
+function setupJournalDownload(entries){
+  const panel=$('#journal-download'),file=$('#journal-file'),save=$('#journal-save'),status=$('#journal-file-status');
+  panel.hidden=!archiveEnabled || !!trialMode || !entries.length;
+  save.onclick=null;
+  if(panel.hidden)return;
+  const previous=file.value;
+  file.replaceChildren();
+  for(const type of ['json','txt']){
+    file.add(new Option('全部 '+entries.length+' 趟 · '+type.toUpperCase(),'all-'+type));
+    if(entries.length>1)file.add(new Option('仅选中航次 · '+type.toUpperCase(),'one-'+type));
+  }
+  if(previous)file.value=entries.length===1?previous.replace('one-','all-'):previous;
+  file.onchange=()=>{status.textContent='';};
+  save.onclick=()=>{
+    const [scope,type]=file.value.split('-');
+    const rows=scope==='one'?[entries[journalSelect.selectedIndex]]:entries;
+    try{
+      const exportedAt=Date.now(),records=rows.map(journalExportEntry);
+      const text=type==='json'?JSON.stringify({format:'whistle-arrow-journal-v1',exportedAt,
+        utcOffsetMinutes:-new Date(exportedAt).getTimezoneOffset(),entries:records},null,2):
+        '哨箭 · 航海日志 · '+records.length+' 趟\n\n'+records.map(journalText).join('\n\n');
+      const time=new Date(exportedAt).toTimeString().slice(0,8).replaceAll(':','');
+      downloadReportText('哨箭-航海日志-'+sampleDay(exportedAt)+'-'+time+'-'+records.length+'趟.'+type,text);
+      status.textContent='已请求下载 '+records.length+' 趟航次的 '+type.toUpperCase()+' 文件，请查看浏览器下载列表。';
+    }catch{
+      status.textContent='未能导出航海日志，请检查浏览器下载权限后重试。';
+    }
+  };
+}
 function showJournal(){
   displayMenu(journalView);
   if(trialMode==='random')refreshSavedSample();
   $('#journal-back').textContent=journalAtBase?'返回中转舱':'返回主菜单';
   $('#archive-status').textContent='';
-  const selected=journalSelect.value,entries=((readMeta()??meta).journal??[]).filter(entry=>entry.trails.every((trail,i)=>{
-    const map=generateChart(entry.seed,voyageOrder(entry.bossRulesVersion)[i],entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion);
-    return validChartTrail(map,trail);
-  }));
-  journalSelect.replaceChildren(...entries.map(entry=>{
-    const option=document.createElement('option');option.value=entry.id;
-    option.textContent=new Date(entry.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})+
-      ' · '+(entry.won?'返航':'战败')+' · '+entry.place+' · '+equippedArrowName(entry.arrow,entry.form??0)+(entry.silenceLevel?' · 静默 '+entry.silenceLevel:'');
-    return option;
-  }));
+  const selected=journalSelect.value,entries=((readMeta()??meta).journal??[]).filter(entry=>
+    entry.trails.every((trail,i)=>validChartTrail(journalChart(entry,i),trail)));
+  journalSelect.replaceChildren(...entries.map(entry=>new Option(journalLabel(entry),entry.id)));
   if(entries.some(e=>e.id===selected))journalSelect.value=selected;
   journalSelect.disabled=!entries.length;
+  setupJournalDownload(entries);
   journalSelect.onchange=()=>{
-    const entry=entries.find(e=>e.id===journalSelect.value),host=$('#journal-map');
+    const entry=entries[journalSelect.selectedIndex],host=$('#journal-map');
+    $('#journal-file-status').textContent='';
     $('#journal-details').open=false;$('#journal-details').hidden=!entry;
-    $('#journal-build').textContent=entry?'构筑 · '+(entry.owned.map(id=>moduleCatalog[id].name).join(' / ')||'无模块')+(entry.relics?.length?'　遗物 · '+entry.relics.map(k=>relicCatalog[k][0]).join(' / '):''):'';
+    $('#journal-build').textContent=entry?journalBuild(entry):'';
     $('#journal-records').textContent=entry?readableReport(entry.logs)||'未留下战斗记录。':'';
     const trial=$('#journal-trial');trial.hidden=!entry?.trialText;trial.open=false;
     $('#journal-trial-text').textContent=entry?.trialText?trialSummary(entry.trialText,entry.trialNote):'';
     $('#journal-export').onclick=entry?.trialText?()=>downloadTrialReport(entry.seed,entry.id,entry.trialText,entry.trialNote,entry.logs):null;
     if(!entry){host.replaceChildren();$('#journal-summary').textContent='完成或战败结算后，这里会保留最近 12 趟航次的战报。';return;}
-    const rooms=entry.trails.reduce((n,trail)=>n+trail.length,0);
-    const stats=entry.stats?voyageStatsText(entry.stats,entry.grade):'早期战报未记录整趟战斗统计';
-    const total=Math.round(entry.stats?.activeSeconds??0);
-    const duration=total?'用时 '+Math.floor(total/60)+' 分 '+total%60+' 秒 · 战斗 ':'';
-    $('#journal-summary').textContent='第 '+rooms+' 舱 · '+duration+entry.elapsed+' 秒 · 残响 +'+entry.earned+' · 种子 '+entry.seed+'\n'+stats;
-    const room=entry.stats?.moment;
-    if(room)$('#journal-summary').textContent+='\n'+momentTitle(room)+'　'+momentFacts(room);
     const best=bestComparison(entry,(readMeta()??meta).bestRuns);
-    if(best)$('#journal-summary').textContent+='\n'+best;
-    host.innerHTML=entry.trails.map((trail,i)=>sectorDiagram(generateChart(entry.seed,voyageOrder(entry.bossRulesVersion)[i],entry.dockLayout,entry.coreLayout,entry.roomVersion??0,entry.silenceLevel??0,entry.bossRoster,entry.bossRulesVersion),trail,true,trail.at(-1))).join('');
+    $('#journal-summary').textContent=journalSummary(entry)+(best?'\n'+best:'');
+    host.innerHTML=entry.trails.map((trail,i)=>sectorDiagram(journalChart(entry,i),trail,true,trail.at(-1))).join('');
   };
   journalSelect.onchange();renderArchive(entries);
   focusButton(entries.length?journalSelect:$('#journal-back'));

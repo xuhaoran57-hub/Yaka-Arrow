@@ -1,7 +1,7 @@
 // Usage: node tools/summarize-playtests.cjs [--as-of now|ISO8601] <JSON files or directories>
 const fs=require('node:fs');
 const path=require('node:path');
-const {relicCosts,validRelicDoor,validRelicTrail}=require('./playtest-counts.js');
+const {relicCosts,validRelicDoor,validRelicTrail,validEvolutionStats,validEvolutionTrail,supportEvolutionNames,validBattleOutcome}=require('./playtest-counts.js');
 const {validSortieReport,evolutionNames,regionalNames,regionalAffixes,lockBossNames,newLockCounts,validLockCounts,validRefitBonus,validCloseBonus,validPrepOffer,validBeaconOrders,validCoreCounts,validTactics}=require('./playtest-counts.js');
 const forkKinds=['战斗','精英','事件','商店','修理','挑战'];
 const finaleNames={twins:'双弦扫荡',fork:'星群分裂',relay:'星印连锁',trace:'回声复奏',counter:'截频震荡',rhythm:'重奏蓄能',silent:'静海贯星'};
@@ -853,11 +853,18 @@ function relicReport(orderedRuns){
 }
 function masteryReport(orderedRuns){
   let known=0,task=0,prep=0,late=0,relay=0,slow=0,elites=0,repeats=0,pairs=0,finals=0;
-  const skills=new Map(),sourceNames=new Set(['task','prep','late']);
+  const skills=new Map(),contributions=new Map(),sourceNames=new Set(['task','prep','late']);
   const arrivals={task:0,prep:0,none:0,unknown:0},battles=new Map();
   let later=0,unawakened=0,unfinished=0;
   for(const runs of orderedRuns)for(const run of runs){
     if(!(run.bossRulesVersion>=27) || run.doorsPartial)continue;
+    for(const [name,row] of Object.entries(run.evolutionStats??{})){
+      const total=contributions.get(name)??{runs:0,triggers:0,damage:0};
+      total.runs++;
+      total.triggers+=row.triggers;
+      total.damage+=Math.round(row.damage*100);
+      contributions.set(name,total);
+    }
     let last,source,arrival;
     for(const d of run.doors??[]){
       const b=d.battle,m=b?.sortie?.mastery;
@@ -882,7 +889,7 @@ function masteryReport(orderedRuns){
       if(last && d.room){pairs++;repeats+=Number(last===d.room);}
       last=d.room;
       known++;finals+=m.triggers;
-      for(const [name,n] of Object.entries(m.skills))skills.set(name,(skills.get(name)??0)+n);
+      if(!run.evolutionStats)for(const [name,n] of Object.entries(m.skills))skills.set(name,(skills.get(name)??0)+n);
     }
     if(source==='task')task++;
     if(source==='prep')prep++;
@@ -897,13 +904,15 @@ function masteryReport(orderedRuns){
     }
   }
   const measured=arrivals.task+arrivals.prep+arrivals.none;
-  if(!known && !measured && !arrivals.unknown)return [];
+  if(!known && !measured && !arrivals.unknown && !contributions.size)return [];
   const lines=['觉醒记录 · 任务 '+task+' 趟 · 整备保底 '+prep+' 趟 · 后续补齐 '+late+' 趟 · 已结算中继站首领战 '+relay+' 趟',
     '中继站首领入战 · 已觉醒 '+rate(arrivals.task+arrivals.prep,measured)+' · 任务 '+arrivals.task+' 趟 · 整备 '+arrivals.prep+
       ' 趟 · 入战未觉醒 '+arrivals.none+' 趟 · 缺记录 '+arrivals.unknown+' 趟',
     '入战未觉醒去向 · 后续补齐 '+later+' 趟 · 结束仍未觉醒 '+unawakened+' 趟 · 尚未结算 '+unfinished+' 趟',
     '战斗节奏 · 相邻两战同名 '+rate(repeats,pairs)+' · 精英胜场超 90 秒 '+rate(slow,elites)+' · 改装终极触发 '+finals+' 次'];
   if(skills.size)lines.push('进化触发 · '+[...skills].map(([key,n])=>key+' '+n+' 次').join(' · '));
+  for(const [name,row] of contributions)lines.push('进化贡献 · '+name+' · 选取 '+row.runs+' 趟 · 触发 '+row.triggers+' 次'+
+    (supportEvolutionNames.includes(name)?'':' · 实际伤害 '+row.damage/100));
   for(const [label,group] of battles){
     const times=group.map(b=>b.seconds).sort((a,b)=>a-b);
     const sum=fn=>group.reduce((s,b)=>s+fn(b),0);
@@ -1231,6 +1240,7 @@ function parseSample(s){
       lockBossNames.includes(d.battle.bossMechanic.name) && validLockCounts(d.battle.bossMechanic.locks,d.battle.hurt))) &&
     (d.recallWindows===undefined || validRecallWindows(d.recallWindows)) &&
     (d.battle===null || (d.battle && typeof d.battle.won==='boolean' && count(d.battle.hurt) && Number.isFinite(d.battle.seconds) && d.battle.seconds>=0 && typeof d.battle.reward==='string')) &&
+    (d.battle?.outcome===undefined || validBattleOutcome(d.battle.outcome,d.battle.won,d.battle.sortie?.mission)) &&
     (d.after===null || (d.after && count(d.after.hp) && Number.isSafeInteger(d.after.crystals) && Number.isSafeInteger(d.after.echoes) &&
       Array.isArray(d.after.gained) && d.after.gained.every(name=>typeof name==='string') &&
       (d.after.removed===undefined && d.after.upgrades===undefined || run.bossRulesVersion>=28 && names(d.after.removed,60) &&
@@ -1261,6 +1271,7 @@ function parseSample(s){
       (r.activeSeconds===undefined || r.bossRulesVersion>=25 && count(r.activeSeconds)) &&
       (r.evolutions===undefined || r.bossRulesVersion>=25 && names(r.evolutions,3) && new Set(r.evolutions).size===r.evolutions.length &&
         (r.bossRulesVersion<27 || r.evolutions.every((name,i)=>evolutionNames[i].includes(name)))) &&
+      (r.bossRulesVersion>=29 && r.evolutions?.length?validEvolutionStats(r.evolutionStats,r.evolutions):r.evolutionStats===undefined) &&
       (r.relics===undefined || r.bossRulesVersion>=28 && r.endedAt!==null && validRelicReport(r.relics)) &&
       (r.relicTracked===undefined || r.bossRulesVersion>=28 && r.relicTracked===true) &&
       (r.fusion==null || r.bossRulesVersion>=25 && ['熔芯','回流'].includes(r.fusion)) &&
@@ -1273,7 +1284,7 @@ function parseSample(s){
       (r.launchedAt===undefined || (r.launchedAt===null?r.endedAt===null:
         time(r.launchedAt) && r.launchedAt>=r.startedAt)) &&
       (r.doors===undefined || (Array.isArray(r.doors) && r.doors.length<=(r.bossRulesVersion>=25?35:r.bossRulesVersion>=24?26:25) && r.doors.every(d=>door(d,r)) && typeof r.doorsPartial==='boolean' && validRefitChoice(r) && validRelicTrail(r))) &&
-      r.recalls && ['active','passive','system'].every(k=>count(r.recalls[k])) && (r.choices===undefined || choices(r.choices)))){
+      validEvolutionTrail(r) && r.recalls && ['active','passive','system'].every(k=>count(r.recalls[k])) && (r.choices===undefined || choices(r.choices)))){
     throw Error('文件格式不符合随机试玩导出格式');
   }
   if(legacy)return [{...s,build:null}];

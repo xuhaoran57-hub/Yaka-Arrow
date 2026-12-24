@@ -163,13 +163,17 @@ function runRegionalChecks(){
   check(!unit.charge && !unit.region.cast,'拆掉一端取消脉冲');
   unit=visit('回声炮阵',echoGun);launch();
   check(unit.region.cast==='回声炮' && dist(p,unit.region.aim)===0,'发箭位置锁定');reload();
-  function finale(key){
-    newRun(key,undefined,0,true,24);passDoor(hallDoors[0]);
-    completedRoutes=Array.from({length:3},(_,i)=>chartRoutes(voyageChart(i))[0]);
-    sector=finaleSector;chart=voyageChart(sector);route=[];setHealth(4);enterNode(chart.start);
+  function finale(key,rules=24){
+    if(rules>=25)boardTimingTrial(key,0,[],rules,finaleSector);
+    else{
+      newRun(key,undefined,0,true,rules);passDoor(hallDoors[0]);
+      completedRoutes=Array.from({length:3},(_,i)=>chartRoutes(voyageChart(i))[0]);
+      sector=finaleSector;chart=voyageChart(sector);route=[];setHealth(4);enterNode(chart.start);
+    }
     afterReward();
     check(!chartProblems(chart).length && hallDoors.length===2 && !forecastKind(chart,currentNode()),'可选守卫不收费探路');
     check(exitSpec(chart.nodes[2],false).status.includes('15') && !exitSpec(chart.nodes[2],false).status.includes('稀有'),'守卫门牌');
+    check(exitSpec(chart.nodes[2],false).status.includes('回复 '+(rules>=29?3:1)),'门牌回复量随开局规则变化');
   }
   where='终局';
   const old=generateChart(1,3,2,2,1,0,drawBossRoster(1),23);
@@ -198,6 +202,23 @@ function runRegionalChecks(){
   finale(2);passDoor(findDoor(2));
   p.hp=0;tick(simulationStep);
   check(!pendingReward && !readVoyage().data && route.join()==='0,2','守卫战败结束航次，不进入首领');
+  for(const [rules,missing,gain] of [[28,3,1],[29,3,3],[29,1,1],[29,0,0]]){
+    finale(3,rules);
+    const start=capacity()-missing,echoes=runEchoes;
+    setHealth(start);passDoor(findDoor(2));reload();
+    finish();
+    check(health===start+gain && runEchoes===echoes+15 &&
+      pendingReward.text.includes(gain?'回复 '+gain+' 体力':'体力已满'),'守卫按缺血量结算 '+rules+'/'+missing);
+    check(writeVoyage() && restoreVoyage(readVoyage()),'守卫奖励可续档');
+    afterReward();passDoor(findDoor(1));
+    check(boss && p.hp===start+gain && runEchoes===echoes+15,'进入最终战只发一次奖励');
+  }
+  finale(3,29);setHealth(2);
+  const directEchoes=runEchoes;passDoor(findDoor(1));
+  check(boss && p.hp===2 && runEchoes===directEchoes,'直达不发守卫奖励');
+  finale(3,29);
+  const failureEchoes=runEchoes;passDoor(findDoor(2));p.hp=0;finish();
+  check(health===0 && runEchoes===failureEchoes && !pendingReward && !readVoyage().data,'守卫失败不发奖励');
   return checks+' 项通过 · 384 个种子、15 种区域编队、6 个词缀（'+specials+'/'+elites+'）、五箭实战通关 '+cleared+'/'+played+'、技能与反制、战斗续档和两条终局路线';
 }
 

@@ -1,5 +1,6 @@
 const instruments = Object.fromEntries([
   'room','room-number','target-name','target-meter','wave-reserve','encounter','life-caption','life-value',
+  'battle-goal','goal-action','goal-progress',
   'life-pips','threat','cast-tip','pause','build','panel','logbook','log-toggle','log-close','crystals','frequency','swap-arrow','stick','tuning-open','smith-open','mirror-open','wardrobe-open'
 ].map(id => [id,document.getElementById(id)]));
 
@@ -176,7 +177,9 @@ function readableReport(rows){
     const first=metrics.split(' · 首次触发 ')[1]?.split(' · ')[0];
     const names=first?.split(' / ').filter(s=>s.endsWith(' 秒')).map(s=>s.replace(/ [\d.]+ 秒$/,''));
     const fatal=metrics.split(' · 致命一击：')[1];
-    return headline.replace(" · 受伤 "," · 受击 ")+(names?.length?' · 触发 '+names.join('、'):'')+(fatal?'\n  致命一击 · '+fatal:'');
+    const skills=metrics.split(' · 进化贡献 · ')[1]?.split(' · ')[0];
+    return headline.replace(" · 受伤 "," · 受击 ")+(names?.length?' · 触发 '+names.join('、'):'')+
+      (skills?'\n  进化贡献 · '+skills:'')+(fatal?'\n  致命一击 · '+fatal:'');
   }).join('\n');
 }
 function panel(message,actions=[]) {
@@ -323,7 +326,55 @@ function updateSwapTarget(){
   const label=remaining>1e-9?Math.ceil(remaining)+' 秒':clear?'换位':'落点受阻';
   if(button.firstElementChild.textContent!==label)button.firstElementChild.textContent=label;
 }
+// The goal keeps its own row even when an elite or a charging enemy takes over the meter.
+function updateBattleGoal(){
+  const goal=instruments['battle-goal'];
+  if(interlude?.mode==='clear'){
+    const {title,remaining,expired}=interlude.result;
+    goal.hidden=false;goal.dataset.highlight='true';
+    hudText('goal-action',title);
+    hudText('goal-progress',remaining?'撤离 '+remaining:expired?'悬赏超时':'已完成');
+    return;
+  }
+  const visible=phase==='play' && !doorway && !training && !sparring && n>=0 && !!encounter;
+  if(goal.hidden===visible)goal.hidden=!visible;
+  if(!visible)return;
+  const s=m.sortie;
+  const mission=activeMission();
+  const final=!!s && wave===sortieWaves(n,encounter.formation,currentNode());
+  const percent=e=>Math.ceil(Math.max(0,e.hp)*100/e.maxHp)+'%';
+  const count=remainingEnemies()+waveReserve.length;
+  let action='消灭全部敌人',progress=(s && !final?'本波余 ':'剩 ')+count;
+  switch(mission){
+    case '首领战':
+      action='击破首领';progress=percent(boss);break;
+    case '精英战':
+      action='消灭精英与护卫';break;
+    case '突破战':case '追猎战':
+      action=(final?'':'末波')+(mission==='突破战'?'击破金环堡垒':'击破金环目标');
+      if(final)progress=percent(es[s.targets[0]]);
+      break;
+    case '拆解战':
+      action=final?'拆除供能塔':'末波拆除双塔';
+      if(final)progress=s.targets.filter(i=>es[i].hp<=0).length+'/2';
+      break;
+    case '防守战':case '生存战':
+      action=(final?'':'末波')+(mission==='防守战'?'守住闸门':'生存');
+      if(final)progress='剩 '+Math.max(0,Math.ceil(s.deadline-t))+' 秒';
+      else action+=' '+missionSeconds[mission]+' 秒';
+      break;
+    case '悬赏战':
+      action=!final?'清场 · 末波悬赏':s.bonus?'清场 · 悬赏已得':
+        t>s.deadline?'清场 · 悬赏结束':'清场 · 悬赏 '+Math.ceil(s.deadline-t)+' 秒';
+      break;
+  }
+  const highlight=t<4.2 || (final && t-s.started<2.2);
+  if(goal.dataset.highlight!==String(highlight))goal.dataset.highlight=String(highlight);
+  hudText('goal-action',action);
+  hudText('goal-progress',progress);
+}
 function updateBattleHud() {
+  updateBattleGoal();
   updateRelicStrip();
   updateSwapTarget();
   updateSectorIntel();

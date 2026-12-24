@@ -175,5 +175,66 @@ function runMasteryChecks(){
   evolutionCut();t+=1.01;a.deliberate=true;evolutionRecall(a);
   verify(!evolutionBonus(es[0],a,'return') && evolutionBonus(es[0],a,'hit')===3 &&
     !evolutionBonus(es[0],a,'hit'),'收箭窗口过期，截频接力只强化一次去程');
-  return checks+' 项通过 · 航图去重、三种新舱、六条觉醒任务、冷却续档、三段进化与五箭候选';
+  verify(!m.sortie.skillDamage && !voyageStats.evolutionStats,'旧航次不补算进化伤害');
+  boardTimingTrial(3,0,[0],29,relaySector);
+  rewardHistory.evolutions=['sweep'];
+  evolutionPierce(flight,es[1]);
+  verify(battleEvolutionStats().穿云回响.triggers===1 && battleEvolutionStats().穿云回响.damage===0,'回响触发时还没有伤害');
+  save();t+=.36;es=[];
+  const line=Array.from({length:5},(_,i)=>spawn(1,4+i,3,0,true));
+  for(const e of line)e.hp=4;
+  line[0].hp=.5;line[1].resonanceShield=3;line[2].resonanceShield=1;
+  tickEvolutions();tickEvolutions();
+  verify(m.sortie.procs.sweep===1 && m.sortie.skillDamage.sweep===3.5 && line[4].hp===4,
+    '回响续档后仅结算一次，计入四个目标的实际扣血，排除溢出与护盾');
+  delete a.piercedTwice;evolutionPierce(flight,line[1]);t+=.36;es=[];tickEvolutions();
+  verify(m.sortie.procs.sweep===2 && m.sortie.skillDamage.sweep===3.5,'回响扫空只计次数');
+  boardTimingTrial(3,0,[3],29,relaySector);
+  rewardHistory.evolutions=['focus'];es=[];
+  const pair=[spawn(1,6,2,0,true),spawn(1,6,4,0,true)];
+  for(const e of pair){e.hp=6;e.knot=t+2;}
+  pair[0].etch=1;
+  evolutionSweep(from,{...to,deliberate:true});
+  verify(m.sortie.procs.focus===1 && m.sortie.skillDamage.focus===5,'印记共振双端合计一次，含引爆伤害');
+  boardTimingTrial(3,0,[0,3],29,2);
+  rewardHistory.evolutions=['jump','spark','core'];
+  const stacked=spawn(1,6,3,0,true);
+  stacked.hp=10.4;stacked.elite=true;stacked.breach=t+1;
+  a.deliberate=true;a.empowered='jump';a.spark=true;
+  damage(stacked,2,4,3,'return',a,1);
+  const share=m.sortie.skillDamage;
+  verify(share.jump===2 && share.spark===1.5 && share.core===3 && stacked.hp<=0,
+    '同发三项按比例分摊 6.5 实际加伤，排除基础伤害、破绽和近距加伤');
+  boardTimingTrial(3,0,[0],29,relaySector);
+  rewardHistory.evolutions=['jump'];a.empowered='jump';a.deliberate=true;
+  const blocked=spawn(1,6,3,0,true);blocked.resonanceShield=99;
+  damage(blocked,1,4,3,'return',a);
+  verify(m.sortie.procs.jump===1 && !m.sortie.skillDamage,'加伤全被护盾吸收');
+  boardTimingTrial(3,null,[0,3,1,2,9,29],29,finaleSector,'标准','fork');
+  rewardHistory.evolutions=['jump','spark','core'];
+  m.sortie.warning={at:t,x:0,y:0};sortieWarning(boss,m.sortie,true);
+  evolutionOutbound(a,boss,1,false);
+  const life=boss.hp;releaseCore();releaseCore();
+  const corrupted=save();
+  verify(m.sortie.procs.core===1 && m.sortie.skillDamage.core===roundDamage(life-boss.hp),'单体贯穿记录真实扣血，读档不重复');
+  corrupted.battle.metrics.sortie.skillDamage.jump=3;
+  verify(!validVoyage(corrupted),'未触发的进化不能有伤害');
+  p.hp=0;finish();finish();
+  const summary=voyageStats.evolutionStats;
+  verify(summary.星核贯穿.triggers===1 && summary.星核贯穿.damage===roundDamage(life-boss.hp) &&
+    summary.跃迁增幅.triggers===0 && summary.跃标共振.damage===0,'战败汇总一次并保留选中未触发的进化');
+  verify(readableReport(logs).includes('星核贯穿 1 次') && !validVoyageStats({...voyageStats,evolutionStats:{
+    穿云回响:{triggers:0,damage:1}}}),'战报显示进化，拒绝零触发非零伤害');
+  boardTimingTrial(3,null,[0,3,1,2,9,29],29,finaleSector,'标准','fork');
+  rewardHistory.evolutions=['jump','spark','core'];
+  const half=boss.maxHp/2;
+  boss.hp=half+.25;boss.breach=t+1;m.sortie.coreUntil=t+1;a.coreContact=true;
+  releaseCore();
+  verify(boss.hp===half && m.sortie.skillDamage.core===.25,'进化直接命中只计到首领阶段血线');
+  boardTimingTrial(3,0,[0],29,2);rewardHistory.evolutions=['armor','dash'];
+  a.deliberate=true;evolutionRecall(a);evolutionRecall(a);
+  const support=battleEvolutionStats();
+  verify(support.回航加速.triggers===1 && support.回航加速.damage===0 && !evolutionStatsText(support).includes('伤害'),
+    '辅助进化按实际触发显示，冷却不重复统计');
+  return checks+' 项通过 · 航图去重、三种新舱、六条觉醒任务、冷却续档、三段进化、实伤统计与五箭候选';
 }
